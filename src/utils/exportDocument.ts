@@ -21,7 +21,9 @@ import {
   formatRate,
   getAmortizationCategory,
 } from "@/data/amortizationCategories";
-import { embedJsonInPdf, downloadBytes, SavedProjectFile } from "./pdfAttachments";
+import { creditDocumentFields, workingCapitalDocumentFields, workingCapitalDisplay } from "./projectReview";
+import { createProjectBackup, MODEL_REFERENCE } from "@/data/projectModel";
+import { extractJsonFromPdf, embedJsonInPdf, downloadBytes, SavedProjectFile } from "./pdfAttachments";
 
 interface jsPDFWithAutoTable extends jsPDF {
   lastAutoTable: {
@@ -60,10 +62,13 @@ const formatText = (text: string | undefined): string => {
 };
 
 export const exportToPDF = async (data: BusinessPlanData, payload?: SavedProjectFile): Promise<void> => {
-  const pdf = new jsPDF();
+  const pdf = new jsPDF({ compress: true });
   const pageWidth = pdf.internal.pageSize.width;
   const margin = 25; // 2.5 cm = ~25mm
   let yPosition = 25;
+  const keepWithNextRow = () => {
+    if (yPosition > 248) { pdf.addPage(); yPosition = 20; }
+  };
 
   // Helpers
   const addTitle = (text: string) => {
@@ -102,6 +107,7 @@ export const exportToPDF = async (data: BusinessPlanData, payload?: SavedProject
   };
 
   const addField = (label: string, value: string | number | undefined) => {
+    if (yPosition > 270) { pdf.addPage(); yPosition = 20; }
     const content = value?.toString() || "Non renseigné";
     pdf.setFontSize(11); // 11pt Body
     pdf.setFont("helvetica", "bold");
@@ -183,6 +189,9 @@ export const exportToPDF = async (data: BusinessPlanData, payload?: SavedProject
   pdf.setTextColor(0, 0, 0);
   pdf.setFontSize(18);
   pdf.setFont("helvetica", "normal");
+  pdf.setFontSize(11);
+  pdf.text(MODEL_REFERENCE, pageWidth / 2, yPosition - 12, { align: "center" });
+  pdf.setFontSize(18);
   pdf.text(`PROJET PRÉSENTÉ PAR :`, pageWidth / 2, yPosition, { align: "center" });
   yPosition += 12;
   pdf.setFont("helvetica", "bold");
@@ -219,15 +228,15 @@ export const exportToPDF = async (data: BusinessPlanData, payload?: SavedProject
   addField("Logement", data.promoterHousingStatus);
 
   // --- SECTION 2 & 3: QUALIFICATIONS ---
-  addHeader("2 & 3. QUALIFICATIONS ET EXPÉRIENCES");
-  if (data.scientificDiplomas && data.scientificDiplomas.length > 0) {
+  addHeader("2. QUALIFICATIONS ET EXPÉRIENCES");
+  if (data.scientificDiplomas.length || data.professionalDiplomas.length) {
     pdf.setFont("helvetica", "bold");
     pdf.text("Diplômes Scientifiques / Professionnels :", margin, yPosition);
     yPosition += 5;
     autoTable(pdf, {
       startY: yPosition,
       head: [['Diplôme', 'Établissement', 'Année']],
-      body: data.scientificDiplomas.map(d => [d.diplomaName, d.institution, d.yearObtained]),
+      body: [...data.scientificDiplomas, ...data.professionalDiplomas].map(d => [d.diplomaName, d.institution, d.yearObtained]),
       theme: 'striped',
       headStyles: { fillColor: [0, 51, 102] },
     });
@@ -248,8 +257,10 @@ export const exportToPDF = async (data: BusinessPlanData, payload?: SavedProject
     yPosition = (pdf as jsPDFWithAutoTable).lastAutoTable.finalY + 10;
   }
 
-  // --- SECTION 4: PROJET ---
-  addHeader("4. PRÉSENTATION DU PROJET");
+  if (data.trainings.length || data.otherTrainings.length) addField("Formations", [...data.trainings, ...data.otherTrainings].join(", "));
+
+  // --- SECTION 3: PROJET ---
+  addHeader("3. PRÉSENTATION DU PROJET");
   addField("Titre du Projet", data.projectTitle);
   addField("Localisation", data.projectLocation);
   addField("Nature du Projet", data.projectNature);
@@ -259,18 +270,22 @@ export const exportToPDF = async (data: BusinessPlanData, payload?: SavedProject
   addLongText("Avantages du projet", data.projectAdvantages);
   addLongText("Autorisations administratives", data.projectAuthorizations);
 
+  addHeader("4. CRÉDIT SOLLICITÉ");
+  creditDocumentFields(data).forEach(([label, value], index) => {
+    if (index === 3 || label === "Justification du crédit") addLongText(label, value);
+    else addField(label, value);
+  });
+
   // --- SECTION 5: CENTRALE RISQUE ---
   addHeader("5. CENTRALE DES RISQUES ET GARANTIES");
-  addField("Crédit BTS en cours", data.hasBtsCredit ? "OUI" : "NON");
+  addField("Crédit BTS en cours", data.hasBtsCredit ? "OUI" : data.riskBtsAnswered ? "NON" : "À confirmer");
   if (data.hasBtsCredit) addLongText("Détails BTS", data.btsCreditDetails);
-  addField("Crédit Système Bancaire en cours", data.hasBankCredit ? "OUI" : "NON");
+  addField("Crédit Système Bancaire en cours", data.hasBankCredit ? "OUI" : data.riskBankAnswered ? "NON" : "À confirmer");
   if (data.hasBankCredit) addLongText("Détails Bancaires", data.bankCreditDetails);
-  addField("Garanties réelles prévues", data.hasGuarantees ? "OUI" : "NON");
+  addField("Garanties réelles prévues", data.hasGuarantees ? "OUI" : data.guaranteesAnswered ? "NON" : "À confirmer");
   if (data.hasGuarantees) addLongText("Détails des garanties", data.guaranteesDetails);
 
   // --- SECTION 6: INVESTISSEMENT ---
-  pdf.addPage();
-  yPosition = 20;
   addHeader("6. PLAN D'INVESTISSEMENT ET DE FINANCEMENT");
 
   if (data.equipments && data.equipments.length > 0) {
@@ -296,7 +311,7 @@ export const exportToPDF = async (data: BusinessPlanData, payload?: SavedProject
 
   // 6.1bis Équipements Existants (Extension uniquement)
   if (data.projectNature === 'extension' && data.existingEquipments && data.existingEquipments.length > 0) {
-    const currentYear = new Date().getFullYear();
+    const currentYear = data.referenceYear ?? new Date().getFullYear();
     if (yPosition > 220) { pdf.addPage(); yPosition = 20; }
     pdf.setFont("helvetica", "bold");
     pdf.text("6.1bis Équipements Existants (en TND) :", margin, yPosition);
@@ -328,6 +343,7 @@ export const exportToPDF = async (data: BusinessPlanData, payload?: SavedProject
   const invRes = calculateInvestment(data.equipments || []);
 
   pdf.setFont("helvetica", "bold");
+  keepWithNextRow();
   pdf.text("6.2 Schéma de Financement (Plan Global) (en TND) :", margin, yPosition);
   yPosition += 5;
   autoTable(pdf, {
@@ -337,7 +353,7 @@ export const exportToPDF = async (data: BusinessPlanData, payload?: SavedProject
       ['Investissements TTC', formatAmount(invRes.totalTTC), 'Apport Personnel', formatAmount(data.personalContribution)],
       ['Frais d\'établissement', formatAmount(data.startupCosts), 'Subventions', formatAmount(data.grantAmount)],
       ['Aménagements', formatAmount(data.amenagements || 0), 'Dotation', formatAmount(data.dotation)],
-      ['Fonds de Roulement', formatAmount(data.workingCapital), 'Crédit Bancaire BTS/BCT', formatAmount(data.bankLoan)],
+      ['Fonds de Roulement', workingCapitalDisplay(data, formatAmount), 'Crédit bancaire', formatAmount(data.bankLoan)],
       ['', '', 'Autres Ressources', formatAmount(data.otherFunding)],
       ['TOTAL DES BESOINS', formatAmount(finPlan.uses), 'TOTAL DES RESSOURCES', formatAmount(finPlan.resources)]
     ],
@@ -346,6 +362,8 @@ export const exportToPDF = async (data: BusinessPlanData, payload?: SavedProject
     columnStyles: { 1: { halign: 'right' }, 3: { halign: 'right' } }
   });
   yPosition = (pdf as jsPDFWithAutoTable).lastAutoTable.finalY + 10;
+
+  for (const [label, value] of workingCapitalDocumentFields(data)) addLongText(label, value);
 
   // --- SECTION 7: MARCHÉ ---
   pdf.addPage();
@@ -390,8 +408,7 @@ export const exportToPDF = async (data: BusinessPlanData, payload?: SavedProject
   addLongText("Principaux fournisseurs identifiés", data.suppliers);
 
   // --- SECTION 8: RENTABILITÉ ---
-  pdf.addPage();
-  yPosition = 20;
+  keepWithNextRow();
   addHeader("8. ÉTUDE DE RENTABILITÉ DÉTAILLÉE");
 
   const results = calculateOperatingResults(data);
@@ -502,10 +519,9 @@ export const exportToPDF = async (data: BusinessPlanData, payload?: SavedProject
   }
 
   // 8.4 Charges Extérieures (Projections)
-  pdf.addPage();
-  yPosition = 20;
+  if (yPosition > 235) { pdf.addPage(); yPosition = 20; }
   pdf.setFont("helvetica", "bold");
-  pdf.text("8.4 Charges Extérieures (Projections sur 7 ans) (en TND) :", margin, yPosition);
+  pdf.text(`8.4 Charges extérieures (projections sur ${operatingYears.length} ans, en TND)`, margin, yPosition);
   yPosition += 5;
 
   const extChargeLabels: Record<string, string> = {
@@ -558,6 +574,7 @@ export const exportToPDF = async (data: BusinessPlanData, payload?: SavedProject
   // 8.6 Amortissements
   if (results.detailedAmortization && results.detailedAmortization.length > 0) {
     pdf.setFont("helvetica", "bold");
+    keepWithNextRow();
     pdf.text("8.6 Tableau d'Amortissements Détaillé (en TND) :", margin, yPosition);
     yPosition += 5;
     autoTable(pdf, {
@@ -781,18 +798,25 @@ export const exportToPDF = async (data: BusinessPlanData, payload?: SavedProject
   addLongText("Conclusion Générale", data.conclusion);
   addLongText("Avis du Rédacteur", data.editorAdvice);
 
+  addHeader("CADRE RÉSERVÉ À LA BANQUE");
+  addField("Avis du chef d’agence", "________________________________");
+  addField("Date, signature et cachet", "________________________________");
+
   // --- FOOTERS ---
   addFooter();
 
   // --- SAVE (avec JSON embarqué en pièce jointe si payload fourni) ---
   const filename = `Plan_Affaires_${(data.projectTitle || "BP").replace(/\s+/g, "_")}.pdf`;
   const rawBytes = new Uint8Array(pdf.output("arraybuffer"));
-  const finalBytes = payload
-    ? await embedJsonInPdf(rawBytes, payload).catch((err) => {
-        console.warn("Échec de l'embedding JSON — export sans pièce jointe :", err);
-        return rawBytes;
-      })
-    : rawBytes;
+  if (!payload) {
+    downloadBytes(rawBytes, filename.replace(".pdf", "_presentation.pdf"), "application/pdf");
+    return;
+  }
+  const finalBytes = await embedJsonInPdf(rawBytes, payload);
+  const attached = await extractJsonFromPdf(finalBytes);
+  if (!attached || JSON.stringify(JSON.parse(attached)) !== JSON.stringify(payload)) {
+    throw new Error("Impossible de vérifier les données du PDF modifiable. Enregistrez le dossier au format JSON.");
+  }
   downloadBytes(finalBytes, filename, "application/pdf");
 };
 
@@ -805,24 +829,6 @@ export const exportToDocx = async (data: BusinessPlanData): Promise<void> => {
   // d'exploitation prévisionnel (8.8).
   const operatingYears = data.includeYearZero ? results.years.slice(1) : results.years;
   const cruise = results.summary.cruiseYearData;
-
-  // We reuse formatText helper defined above for exportToPDF? 
-  // Wait, I defined it outside exportToPDF scope in previous chunk so it is available globally in file if placed correctly.
-  // Actually I placed it before exportToPDF, so I don't need to redefine it inside exportToDocx if I move the existing one out or reuse.
-  // The existing formatText inside exportToDocx (lines 660-664 in previous state) is local. 
-  // I should probably remove the local one in exportToDocx and use the global one if I moved it.
-  // But for now, let's just make sure exportToPDF uses the one I added.
-
-  // NOTE: In the previous multi_replace for exportToDocx, I added formatText *inside* exportToDocx. 
-  // Now I added a global one. The local one in exportToDocx will shadow it, which is fine, but redundant. 
-
-  // Let's rely on the global formatText I just added.
-
-  // ... (rest of exportToDocx)
-
-
-
-
 
   const createHeading = (text: string, level: (typeof HeadingLevel)[keyof typeof HeadingLevel]) => {
     let size = 24; // Default Heading 3 (12pt)
@@ -893,7 +899,7 @@ export const exportToDocx = async (data: BusinessPlanData): Promise<void> => {
       },
       children: [
         // --- PAGE DE GARDE ---
-        new Paragraph({ children: [new TextRun({ text: "PROJET DE CRÉATION D'ENTREPRISE", bold: true, size: 32, color: "003366" })], alignment: AlignmentType.CENTER, spacing: { before: 1000, after: 1000 } }),
+        new Paragraph({ children: [new TextRun({ text: MODEL_REFERENCE, bold: true, size: 32, color: "003366" })], alignment: AlignmentType.CENTER, spacing: { before: 1000, after: 1000 } }),
         new Paragraph({ children: [new TextRun({ text: "BUSINESS PLAN", bold: true, size: 72, color: "0066CC" })], alignment: AlignmentType.CENTER, spacing: { after: 800 } }),
 
         new Paragraph({ children: [new TextRun({ text: (data.projectTitle || "SANS TITRE").toUpperCase(), bold: true, size: 48 })], alignment: AlignmentType.CENTER, spacing: { before: 400, after: 800 } }),
@@ -913,14 +919,14 @@ export const exportToDocx = async (data: BusinessPlanData): Promise<void> => {
         createLabelValue("Instruction", data.promoterEducationLevel),
 
         new Paragraph({ children: [new PageBreak()] }),
-        createHeading("2 & 3. QUALIFICATIONS ET EXPÉRIENCES", HeadingLevel.HEADING_1),
-        ...(data.scientificDiplomas && data.scientificDiplomas.length > 0 ? [
+        createHeading("2. QUALIFICATIONS ET EXPÉRIENCES", HeadingLevel.HEADING_1),
+        ...(data.scientificDiplomas.length || data.professionalDiplomas.length ? [
           new Paragraph({ children: [new TextRun({ text: "Diplômes Scientifiques / Professionnels :", bold: true })], spacing: { before: 200, after: 100 } }),
           new Table({
             width: { size: 100, type: WidthType.PERCENTAGE },
             rows: [
               new TableRow({ children: [createTableHeaderCell("Diplôme"), createTableHeaderCell("Établissement"), createTableHeaderCell("Année")] }),
-              ...data.scientificDiplomas.map(d => new TableRow({
+              ...[...data.scientificDiplomas, ...data.professionalDiplomas].map(d => new TableRow({
                 children: [createTableCell(d.diplomaName), createTableCell(d.institution), createTableCell(d.yearObtained)]
               }))
             ]
@@ -939,21 +945,26 @@ export const exportToDocx = async (data: BusinessPlanData): Promise<void> => {
           })
         ] : []),
 
+        ...(data.trainings.length || data.otherTrainings.length
+          ? [createLabelValue("Formations", [...data.trainings, ...data.otherTrainings].join(", "))] : []),
         new Paragraph({ children: [new PageBreak()] }),
-        createHeading("4. PRÉSENTATION DU PROJET", HeadingLevel.HEADING_1),
+        createHeading("3. PRÉSENTATION DU PROJET", HeadingLevel.HEADING_1),
         createLabelValue("Titre", data.projectTitle),
         createLabelValue("Emplacement", data.projectLocation),
         createLabelValue("Nature du Projet", data.projectNature === 'extension' ? 'Extension' : 'Création'),
         new Paragraph({ children: [new TextRun({ text: data.projectDescription || "Pas de description" })], spacing: { before: 200, after: 200 } }),
         createLabelValue("Avantages du projet", data.projectAdvantages),
+        createLabelValue("Autorisations administratives", data.projectAuthorizations),
+        createHeading("4. CRÉDIT SOLLICITÉ", HeadingLevel.HEADING_1),
+        ...creditDocumentFields(data).map(([label, value]) => createLabelValue(label, value)),
 
         new Paragraph({ children: [new PageBreak()] }),
         createHeading("5. CENTRALE DES RISQUES ET GARANTIES", HeadingLevel.HEADING_1),
-        createLabelValue("Crédit BTS en cours", data.hasBtsCredit ? "OUI" : "NON"),
+        createLabelValue("Crédit BTS en cours", data.hasBtsCredit ? "OUI" : data.riskBtsAnswered ? "NON" : "À confirmer"),
         ...(data.hasBtsCredit ? [new Paragraph({ text: data.btsCreditDetails })] : []),
-        createLabelValue("Crédit Système Bancaire", data.hasBankCredit ? "OUI" : "NON"),
+        createLabelValue("Crédit Système Bancaire", data.hasBankCredit ? "OUI" : data.riskBankAnswered ? "NON" : "À confirmer"),
         ...(data.hasBankCredit ? [new Paragraph({ text: data.bankCreditDetails })] : []),
-        createLabelValue("Garanties réelles", data.hasGuarantees ? "OUI" : "NON"),
+        createLabelValue("Garanties réelles", data.hasGuarantees ? "OUI" : data.guaranteesAnswered ? "NON" : "À confirmer"),
         ...(data.hasGuarantees ? [new Paragraph({ text: data.guaranteesDetails })] : []),
 
         new Paragraph({ children: [new PageBreak()] }),
@@ -983,7 +994,7 @@ export const exportToDocx = async (data: BusinessPlanData): Promise<void> => {
                 createTableHeaderCell("Amort./an", "006450"),
               ]}),
               ...data.existingEquipments.map(e => {
-                const currentYear = new Date().getFullYear();
+                const currentYear = data.referenceYear ?? new Date().getFullYear();
                 const yearsElapsed = currentYear - e.acquisitionYear;
                 const duration = effectiveAmortizationDuration(e);
                 const remaining = Math.max(0, duration - yearsElapsed);
@@ -1018,7 +1029,7 @@ export const exportToDocx = async (data: BusinessPlanData): Promise<void> => {
               ["Investissements TTC", formatAmount(invRes.totalTTC), "Apport Personnel", formatAmount(data.personalContribution)],
               ["Frais d'établissement", formatAmount(data.startupCosts), "Subventions", formatAmount(data.grantAmount)],
               ["Aménagements", formatAmount(data.amenagements || 0), "Dotation", formatAmount(data.dotation)],
-              ["Fonds de Roulement", formatAmount(data.workingCapital), "Crédit Bancaire BTS/BCT", formatAmount(data.bankLoan)],
+              ["Fonds de Roulement", workingCapitalDisplay(data, formatAmount), "Crédit bancaire", formatAmount(data.bankLoan)],
               ["", "", "Autres Ressources", formatAmount(data.otherFunding)],
               ["TOTAL DES BESOINS", formatAmount(finPlan.uses), "TOTAL DES RESSOURCES", formatAmount(finPlan.resources)],
             ].map(row => new TableRow({
@@ -1032,6 +1043,7 @@ export const exportToDocx = async (data: BusinessPlanData): Promise<void> => {
           ]
         }),
 
+        ...workingCapitalDocumentFields(data).map(([label, value]) => createLabelValue(label, value)),
         new Paragraph({ children: [new PageBreak()] }),
         createHeading("7. ÉTUDE DE MARCHÉ ET STRATÉGIE COMMERCIALE", HeadingLevel.HEADING_1),
 
@@ -1193,7 +1205,7 @@ export const exportToDocx = async (data: BusinessPlanData): Promise<void> => {
         ] : []),
 
         // 8.4 Charges Extérieures
-        new Paragraph({ children: [new TextRun({ text: "8.4 Charges Extérieures (Projections sur 7 ans) (en TND) :", bold: true })], spacing: { before: 200, after: 100 } }),
+        new Paragraph({ children: [new TextRun({ text: `8.4 Charges extérieures (projections sur ${operatingYears.length} ans, en TND)`, bold: true })], spacing: { before: 200, after: 100 } }),
         new Table({
           width: { size: 100, type: WidthType.PERCENTAGE },
           rows: [
@@ -1403,6 +1415,9 @@ export const exportToDocx = async (data: BusinessPlanData): Promise<void> => {
         createHeading("10. CONCLUSION ET RECOMMANDATIONS", HeadingLevel.HEADING_1),
         new Paragraph({ text: data.conclusion || "Non renseigné", spacing: { after: 200 } }),
         new Paragraph({ children: [new TextRun({ text: "Avis du Rédacteur : ", bold: true }), new TextRun({ text: data.editorAdvice || "Non renseigné" })] }),
+        createHeading("CADRE RÉSERVÉ À LA BANQUE", HeadingLevel.HEADING_1),
+        createLabelValue("Avis du chef d’agence", "________________________________"),
+        createLabelValue("Date, signature et cachet", "________________________________"),
       ]
     }]
   });
@@ -1411,33 +1426,14 @@ export const exportToDocx = async (data: BusinessPlanData): Promise<void> => {
   saveAs(blob, `Dossier_${(data.projectTitle || "BP").replace(/\s+/g, "_")}.docx`);
 };
 
-export const exportToJson = (data: BusinessPlanData): void => {
-  const exportData = {
-    _meta: {
-      exportedAt: new Date().toISOString(),
-      version: "1.0",
-      tool: "Business Plan Genie"
-    },
-    ...data
-  };
-  const jsonString = JSON.stringify(exportData, null, 2);
-  const blob = new Blob([jsonString], { type: 'application/json;charset=utf-8' });
-  saveAs(blob, `BusinessPlan_${(data.projectTitle || 'BP').replace(/\s+/g, '_')}_${new Date().toISOString().slice(0, 10)}.json`);
+export const exportToJson = (data: BusinessPlanData, auditReport?: string | null): void => {
+  const json = JSON.stringify(createProjectBackup(data, auditReport), null, 2);
+  saveAs(new Blob([json], { type: "application/json;charset=utf-8" }), `BusinessPlan_${(data.projectTitle || "BP").replace(/\s+/g, "_")}.json`);
 };
 
 export const exportBusinessPlan = async (data: BusinessPlanData, format: ExportFormat, auditReport?: string | null): Promise<void> => {
-  if (format === "pdf") {
-    // Les captures d'ecran des graphiques sont regeneres a chaque export :
-    // on les retire du JSON embarque pour ne pas alourdir le PDF.
-    const { chartImages: _chartImages, ...projectData } = data;
-    const payload: SavedProjectFile = {
-      version: "1.0.0",
-      exportedAt: new Date().toISOString(),
-      data: projectData as BusinessPlanData,
-      auditReport: auditReport ?? null,
-    };
-    await exportToPDF(data, payload);
-  }
-  else if (format === "json") exportToJson(data);
-  else await exportToDocx(data);
+  if (format === "pdf") return exportToPDF(data, createProjectBackup(data, auditReport));
+  if (format === "pdf-share") return exportToPDF(data);
+  if (format === "json") return exportToJson(data, auditReport);
+  return exportToDocx(data);
 };

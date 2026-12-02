@@ -72,7 +72,7 @@ export async function fetchGeminiModels(apiKey: string): Promise<string[]> {
 
         return modelNames;
     } catch (error) {
-        console.error("Error fetching Gemini models:", error);
+        console.error("Error fetching Gemini models:");
         // Return fallback models if API call fails
         return ['gemini-1.5-flash-latest', 'gemini-1.5-flash'];
     }
@@ -111,6 +111,7 @@ export class GeminiProvider implements AIProvider {
     }
 
     async init(): Promise<void> {
+        if (this.model) return;
         if (!this.apiKey) {
             throw new Error("Clé API Gemini manquante. Veuillez la configurer dans les paramètres.");
         }
@@ -120,6 +121,8 @@ export class GeminiProvider implements AIProvider {
         this.currentModelName = await getBestGeminiModel(this.apiKey);
         this.model = this.genAI.getGenerativeModel({ model: this.currentModelName });
     }
+
+    getDraftModel() { return this.model ? this.currentModelName : undefined; }
 
     getCurrentModel(): string {
         return this.currentModelName;
@@ -131,15 +134,12 @@ export class GeminiProvider implements AIProvider {
         }
 
         try {
-            // Prepare full prompt with system instruction
-            let fullPrompt = prompt;
-            if (options.systemInstruction) {
-                fullPrompt = `${options.systemInstruction}\n\n${prompt}`;
-            }
-
-            // Simple, reliable format for Gemini
-            if (!this.model) throw new Error("Modèle Gemini non initialisé");
-            const result = await this.model.generateContent(fullPrompt);
+            const model = this.genAI.getGenerativeModel({
+                model: this.currentModelName,
+                systemInstruction: options.systemInstruction,
+                generationConfig: { temperature: options.temperature, maxOutputTokens: options.maxTokens },
+            });
+            const result = await model.generateContent(prompt);
             const response = result.response;
             const text = response.text();
 
@@ -150,7 +150,7 @@ export class GeminiProvider implements AIProvider {
             return text;
 
         } catch (error) {
-            console.error("Gemini Generation Error:", error);
+            console.error("Gemini Generation Error:");
             const msg = error instanceof Error ? error.message : "Erreur inconnue";
 
             // Better error messages

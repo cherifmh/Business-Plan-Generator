@@ -41,6 +41,9 @@ function normalizeKey(key: string): string {
     .replace(/[^a-z0-9]/g, "");
 }
 
+const safeKey = (key: string) => !["__proto__", "constructor", "prototype"].includes(key);
+const hasOwn = (object: object, key: string) => Object.prototype.hasOwnProperty.call(object, key);
+
 const isPlainObject = (value: unknown): value is Record<string, unknown> =>
   typeof value === "object" && value !== null && !Array.isArray(value);
 
@@ -246,6 +249,8 @@ const FIELD_ALIASES: Record<string, string> = {
   "justification credit": "loanJustification",
   justification: "loanJustification",
   "justification du credit": "loanJustification",
+  "justification du fonds de roulement": "workingCapitalJustification",
+  "justification du fond de roulement": "workingCapitalJustification",
   "a credit bts": "hasBtsCredit",
   "bts": "hasBtsCredit",
   "details bts": "btsCreditDetails",
@@ -556,7 +561,7 @@ const ITEM_SPECS: Record<string, ItemSpec> = {
     aliases: {
       poste: "position", intitule: "position", fonction: "position", emploi: "position", role: "position",
       salaire: "salaryBrut", salairebrut: "salaryBrut", remuneration: "salaryBrut",
-      brut: "salaryBrut", "salaire annuel": "salaryBrut",
+      brut: "salaryBrut",
       effectif: "count", nombre: "count", nb: "count", quantite: "count", unite: "count",
       mois: "monthsWorked", nbremois: "monthsWorked", moistravailles: "monthsWorked",
       monthsworked: "monthsWorked", "duree travail": "monthsWorked",
@@ -719,6 +724,8 @@ export function sanitizeExternalCharges(
 
 /** Journal des transformations appliquees lors d'un import. */
 export interface SanitizeReport {
+  annualSalaries: { row: number; amount: number; hasMonthly: boolean }[];
+  supplied: string[];
   /**
    * Nombre de champs REELLEMENT remplis a partir du fichier (texte non vide,
    * nombre non nul, collection non vide). C'est ce chiffre que l'utilisateur
@@ -750,6 +757,8 @@ export interface SanitizeReport {
 }
 
 const createReport = (): SanitizeReport => ({
+  annualSalaries: [],
+  supplied: [],
   loaded: 0,
   renamed: [],
   defaults: [],
@@ -808,7 +817,22 @@ function sanitizeItems(field: string, value: unknown, report: SanitizeReport): u
       const canonical = index.get(normalized) ?? ITEM_ALIAS_INDEXES[field]?.get(normalized);
       // Un alias ne peut viser qu'un champ du gabarit : sans type de reference,
       // la conversion serait impossible.
-      if (!canonical || !(canonical in spec.template)) continue;
+      if (!safeKey(key)) continue;
+      if (field === "personnel" && ["salaireannuel", "salairebrutannuel", "annualsalary"].includes(normalized)) {
+        const amount = toNumber(raw, NaN);
+        clean.legacyAnnualSalary = raw;
+        if (Number.isFinite(amount) && amount > 0) {
+          report.annualSalaries.push({ row, amount, hasMonthly: false });
+        } else {
+          report.ambiguous.push(`Personnel, ligne ${row + 1} : salaire annuel historique à vérifier.`);
+        }
+        continue;
+      }
+      if (!canonical || !hasOwn(spec.template, canonical)) {
+        clean[key] = raw;
+        if (key !== "yearlyData") report.unchecked.push(`${field}[${row}].${key}`);
+        continue;
+      }
       const fallback = spec.template[canonical];
       clean[canonical] =
         typeof fallback === "number" ? toNumber(raw, fallback) : toText(raw, String(fallback));
@@ -841,12 +865,15 @@ function sanitizeItems(field: string, value: unknown, report: SanitizeReport): u
     // Le personnel exige des annees de projection coherentes, sinon la masse
     // salariale vaut NaN. On ne reconstruit que si le fichier en provide.
     if (field === "personnel") {
+      const annual = report.annualSalaries.find((salary) => salary.row === row);
+      if (annual) annual.hasMonthly = provided.has("salaryBrut");
       const yearly = source.yearlyData;
       clean.yearlyData = Array.isArray(yearly)
         ? yearly.filter(isPlainObject).map((y) => ({
+            ...y,
             year: toNumber(y.year, 1),
             count: toNumber(y.count, Number(clean.count)),
-            salaryBrut: toNumber(y.salaryBrut, Number(clean.salaryBrut)),
+            ...(y.salaryBrut == null ? {} : { salaryBrut: toNumber(y.salaryBrut, Number(clean.salaryBrut)) }),
           }))
         : [];
     }
@@ -914,6 +941,7 @@ function sanitizeFreeForm(value: unknown, depth = 0): Record<string, unknown> {
   if (!isPlainObject(value) || depth > 3) return {};
   const out: Record<string, unknown> = {};
   for (const [key, entry] of Object.entries(value)) {
+    if (!safeKey(key)) continue;
     if (entry === null || entry === undefined) continue;
     if (typeof entry === "number") {
       if (Number.isFinite(entry)) out[key] = entry;
@@ -964,7 +992,12 @@ function coerceValue(key: string, value: unknown, fallback: unknown, report: San
       for (const inner of Object.keys(fallback)) index.set(normalizeKey(inner), inner);
       for (const [innerKey, innerValue] of Object.entries(value)) {
         const canonical = index.get(normalizeKey(innerKey));
-        if (!canonical) continue;
+        if (!safeKey(innerKey)) continue;
+        if (!canonical) {
+          out[innerKey] = innerValue;
+          report.unchecked.push(`${key}.${innerKey}`);
+          continue;
+        }
         out[canonical] = coerceValue(canonical, innerValue, fallback[canonical], report);
       }
     }
@@ -989,31 +1022,30 @@ export function sanitizeProjectData(
     return { data: { ...schema }, report };
   }
 
-  const template = schema as unknown as Record<string, unknown>;
+  const optionalAmounts = ["workingCapitalStock", "workingCapitalReceivables", "workingCapitalPayables", "loanForEquipment", "loanForWorkingCapital"];
+  const optionalAmountSet = new Set(optionalAmounts);
+  const template: Record<string, unknown> = { ...Object.fromEntries(optionalAmounts.map(key => [key, 0])), ...schema };
 
   // Index normalise des cles du schema, pour reconnaitre aussi bien
   // « personnelCostMode » que « personnel_cost_mode ».
   const schemaIndex = new Map<string, string>();
   for (const field of Object.keys(template)) schemaIndex.set(normalizeKey(field), field);
 
-  const data: Record<string, unknown> = { ...template };
+  const data: Record<string, unknown> = { ...schema };
   /** Cle canonique -> cle du fichier qui l'a alimentee. */
   const origin = new Map<string, string>();
 
   for (const [key, value] of Object.entries(raw)) {
-    if (value === undefined || value === null) continue;
+    if (!safeKey(key) || value === undefined || value === null) continue;
 
     // Resolution du nom canonique : cle exacte -> variante du schema -> alias.
     const canonical =
-      key in template ? key : schemaIndex.get(normalizeKey(key)) ?? FIELD_ALIAS_INDEX.get(normalizeKey(key));
+      hasOwn(template, key) ? key : schemaIndex.get(normalizeKey(key)) ?? FIELD_ALIAS_INDEX.get(normalizeKey(key));
 
-    if (canonical === undefined || !(canonical in template)) {
+    if (canonical === undefined || !hasOwn(template, canonical)) {
       // Champ declare dans `BusinessPlanData` mais absent du gabarit : on le
       // conserve plutot que de le perdre, et on le signale.
-      if (isPlainObject(value)) data[key] = sanitizeFreeForm(value);
-      else if (Array.isArray(value)) data[key] = value.filter((item) => item !== null && item !== undefined);
-      else if (typeof value === "number") data[key] = Number.isFinite(value) ? value : 0;
-      else if (typeof value === "string" || typeof value === "boolean") data[key] = value;
+      data[key] = value;
       report.unchecked.push(key);
       // Un texte non vide ici ne sera affiche nulle part dans l'application :
       // il doit donc etre signale, pas conserve en silence.
@@ -1028,7 +1060,7 @@ export function sanitizeProjectData(
     // quel texte a ete retenu.
     const previous = origin.get(canonical);
     if (previous !== undefined) {
-      const keepNew = normalizeKey(key).length > normalizeKey(previous).length;
+      const keepNew = key === canonical || (previous !== canonical && normalizeKey(key).length > normalizeKey(previous).length);
       report.ambiguous.push(
         keepNew
           ? `${canonical} : « ${key} » retenu a la place de « ${previous} »`
@@ -1037,9 +1069,25 @@ export function sanitizeProjectData(
       if (!keepNew) continue;
     }
     origin.set(canonical, key);
-    data[canonical] = coerceValue(canonical, value, template[canonical], report);
+    if (optionalAmountSet.has(canonical)) {
+      const amount = toNumber(value, NaN);
+      if (!Number.isFinite(amount) || amount < 0) {
+        report.unchecked.push(key);
+        continue;
+      }
+      data[canonical] = amount;
+    } else {
+      data[canonical] = coerceValue(canonical, value, template[canonical], report);
+    }
     if (isFilledValue(data[canonical])) report.loaded++;
   }
 
+  report.supplied = [...origin.keys()];
   return { data: data as unknown as BusinessPlanData, report };
+}
+
+export function isKnownProjectKey(key: string, schema: BusinessPlanData): boolean {
+  if (!safeKey(key)) return false;
+  const normalized = normalizeKey(key);
+  return FIELD_ALIAS_INDEX.has(normalized) || Object.keys(schema).some((field) => normalizeKey(field) === normalized);
 }

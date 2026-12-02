@@ -1,390 +1,174 @@
-import { useEffect, useState, lazy, Suspense } from "react";
-import { Header } from "@/components/Header";
-import { Hero } from "@/components/Hero";
-import { Features } from "@/components/Features";
-const BusinessPlanForm = lazy(() => import("@/components/BusinessPlanForm").then(module => ({ default: module.BusinessPlanForm })));
-import { BusinessPlanData, ExportFormat } from "@/types/businessPlan";
-import { exportBusinessPlan } from "@/utils/exportDocument";
-import { demoData } from "@/data/demoData";
+import { initialData } from "@/data/initialData";
+import { createProjectBackup } from "@/data/projectModel";
+import { lazy, Suspense, useEffect, useRef, useState } from "react";
+import { ArrowLeft, Loader2 } from "lucide-react";
 import { toast } from "sonner";
-import { Loader2 } from "lucide-react";
-import {
-  FileText,
-  BarChart2,
-  Sparkles,
-  ArrowRight,
-  ClipboardList,
-  Cpu,
-  PackageOpen,
-  ChevronRight,
-} from "lucide-react";
+import { Header } from "@/components/Header";
+import { Hero, type DraftOverview } from "@/components/Hero";
+import { Features } from "@/components/Features";
+import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
+import { Button } from "@/components/ui/button";
+import { readProjectStep, saveProjectStep } from "@/data/projectSteps";
+import type { BusinessPlanData, ExportFormat } from "@/types/businessPlan";
+import { calculateFinancialPlan } from "@/utils/financialCalculations";
+import "./workspace.css";
 
-/* ────────────────────────────────────────────────────────────
-   HOW IT WORKS — steps data (institutional palette)
-──────────────────────────────────────────────────────────── */
-const steps = [
-  {
-    icon: ClipboardList,
-    color: "hsl(220 55% 22%)",          // midnight navy
-    glow: "hsl(220 55% 22% / 0.15)",
-    step: "01",
-    title: "Entrez vos informations",
-    description:
-      "Remplissez le formulaire guidé avec les données de votre entreprise, votre marché et vos projections financières.",
-  },
-  {
-    icon: Cpu,
-    color: "hsl(145 28% 30%)",          // sovereign olive
-    glow: "hsl(145 28% 30% / 0.15)",
-    step: "02",
-    title: "L'IA optimise votre contenu",
-    description:
-      "Notre moteur s'exécute entièrement dans votre navigateur pour une confidentialité totale. Vos textes sont professionnalisés automatiquement.",
-  },
-  {
-    icon: PackageOpen,
-    color: "hsl(38 85% 44%)",           // hammam gold
-    glow: "hsl(38 85% 44% / 0.18)",
-    step: "03",
-    title: "Exportez et présentez",
-    description:
-      "Téléchargez votre plan en PDF ou DOCX, prêt à soumettre à vos investisseurs, banques ou partenaires.",
-  },
-];
+const BusinessPlanForm = lazy(() => import("@/components/BusinessPlanForm").then(module => ({ default: module.BusinessPlanForm })));
+const ProjectImportDialog = lazy(() => import("@/components/ProjectImportDialog"));
+type Panel = "guide" | "help" | "privacy" | "new" | "recovery";
+type ImportedProject = { data: BusinessPlanData; auditReport: string | null };
 
-/* ────────────────────────────────────────────────────────────
-   MAIN PAGE
-──────────────────────────────────────────────────────────── */
-const Index = () => {
-  const [showForm, setShowForm] = useState(() => {
-    return sessionStorage.getItem("bpg_show_form") === "true";
-  });
-  const [formData, setFormData] = useState<BusinessPlanData | undefined>(undefined);
-  const [isExporting, setIsExporting] = useState<ExportFormat | null>(null);
-  const [isDemoMode, setIsDemoMode] = useState(() => {
-    return sessionStorage.getItem("bpg_demo_mode") === "true";
-  });
-  const [formKey, setFormKey] = useState(0);
-
-  useEffect(() => {
-    sessionStorage.setItem("bpg_show_form", showForm.toString());
-  }, [showForm]);
-
-  useEffect(() => {
-    sessionStorage.setItem("bpg_demo_mode", isDemoMode.toString());
-  }, [isDemoMode]);
-
-  const handleGetStarted = () => {
-    localStorage.removeItem("bpg_draft_data");
-    setFormData(undefined);
-    setIsDemoMode(false);
-    setFormKey((k) => k + 1);
-    setShowForm(true);
-    sessionStorage.removeItem("bpg_current_step");
-    window.scrollTo({ top: 0, left: 0, behavior: "auto" });
-  };
-
-  const handleViewDemo = () => {
-    setFormData(demoData);
-    setIsDemoMode(true);
-    setFormKey((k) => k + 1);
-    setShowForm(true);
-    sessionStorage.removeItem("bpg_current_step");
-    window.scrollTo({ top: 0, left: 0, behavior: "auto" });
-  };
-
-  // Sortie DOUCE du mode démo après un import : contrairement à
-  // handleGetStarted, on ne remonte PAS le formulaire (formKey inchangé) et on
-  // ne touche PAS au brouillon localStorage — sinon les données importées
-  // seraient perdues. On vide juste formData pour que l'effet de synchro du
-  // formulaire (setData(initialValues)) ne restaure pas demoData par-dessus
-  // l'import.
-  const handleImportExitDemo = () => {
-    setIsDemoMode(false);
-    setFormData(undefined);
-  };
-
-  const handleExport = async (data: BusinessPlanData, format: ExportFormat, auditReport?: string | null) => {
-    if (!data.projectTitle) {
-      toast.error("Veuillez renseigner le titre du projet");
-      return;
-    }
-    setIsExporting(format);
+function readDraft(): DraftOverview | null {
+  try {
+    const raw = localStorage.getItem("bpg_draft_data");
+    if (!raw) return null;
     try {
-      await exportBusinessPlan(data, format, auditReport);
-      toast.success(`Plan d'affaires exporté en ${format.toUpperCase()} avec succès!`);
-    } catch (error) {
-      console.error("Export error:", error);
-      toast.error("Erreur lors de l'export du document");
-    } finally {
-      setIsExporting(null);
+      const data = JSON.parse(raw);
+      if (!data || Array.isArray(data) || typeof data !== "object") throw new Error("Format du brouillon");
+      const step = readProjectStep();
+      const savedAt = new Date(localStorage.getItem("bpg_draft_saved_at") ?? "");
+      const title = typeof data.projectTitle === "string" && data.projectTitle.trim() ? data.projectTitle : "Dossier sans titre";
+      const cost = data.investmentCost || calculateFinancialPlan(data).uses;
+      return { title, step, cost, loan: data.loanAmount || data.bankLoan,
+        savedAt: Number.isNaN(savedAt.getTime()) ? undefined : savedAt.toLocaleDateString("fr-TN", { day: "numeric", month: "short", year: "numeric" }) };
+    } catch {
+      return { title: "Brouillon à récupérer", step: 1, damaged: true };
     }
-  };
+  } catch {
+    return null;
+  }
+}
 
-  const handleHomeClick = () => {
-    setShowForm(false);
-    window.scrollTo({ top: 0, left: 0, behavior: "auto" });
-  };
+function sessionFlag(name: string) {
+  try { return sessionStorage.getItem(name) === "true"; } catch { return false; }
+}
 
-  useEffect(() => {
-    window.scrollTo({ top: 0, left: 0, behavior: "auto" });
-  }, [showForm]);
+function Loading() {
+  return <div className="bpg-loading" role="status"><Loader2 className="animate-spin" size={20} /> Chargement…</div>;
+}
 
-  return (
-    <div className="bg-background min-h-screen">
-      <Header
-        onGetStarted={handleGetStarted}
-        onHomeClick={handleHomeClick}
-        showNavLinks={!showForm}
-      />
-
-      {/* ══════════════════════════════════════════════════
-          FORM VIEW
-      ══════════════════════════════════════════════════ */}
-      {showForm ? (
-        <main className="py-6 px-3 sm:px-4">
-          <div className="mb-8 text-center">
-            <button
-              onClick={() => setShowForm(false)}
-              className="inline-flex items-center gap-2 text-sm text-foreground/40 hover:text-foreground transition-colors group"
-            >
-              <ChevronRight className="h-3.5 w-3.5 rotate-180 transition-transform group-hover:-translate-x-1" />
-              Retour à l'accueil
-            </button>
-          </div>
-          <Suspense fallback={<div className="flex h-[50vh] items-center justify-center"><Loader2 className="h-8 w-8 animate-spin text-primary" /></div>}>
-            <BusinessPlanForm
-              key={formKey}
-              onExport={handleExport}
-              isExporting={isExporting}
-              initialValues={formData}
-              isDemoMode={isDemoMode}
-              onExitDemoMode={handleGetStarted}
-              onImportExitDemo={handleImportExitDemo}
-            />
-          </Suspense>
-        </main>
-      ) : (
-
-        /* ══════════════════════════════════════════════════
-            LANDING PAGE
-        ══════════════════════════════════════════════════ */
-        <>
-          <Hero onGetStarted={handleGetStarted} onViewDemo={handleViewDemo} />
-          <Features />
-
-          {/* ── HOW IT WORKS ── */}
-          <section id="how-it-works" className="relative py-32 overflow-hidden">
-            {/* Sand-tinted background strip */}
-            <div className="absolute inset-0 pointer-events-none" style={{ background: "hsl(38 22% 95%)" }} />
-
-            <div className="container relative">
-              <div className="text-center mb-20">
-                <div className="inline-flex items-center gap-2 px-4 py-2 rounded-full badge-institutional mb-6">
-                  <Sparkles className="h-3.5 w-3.5" />
-                  Processus
-                </div>
-                <h2
-                  className="text-4xl font-black tracking-tight sm:text-5xl mb-6"
-                  style={{ fontFamily: "var(--font-display)" }}
-                >
-                  Comment ça{" "}
-                  <span className="gradient-text">marche ?</span>
-                </h2>
-                <p className="text-foreground/50 max-w-xl mx-auto text-lg">
-                  Trois étapes simples pour créer votre plan d'affaires professionnel.
-                </p>
-              </div>
-
-              {/* Steps */}
-              <div className="relative grid gap-8 md:grid-cols-3">
-                {/* Connector line */}
-                <div
-                  className="hidden md:block absolute top-[32px] left-[33%] right-[33%] h-px"
-                  style={{ background: "linear-gradient(90deg, hsl(220 55% 22% / 0.25), hsl(38 85% 44% / 0.35))" }}
-                />
-
-                {steps.map((s, index) => (
-                  <div key={index} className="relative flex flex-col items-center text-center group">
-                    {/* Step icon */}
-                    <div className="relative mb-6">
-                      <div
-                        className="absolute inset-0 rounded-2xl blur-xl opacity-0 group-hover:opacity-60 transition-opacity duration-500"
-                        style={{ background: s.glow }}
-                      />
-                      <div
-                        className="relative flex items-center justify-center w-16 h-16 rounded-2xl shadow-md group-hover:scale-105 transition-transform duration-300"
-                        style={{ background: s.color }}
-                      >
-                        <s.icon className="h-7 w-7 text-white" />
-                      </div>
-                      {/* Step number badge */}
-                      <div
-                        className="absolute -top-2 -right-2 flex items-center justify-center w-6 h-6 rounded-full border-2 border-white text-[10px] font-black text-white shadow-sm"
-                        style={{ background: "hsl(220 55% 22%)" }}
-                      >
-                        {s.step}
-                      </div>
-                    </div>
-
-                    <h3
-                      className="text-lg font-bold mb-3 text-foreground"
-                      style={{ fontFamily: "var(--font-display)" }}
-                    >
-                      {s.title}
-                    </h3>
-                    <p className="text-sm text-foreground/50 leading-relaxed max-w-xs">
-                      {s.description}
-                    </p>
-                  </div>
-                ))}
-              </div>
-            </div>
-          </section>
-
-          {/* ── CTA SECTION ── */}
-          <section className="relative py-32 overflow-hidden">
-            <div className="absolute inset-0 pointer-events-none">
-              {/* Deep navy background */}
-              <div
-                className="absolute inset-0"
-                style={{ background: "linear-gradient(160deg, hsl(220 55% 10%) 0%, hsl(220 45% 14%) 100%)" }}
-              />
-              {/* Olive accent wash */}
-              <div
-                className="absolute inset-0 opacity-30"
-                style={{ background: "radial-gradient(ellipse 70% 50% at 80% 50%, hsl(145 28% 22% / 0.8), transparent)" }}
-              />
-              {/* Gold shimmer spot */}
-              <div
-                className="absolute inset-0 opacity-20"
-                style={{ background: "radial-gradient(ellipse 40% 40% at 15% 80%, hsl(38 85% 52% / 0.6), transparent)" }}
-              />
-              {/* Top border */}
-              <div
-                className="absolute top-0 left-0 right-0 h-px opacity-20"
-                style={{ background: "linear-gradient(90deg, transparent, hsl(38 85% 52%), transparent)" }}
-              />
-            </div>
-
-            <div className="container relative text-center">
-              {/* Icon cluster */}
-              <div className="flex justify-center mb-8">
-                <div className="relative">
-                  <div
-                    className="absolute inset-0 rounded-2xl blur-xl opacity-50"
-                    style={{ background: "hsl(38 85% 52%)" }}
-                  />
-                  <div
-                    className="relative flex items-center justify-center w-16 h-16 rounded-2xl shadow-xl"
-                    style={{ background: "linear-gradient(135deg, hsl(38 85% 48%), hsl(38 75% 60%))" }}
-                  >
-                    <Sparkles className="h-7 w-7 text-white" />
-                  </div>
-                </div>
-              </div>
-
-              <h2
-                className="text-4xl font-black tracking-tight sm:text-5xl mb-6 text-white"
-                style={{ fontFamily: "var(--font-display)" }}
-              >
-                Prêt à concrétiser
-                <br />
-                <span className="gradient-text-gold">votre projet ?</span>
-              </h2>
-              <p className="mb-10 max-w-xl mx-auto text-lg" style={{ color: "hsl(38 18% 95% / 0.60)" }}>
-                Rejoignez des milliers d'entrepreneurs qui ont utilisé{" "}
-                <span className="font-semibold" style={{ color: "hsl(38 75% 65%)" }}>Business Plan Generator</span>{" "}pour
-                impressionner leurs investisseurs.
-              </p>
-              <div className="flex flex-col sm:flex-row gap-4 justify-center">
-                <button
-                  onClick={handleGetStarted}
-                  className="group flex items-center justify-center gap-3 px-8 py-4 rounded-xl text-base font-bold btn-gold"
-                >
-                  Commencer gratuitement
-                  <ArrowRight className="h-4 w-4 transition-transform group-hover:translate-x-1" />
-                </button>
-                <button
-                  onClick={handleViewDemo}
-                  className="flex items-center justify-center gap-3 px-8 py-4 rounded-xl text-base font-semibold border transition-all duration-200"
-                  style={{
-                    borderColor: "hsl(38 18% 95% / 0.20)",
-                    color: "hsl(38 18% 95% / 0.75)",
-                  }}
-                  onMouseEnter={(e) => {
-                    e.currentTarget.style.borderColor = "hsl(38 18% 95% / 0.35)";
-                    e.currentTarget.style.color = "hsl(38 18% 97%)";
-                    e.currentTarget.style.background = "hsl(38 18% 95% / 0.06)";
-                  }}
-                  onMouseLeave={(e) => {
-                    e.currentTarget.style.borderColor = "hsl(38 18% 95% / 0.20)";
-                    e.currentTarget.style.color = "hsl(38 18% 95% / 0.75)";
-                    e.currentTarget.style.background = "transparent";
-                  }}
-                >
-                  <FileText className="h-4 w-4" />
-                  Voir un exemple
-                </button>
-              </div>
-            </div>
-          </section>
-
-          {/* ── FOOTER ── */}
-          <footer className="relative border-t py-12" style={{ borderColor: "hsl(220 15% 88%)" }}>
-            <div className="container">
-              <div className="flex flex-col md:flex-row items-center justify-between gap-8">
-                {/* Brand */}
-                <div className="flex items-center gap-3">
-                  <div
-                    className="flex items-center justify-center w-9 h-9 rounded-xl shadow-md"
-                    style={{ background: "linear-gradient(135deg, hsl(220 55% 16%), hsl(220 45% 24%))" }}
-                  >
-                    <BarChart2 className="h-4 w-4 text-white" strokeWidth={2.5} />
-                  </div>
-                  <div className="flex flex-col leading-none">
-                    <span
-                      className="text-[10px] font-semibold tracking-[0.18em] uppercase text-foreground/40"
-                      style={{ fontFamily: "var(--font-display)" }}
-                    >
-                      Business
-                    </span>
-                    <span
-                      className="text-sm font-black tracking-tight gradient-text"
-                      style={{ fontFamily: "var(--font-display)" }}
-                    >
-                      Plan Generator
-                    </span>
-                  </div>
-                </div>
-
-                {/* Links */}
-                <nav className="flex items-center gap-6">
-                  {[
-                    { label: "Fonctionnalités", href: "#features" },
-                    { label: "Comment ça marche", href: "#how-it-works" },
-                  ].map((link) => (
-                    <a
-                      key={link.href}
-                      href={link.href}
-                      className="text-sm text-foreground/40 hover:text-foreground/75 transition-colors"
-                    >
-                      {link.label}
-                    </a>
-                  ))}
-                </nav>
-
-                {/* Copyright */}
-                <p className="text-sm text-foreground/30">
-                  © {new Date().getFullYear()} Business Plan Generator · Tous droits réservés.
-                </p>
-              </div>
-            </div>
-          </footer>
-        </>
-      )}
-    </div>
-  );
+const panelTitles: Record<Panel, string> = {
+  guide: "Guide pratique", help: "Reprendre un ancien dossier", privacy: "Confidentialité des données",
+  new: "Créer un nouveau dossier ?", recovery: "Récupérer le brouillon local",
 };
 
-export default Index;
+export default function Index() {
+  const [showForm, setShowForm] = useState(() => sessionFlag("bpg_show_form") && !readDraft()?.damaged);
+  const [demo, setDemo] = useState(() => sessionFlag("bpg_demo_mode"));
+  const [imported, setImported] = useState<ImportedProject>();
+  const [draft, setDraft] = useState(readDraft);
+  const [panel, setPanel] = useState<Panel | null>(null);
+  const [file, setFile] = useState<File | null>(null);
+  const [formKey, setFormKey] = useState(0);
+  const [exporting, setExporting] = useState<ExportFormat | null>(null);
+  const input = useRef<HTMLInputElement>(null);
+
+  useEffect(() => {
+    try {
+      sessionStorage.setItem("bpg_show_form", String(showForm));
+      sessionStorage.setItem("bpg_demo_mode", String(demo));
+    } catch { /* Les préférences de session sont facultatives. */ }
+  }, [showForm, demo]);
+
+  useEffect(() => {
+    if (showForm) return;
+    const refresh = () => setDraft(readDraft());
+    refresh();
+    window.addEventListener("storage", refresh);
+    return () => window.removeEventListener("storage", refresh);
+  }, [showForm]);
+
+  const home = () => {
+    setShowForm(false);
+    setDemo(false);
+    setImported(undefined);
+    setDraft(readDraft());
+    window.scrollTo(0, 0);
+  };
+
+  const openForm = (mode: "resume" | "new" | "demo" | "import", project?: ImportedProject) => {
+    if (mode !== "resume") saveProjectStep(1, mode === "demo");
+    setPanel(null);
+    setFile(null);
+    setImported(project);
+    setDemo(mode === "demo");
+    setFormKey(key => key + 1);
+    setShowForm(true);
+    window.scrollTo(0, 0);
+  };
+
+  const startNew = () => {
+    if (readDraft()) setPanel("new");
+    else openForm("new");
+  };
+
+  const replaceDraft = () => openForm("new", { data: initialData, auditReport: null });
+
+  const keepRawDraft = () => {
+    try {
+      const raw = localStorage.getItem("bpg_draft_data");
+      if (!raw) return;
+      let backup = raw;
+      try {
+        const data = JSON.parse(raw);
+        if (!data.data) backup = JSON.stringify(createProjectBackup(data, localStorage.getItem("bpg_draft_audit")), null, 2);
+      } catch { /* Un fichier illisible reste récupérable à l’identique. */ }
+      const url = URL.createObjectURL(new Blob([backup], { type: "application/json" }));
+      const link = document.createElement("a");
+      link.href = url;
+      link.download = "brouillon-a-recuperer.json";
+      link.click();
+      window.setTimeout(() => URL.revokeObjectURL(url), 1000);
+    } catch { toast.error("La copie du brouillon est indisponible."); }
+  };
+
+  const openFile = () => { setPanel(null); input.current?.click(); };
+  const handleExport = async (data: BusinessPlanData, format: ExportFormat, auditReport?: string | null) => {
+    const formatName = { pdf: "PDF modifiable", "pdf-share": "PDF de présentation", docx: "Word", json: "JSON" }[format];
+    setExporting(format);
+    try {
+      const { exportBusinessPlan } = await import("@/utils/exportDocument");
+      await exportBusinessPlan(data, format, auditReport);
+      toast.success(`Dossier exporté en ${formatName}.`);
+    } catch {
+      toast.error(format === "pdf" ? "La création du PDF modifiable a échoué. Utilisez le bouton JSON pour conserver toutes vos données." : `L’export en ${formatName} a échoué. Votre dossier reste ouvert.`);
+    } finally { setExporting(null); }
+  };
+
+  return <div className="bpg-page">
+    <a className="bpg-skip" href="#bpg-main">Aller au contenu</a>
+    <Header onHomeClick={home} home={!showForm} onGuide={() => setPanel("guide")} onHelp={() => setPanel("help")} />
+    <input hidden type="file" ref={input} accept=".json,.pdf,application/json,application/pdf" aria-label="Choisir un dossier PDF ou JSON" onChange={event => {
+      setFile(event.target.files?.[0] ?? null);
+      event.target.value = "";
+    }} />
+    {showForm ? <main id="bpg-main" className="bpg-editor">
+      <button type="button" className="bpg-back" onClick={home}><ArrowLeft size={16} /> Retour à l’accueil</button>
+      <Suspense fallback={<Loading />}>
+        <BusinessPlanForm key={formKey} onExport={handleExport} isExporting={exporting} initialValues={imported?.data}
+          initialAuditReport={imported?.auditReport} isDemoMode={demo} onExitDemoMode={home}
+          onImportExitDemo={() => { setDemo(false); setImported(undefined); }} />
+      </Suspense>
+    </main> : <main id="bpg-main" className="bpg-home">
+      <Hero draft={draft} onStart={() => draft?.damaged ? setPanel("recovery") : draft ? openForm("resume") : startNew()} />
+      <Features hasDraft={Boolean(draft)} onOpen={openFile} onCreate={startNew} onDemo={() => openForm("demo")}
+        onPrivacy={() => setPanel("privacy")} onHelp={() => setPanel("help")} />
+    </main>}
+    {file && <Suspense fallback={<Loading />}><ProjectImportDialog file={file} onClose={() => setFile(null)} onConfirm={project => openForm("import", project)} /></Suspense>}
+    <Dialog open={panel !== null} onOpenChange={open => { if (!open) setPanel(null); }}>
+      <DialogContent className="max-w-lg max-h-[85dvh] overflow-auto">
+        <DialogHeader><DialogTitle>{panel && panelTitles[panel]}</DialogTitle>
+          <DialogDescription>{panel === "new" ? "Un brouillon est déjà enregistré sur cet appareil." : panel === "privacy" ? "Où se trouvent les données de votre dossier ?" : panel === "recovery" ? "Le navigateur ne peut pas lire le contenu de ce brouillon." : panel === "help" ? "Choisissez le fichier que vous aviez conservé lors de l’export." : "Du projet au dossier de financement BTS."}</DialogDescription>
+        </DialogHeader>
+        <div className="bpg-guide-content">
+          {panel === "guide" && <><ol><li><strong>Décrivez le projet et votre parcours.</strong> Les dix rubriques sont accessibles dans l’ordre qui vous convient.</li><li><strong>Renseignez les hypothèses.</strong> Détaillez l’objet du crédit, le fonds de roulement, les investissements, les ventes et les charges.</li><li><strong>Relisez et exportez.</strong> Vérifiez les montants et les textes proposés avant de télécharger le dossier. Conservez une copie JSON pour vos prochaines modifications.</li></ol>{!showForm && <Button variant="outline" onClick={() => openForm("demo")}>Explorer un exemple</Button>}</>}
+          {panel === "help" && <><p>Un fichier JSON de la plateforme permet de retrouver les champs du projet. Un PDF peut aussi contenir les données du dossier en pièce jointe.</p><p>Après la lecture du fichier, vérifiez l’aperçu et confirmez le chargement. Pour un PDF ancien sans données intégrées, l’écran de reprise indique les éléments récupérables.</p><p lang="ar" dir="rtl">لاستئناف ملف سابق، اختر ملف PDF أو JSON، ثم راجع المعلومات المسترجعة قبل تأكيد فتح الملف.</p><Button onClick={openFile}>Choisir un PDF ou un JSON</Button></>}
+          {panel === "privacy" && <><p>Le brouillon est enregistré dans le stockage de ce navigateur. Exportez une copie JSON avant de changer d’appareil ou d’effacer les données du navigateur.</p><p>La génération locale traite le texte sur l’appareil. Si vous choisissez un fournisseur d’IA en ligne, les informations nécessaires à la rédaction sont transmises à ce fournisseur.</p></>}
+          {panel === "new" && <><p>Le nouveau dossier remplacera le brouillon local. Téléchargez une copie pour pouvoir y revenir.</p><Button variant="outline" onClick={keepRawDraft}>Télécharger une copie JSON</Button></>}
+          {panel === "recovery" && <><p>Téléchargez une copie du contenu enregistré, puis ouvrez un fichier PDF ou JSON de votre projet.</p><Button variant="outline" onClick={keepRawDraft}>Télécharger le brouillon brut</Button><Button onClick={openFile}>Ouvrir un autre fichier</Button></>}
+        </div>
+        {panel === "new" && <DialogFooter><Button variant="outline" onClick={() => setPanel(null)}>Garder mon brouillon</Button><Button onClick={replaceDraft}>Remplacer et créer</Button></DialogFooter>}
+      </DialogContent>
+    </Dialog>
+  </div>;
+}

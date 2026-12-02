@@ -113,6 +113,22 @@ export interface BusinessPlanData {
   loanPurpose: string; // Objet du crédit
   loanJustification: string; // Justification de crédit
 
+  creditRationale?: string;
+  loanForEquipment?: number;
+  loanForWorkingCapital?: number;
+  workingCapitalJustification?: string;
+  workingCapitalStock?: number;
+  workingCapitalReceivables?: number;
+  workingCapitalPayables?: number;
+  workingCapitalConfirmed?: boolean;
+  riskBtsAnswered?: boolean;
+  riskBankAnswered?: boolean;
+  guaranteesAnswered?: boolean;
+  cruiseYearMode?: 'auto' | 'manual';
+  financialRulesVersion?: '1' | '2';
+  referenceYear?: number;
+  historicalProject?: boolean;
+
   // 5. Centrale Risque
   // riskCentralStatus: string; // Removed legacy field
 
@@ -242,7 +258,7 @@ export interface BusinessPlanData {
   };
 }
 
-export type ExportFormat = 'pdf' | 'docx' | 'json';
+export type ExportFormat = 'pdf' | 'pdf-share' | 'docx' | 'json';
 
 export interface FormStep {
   id: number;
@@ -292,7 +308,7 @@ export interface PersonnelItem {
   count: number; // Base count for Year 1
   monthsWorked: number;
   startYear?: number;
-  yearlyData?: { year: number; count: number; salaryBrut: number }[];
+  yearlyData?: { year: number; count: number; salaryBrut?: number }[];
 }
 
 export interface ExternalCharges {

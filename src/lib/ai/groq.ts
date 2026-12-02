@@ -42,6 +42,7 @@ export class GroqProvider implements AIProvider {
     id = 'groq' as const;
     name = 'Groq (Expert Rapide)';
     private apiKey: string = "";
+    private lastModel?: string;
     private selectedModel: string = "auto";
     /** Liste live des modèles ; initialisée sur le catalogue local avant le premier appel. */
     private availableModels: string[] = [...CHAT_MODEL_IDS];
@@ -66,6 +67,7 @@ export class GroqProvider implements AIProvider {
     }
 
     setApiKey(key: string) {
+        this.lastModel = undefined;
         this.apiKey = key.trim();
         if (this.apiKey) localStorage.setItem("GROQ_API_KEY", this.apiKey);
         else localStorage.removeItem("GROQ_API_KEY");
@@ -75,9 +77,12 @@ export class GroqProvider implements AIProvider {
     }
 
     setModel(model: string) {
+        this.lastModel = undefined;
         this.selectedModel = model;
         localStorage.setItem("GROQ_MODEL", model);
     }
+
+    getDraftModel() { return this.lastModel; }
 
     getSelectedModel() {
         return this.selectedModel;
@@ -183,8 +188,8 @@ export class GroqProvider implements AIProvider {
             const body = {
                 model: modelToUse,
                 messages,
-                temperature: options.temperature || 0.7,
-                max_tokens: options.maxTokens || 1000
+                temperature: options.temperature ?? 0.7,
+                max_tokens: options.maxTokens ?? 1000
             };
 
             let response: Response;
@@ -199,14 +204,17 @@ export class GroqProvider implements AIProvider {
                 });
             } catch (networkError) {
                 // Changer de modèle n'y changerait rien : le problème est le réseau.
-                console.error("[Groq] Network error:", networkError);
+                console.error("[Groq] Network error:");
                 throw new Error("Connexion à Groq impossible. Vérifiez votre connexion internet puis réessayez.");
             }
 
             if (response.ok) {
                 const data = await response.json();
                 const content: string = data?.choices?.[0]?.message?.content || "";
-                if (content.trim() !== "") return content;
+                if (content.trim() !== "") {
+                    this.lastModel = String(data.model || modelToUse);
+                    return content;
+                }
 
                 // Réponse vide : le modèle est écarté et on en essaie un autre.
                 console.warn(`[Groq] Réponse vide de ${modelToUse}`);
@@ -220,7 +228,7 @@ export class GroqProvider implements AIProvider {
             const status = response.status;
             const errCode = String(errorData?.error?.code ?? "");
             const errMsg: string = errorData?.error?.message || response.statusText || "";
-            console.error(`[Groq] Erreur ${status} sur ${modelToUse}:`, errorData);
+            console.error(`[Groq] Erreur ${status} sur ${modelToUse}:`);
 
             // 1. Clé invalide : ni repli ni nouvel essai, le message doit être clair.
             if (status === 401 || status === 403) {

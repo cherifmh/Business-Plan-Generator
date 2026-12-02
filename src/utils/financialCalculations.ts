@@ -141,9 +141,9 @@ export const calculateInvestment = (equipments: EquipmentItem[]) => {
 export const calculateAmortization = (
     equipments: EquipmentItem[],
     yearOffset: number = 0,
-    existingEquipments?: ExistingEquipmentItem[]
+    existingEquipments?: ExistingEquipmentItem[],
+    currentSystemYear = getCurrentSystemYear()
 ) => {
-    const currentSystemYear = getCurrentSystemYear();
     let totalAmortization = 0;
 
     // Nouveaux équipements (investissement)
@@ -329,9 +329,9 @@ export const calculateLoanRepayment = (amount: number, durationMonths: number, a
 export const calculateDetailedAmortization = (
     equipments: EquipmentItem[],
     projectionYears: number = 7,
-    existingEquipments?: ExistingEquipmentItem[]
+    existingEquipments?: ExistingEquipmentItem[],
+    currentSystemYear = getCurrentSystemYear()
 ) => {
-    const currentSystemYear = getCurrentSystemYear();
 
     // Nouvelles lignes (équipements achetés dans le cadre de ce projet)
     const newRows = (equipments || []).map((item, sourceIndex) => {
@@ -427,11 +427,11 @@ const calculateProgressiveTax = (income: number) => {
 };
 
 export const calculateOperatingResults = (data: BusinessPlanData): OperatingResults => {
-    const yearsToProject = data.projectionYears || 7;
+    const yearsToProject = Math.round(Math.min(10, Math.max(1, data.projectionYears || 7)));
 
     const loanRepayment = calculateLoanRepayment(
         (data.bankLoan || data.loanAmount || 0),
-        data.loanDuration || 84,
+        data.financialRulesVersion === "2" ? data.loanDuration : data.loanDuration || 84,
         data.loanInterestRate ?? 0,
         yearsToProject
     );
@@ -484,7 +484,7 @@ export const calculateOperatingResults = (data: BusinessPlanData): OperatingResu
             yearZero.preTaxIncome = yearZero.turnover - yearZero.totalExpenses;
             yearZero.netResult = yearZero.preTaxIncome;
             yearZero.cashFlow = yearZero.netResult + yearZero.amortization;
-            yearZero.netCashFlow = yearZero.cashFlow + yearZero.variationBFR + yearZero.initialInvestment;
+            yearZero.netCashFlow = (data.financialRulesVersion === "2" ? 0 : yearZero.cashFlow) + yearZero.variationBFR + yearZero.initialInvestment;
             yearZero.discountedCashFlow = yearZero.netCashFlow; // discountCoefficient = 1 for Year 0
             yearZero.cumulativeDiscountedCashFlow = yearZero.discountedCashFlow;
         }
@@ -533,9 +533,11 @@ export const calculateOperatingResults = (data: BusinessPlanData): OperatingResu
 
             // Discounting: Year 1 is 1 year away so power is i+1 (since i starts at 0 for Year 1)
             // Discount coefficient: no discount for Year 0 and first operating year
-            const exponent = data.includeYearZero ? i : i + 1;
+            const exponent = i + 1;
             y.discountCoefficient = 1 / Math.pow(1 + discountRate, exponent);
-            y.discountedCashFlow = y.netCashFlow * y.discountCoefficient;
+            y.discountedCashFlow = data.financialRulesVersion === "2"
+                ? y.cashFlow * y.discountCoefficient + y.initialInvestment + y.variationBFR
+                : y.netCashFlow * y.discountCoefficient;
 
             cumulative += y.discountedCashFlow;
             y.cumulativeDiscountedCashFlow = cumulative;
@@ -553,39 +555,13 @@ export const calculateOperatingResults = (data: BusinessPlanData): OperatingResu
     let paybackMonths = 0;
     let recovered = false;
 
-    // Filter out Year 0 for payback calculation context if it simplifies, or just scan
-    // If Year 0 is present, index 0 is Y0 (negative). Index 1 is Y1.
-    // Payback is usually expressed in time from launch (Y1 start).
-    // If Y0 is -Inv, and Y1 brings +X.
-
-    for (let i = 0; i < years.length; i++) {
-        if (years[i].cumulativeDiscountedCashFlow >= 0) {
-            // Recovered during this year
-            // Interpolation
-            // We need previous year cumul to know how much was missing
-            const prevCumul = i > 0 ? years[i - 1].cumulativeDiscountedCashFlow : 0; // Should be negative
-            const currentYearCashFlow = years[i].discountedCashFlow; // Or Non-discounted? Usually payback is on non-discounted, but prompt asked for "Cumul Cash flow actualisé" line. 
-            // Standard Payback is often non-discounted, but Discounted Payback exists.
-            // Given the context of "Cash flow actualisé", let's assume Discounted Payback if using that series, OR standard if using standard flows.
-            // The previous code used NON-discounted for payback. Let's stick to standard Payback (Non-Discounted) for the "Délai de récupération" metric unless specified.
-            // But valid "Payback" logic needs to track Non-Discounted Cumulative including Investment.
-
-            // Let's re-run a quick non-discounted loop for Payback standard
-            recovered = true;
-            paybackYears = data.includeYearZero ? i : i + 1; // If Y0 is index 0, and we recover at index 1 (Y1), it took 1 year? 
-            // Actually if we recover *during* Y1.
-            break;
-        }
-    }
-
-    // Re-implementing simplified Standard Payback Calculator (Non-Discounted) to match previous behavior but with new structure
     let cumulNonDisc = 0;
     let paybackResult = null;
     const totalInvForPayback = investmentExclWC + workingCapital; // Total initial cash out (investment)
 
     // Year 0 operating cash flow — can be negative (pre-investment losses) or positive.
     // Must be factored into both IRR and payback because it represents real cash consumed/generated.
-    const year0OperatingCF = data.includeYearZero ? (years[0]?.cashFlow || 0) : 0;
+    const year0OperatingCF = data.financialRulesVersion !== "2" && data.includeYearZero ? (years[0]?.cashFlow || 0) : 0;
 
     // Effective total to recover = investment outlay MINUS Year 0 operating CF
     // (If Y0 CF is negative = losses, this adds to what must be recovered)
@@ -616,10 +592,10 @@ export const calculateOperatingResults = (data: BusinessPlanData): OperatingResu
 
 
     // 3. ROI (TRI / IRR)
-    const cruiseIdx = data.includeYearZero
-        ? Math.min(Math.max(data.cruiseYear, 1), years.length - 1)
-        : Math.min(Math.max((data.cruiseYear || 3) - 1, 0), years.length - 1);
-    const cruiseYearData = years[cruiseIdx];
+    const profitableYear = operatingYears.findIndex(year => year.netResult > 0) + 1;
+    const requestedYear = data.cruiseYearMode === "auto" && profitableYear > 0 ? profitableYear : data.cruiseYear || 3;
+    const cruiseYear = Math.min(Math.max(Math.round(requestedYear), 1), operatingYears.length);
+    const cruiseYearData = operatingYears[cruiseYear - 1];
 
     // IRR Calculation (standardized):
     // Series: [t=0 net position, t=1 CF, t=2 CF, ...]
@@ -650,7 +626,7 @@ export const calculateOperatingResults = (data: BusinessPlanData): OperatingResu
     return {
         years,
 
-        detailedAmortization: calculateDetailedAmortization(data.equipments || [], yearsToProject, data.existingEquipments),
+        detailedAmortization: calculateDetailedAmortization(data.equipments || [], yearsToProject, data.existingEquipments, data.referenceYear),
         loanRepayment,
         summary: {
             van,
@@ -661,7 +637,7 @@ export const calculateOperatingResults = (data: BusinessPlanData): OperatingResu
             fixedCostsCruise,
             variableCostsCruise,
             contributionMarginCruise,
-            cruiseYear: data.cruiseYear || 3,
+            cruiseYear,
             cruiseYearData
         },
         cumulativeCFSeries,
@@ -763,6 +739,8 @@ const calculateYearlyResults = (data: BusinessPlanData, yearOffset: number, loan
     // Initial Calculations
     let turnover = (data.products || []).reduce((sum, item) => sum + (item.priceUnit * item.quantityAnnual), 0) * growthFactorVentes;
 
+    if (data.financialRulesVersion === "2") turnover = data.manualProjections?.[yearOffset]?.turnover ?? turnover;
+
     // Materials: Detailed or Percentage
     // Bug fix : `&& data.rawMaterialsCostPercentage` est falsy quand la valeur est 0,
     // ce qui provoquait un fallback silencieux vers le mode détaillé même en mode pourcentage.
@@ -776,7 +754,7 @@ const calculateYearlyResults = (data: BusinessPlanData, yearOffset: number, loan
     // Calculate SMIG for this projection year based on system year
     // User can override the SMIG value, which will be used for all years
     // Otherwise, SMIG is determined by the projection year (system year + offset)
-    const systemYear = getCurrentSystemYear();
+    const systemYear = data.referenceYear ?? getCurrentSystemYear();
     const smigForThisYear = calculateSMIGForProjectionYear(systemYear, yearOffset, data.cnssTnsSmig);
 
     const tnsQuarterly = calculateCNSS_TNS(data.cnssTnsClass, smigForThisYear, data.cnssTnsNbMois);
@@ -842,7 +820,7 @@ const calculateYearlyResults = (data: BusinessPlanData, yearOffset: number, loan
         (data.externalCharges?.other || 0)
     ) * growthFactorCharges;
 
-    let amortization = calculateAmortization(data.equipments || [], yearOffset, data.existingEquipments);
+    let amortization = calculateAmortization(data.equipments || [], yearOffset, data.existingEquipments, data.referenceYear);
     let financialCharges = loanInterest;
 
     // --- APPLY MANUAL OVERRIDES (Pre-Tax) ---

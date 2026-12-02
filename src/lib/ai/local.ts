@@ -1,89 +1,40 @@
-import { pipeline, env, Pipeline } from '@xenova/transformers';
-import { AIProvider } from './types';
-
-// Configuration pour l'environnement navigateur
-// eslint-disable-next-line @typescript-eslint/ban-ts-comment
-// @ts-ignore
-env.allowLocalModels = false;
-env.useBrowserCache = true;
-
-const MODEL_NAME = 'Xenova/LaMini-Flan-T5-783M';
-const TASK = 'text2text-generation';
+import type { Pipeline } from "@xenova/transformers";
+import type { AIProvider, GenerationOptions } from "./types";
 
 export class LocalProvider implements AIProvider {
-    id = 'local' as const;
-    name = 'Local AI (In-Browser)';
+    id = "local" as const;
+    name = "Modèle local";
     private generator: Pipeline | null = null;
-    private isModelLoading = false;
+    private loading?: Promise<void>;
 
-    isReady(): boolean {
-        return !!this.generator;
-    }
+    isReady() { return !!this.generator; }
 
-    async init(progressCallback?: (data: Record<string, unknown>) => void): Promise<void> {
+    async init(progressCallback?: (data: Record<string, unknown>) => void) {
         if (this.generator) return;
-        if (this.isModelLoading) return;
-
-        this.isModelLoading = true;
-        try {
-            console.log(`Chargement du modèle ${MODEL_NAME}...`);
-            this.generator = (await pipeline(TASK, MODEL_NAME, {
-                progress_callback: (data: Record<string, unknown>) => {
-                    if (progressCallback) {
-                        progressCallback(data);
-                    }
-                },
-            })) as unknown as Pipeline;
-            console.log('Modèle chargé avec succès.');
-        } catch (error) {
-            console.error('Erreur lors du chargement du modèle IA:', error);
-            throw new Error("Impossible de charger le modèle IA localement.");
-        } finally {
-            this.isModelLoading = false;
-        }
+        if (!this.loading) this.loading = (async () => {
+            const { pipeline, env } = await import("@xenova/transformers");
+            env.allowLocalModels = false;
+            env.useBrowserCache = true;
+            this.generator = await pipeline("text2text-generation", "Xenova/LaMini-Flan-T5-783M", {
+                progress_callback: progressCallback,
+            }) as unknown as Pipeline;
+        })().finally(() => { this.loading = undefined; });
+        return this.loading;
     }
 
-    async generate(prompt: string, options: { maxTokens?: number; temperature?: number; systemInstruction?: string } = {}): Promise<string> {
-        if (!this.generator) {
-            await this.init();
-        }
-
-        if (!this.generator) {
-            throw new Error("Le générateur IA n'est pas initialisé.");
-        }
-
-        const fullPrompt = options.systemInstruction
-            ? `${options.systemInstruction}\n\n${prompt}`
-            : `Rédige une section de business plan professionnelle sur le sujet suivant : ${prompt}`;
-
-        const generateOptions = {
-            max_new_tokens: options.maxTokens || 400,
-            temperature: options.temperature || 0.7,
-            do_sample: true,
-            top_k: 50,
-        };
-
-        try {
-            const output = await this.generator(fullPrompt, generateOptions) as Array<{ generated_text: string }>;
-            const text = output[0]?.generated_text || "";
-            return text.trim();
-        } catch (error) {
-            console.error("Erreur lors de la génération:", error);
-            throw error;
-        }
+    async generate(prompt: string, options: GenerationOptions = {}) {
+        await this.init();
+        const temperature = options.temperature ?? 0.7;
+        const output = await this.generator([options.systemInstruction, prompt].filter(Boolean).join("\n\n"), {
+            max_new_tokens: options.maxTokens ?? 400, temperature: temperature || 1, do_sample: temperature > 0,
+        }) as Array<{ generated_text: string }>;
+        return output[0]?.generated_text?.trim() || "";
     }
 
-    async release(): Promise<void> {
-        if (this.generator) {
-            // eslint-disable-next-line @typescript-eslint/ban-ts-comment
-            // @ts-ignore
-            if (typeof this.generator.dispose === 'function') {
-                // eslint-disable-next-line @typescript-eslint/ban-ts-comment
-                // @ts-ignore
-                await this.generator.dispose();
-            }
-            this.generator = null;
-        }
-        this.isModelLoading = false;
+    async release() {
+        await this.loading?.catch(() => undefined);
+        if (!this.generator) return;
+        await this.generator.dispose();
+        this.generator = null;
     }
 }

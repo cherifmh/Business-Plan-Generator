@@ -68,6 +68,16 @@ import { getDefaultSMIGForYear } from "@/utils/financialCalculations";
   loanInterestRate: 10,
   loanPurpose: "",
   loanJustification: "",
+  creditRationale: "",
+  workingCapitalJustification: "",
+  workingCapitalConfirmed: false,
+  riskBtsAnswered: false,
+  riskBankAnswered: false,
+  guaranteesAnswered: false,
+  cruiseYearMode: "auto",
+  financialRulesVersion: "2",
+  historicalProject: false,
+  referenceYear: new Date().getFullYear(),
 
   // 5. Centrale Risque
   hasBtsCredit: false,

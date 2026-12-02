@@ -11,6 +11,8 @@ import {
 } from "pdf-lib";
 import type { PDFObject } from "pdf-lib";
 import type { BusinessPlanData } from "@/types/businessPlan";
+import { initialData } from "@/data/initialData";
+import { isKnownProjectKey } from "./projectDataSanitizer";
 
 /** Nom canonique de la pièce jointe JSON embarquée dans le PDF. */
 export const ATTACHMENT_FILENAME = "plan-viable-data.json";
@@ -150,7 +152,7 @@ export async function extractJsonFromPdf(pdfBytes: Uint8Array): Promise<string |
   try {
     pdfDoc = await PDFDocument.load(pdfBytes, { ignoreEncryption: true, throwOnInvalidObject: false });
   } catch (error) {
-    console.warn("PDF illisible, aucune pièce jointe extraite :", error);
+    console.warn("PDF illisible, aucune pièce jointe extraite :");
     return null;
   }
 
@@ -167,9 +169,9 @@ export async function extractJsonFromPdf(pdfBytes: Uint8Array): Promise<string |
   const bytes = attachments.get(jsonKey);
   if (!bytes) return null;
   try {
-    return new TextDecoder().decode(bytes);
+    return decodeJsonText(Uint8Array.from(bytes).buffer);
   } catch (error) {
-    console.warn("Pièce jointe illisible :", error);
+    console.warn("Pièce jointe illisible :");
     return null;
   }
 }
@@ -202,7 +204,7 @@ function readFileSpec(spec: PDFDict): Uint8Array | null {
   try {
     return decodePDFRawStream(stream).decode();
   } catch (error) {
-    console.warn("Lecture du flux de la pièce jointe impossible :", error);
+    console.warn("Lecture du flux de la pièce jointe impossible :");
     return null;
   }
 }
@@ -217,7 +219,6 @@ function collectEmbeddedFiles(pdfDoc: PDFDocument): Map<string, Uint8Array> {
     namesDict instanceof PDFDict
       ? deref(context, namesDict.get(PDFName.of("EmbeddedFiles")))
       : undefined;
-  if (!(embeddedFiles instanceof PDFDict)) return files;
 
   // Parcours récursif de l'arbre de noms (gère /Names et /Kids).
   const walk = (node: PDFDict, depth: number): void => {
@@ -244,7 +245,7 @@ function collectEmbeddedFiles(pdfDoc: PDFDocument): Map<string, Uint8Array> {
     }
   };
 
-  walk(embeddedFiles, 0);
+  if (embeddedFiles instanceof PDFDict) walk(embeddedFiles, 0);
 
   // Repli : PDF générés par d'autres outils, sans arbre de noms exploitable.
   if (files.size === 0) {
@@ -290,7 +291,7 @@ export function parseProjectPayload(text: string): SavedProjectFile {
 function countKnownFields(obj: Record<string, unknown>): number {
   let count = 0;
   for (const key of Object.keys(obj)) {
-    if (KNOWN_PROJECT_FIELDS.includes(key)) count++;
+    if (KNOWN_PROJECT_FIELDS.includes(key) || isKnownProjectKey(key, initialData)) count++;
   }
   return count;
 }
@@ -347,11 +348,10 @@ export function normalizeProjectPayload(parsed: unknown): SavedProjectFile {
     throw new Error("Fichier JSON invalide ou corrompu.");
   }
   const root = parsed as Record<string, unknown>;
-  const now = new Date().toISOString();
   const audit = typeof root.auditReport === "string" ? root.auditReport : null;
   const wrap = (project: Record<string, unknown>): SavedProjectFile => ({
-    version: readMeta(root, "version", "1.0.0"),
-    exportedAt: readMeta(root, "exportedAt", now),
+    version: readMeta(root, "version", "inconnue"),
+    exportedAt: readMeta(root, "exportedAt", ""),
     data: project as unknown as BusinessPlanData,
     auditReport: audit,
   });
@@ -383,7 +383,7 @@ export function normalizeProjectPayload(parsed: unknown): SavedProjectFile {
       Object.keys(root).slice(0, 12).join(", "),
       ")"
     );
-    return wrap(root);
+    return wrap(bare);
   }
 
   console.warn(

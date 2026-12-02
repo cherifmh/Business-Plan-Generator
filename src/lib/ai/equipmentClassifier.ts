@@ -1,21 +1,14 @@
-import { aiManager } from "@/lib/ai/manager";
+import { aiManager, hasAIConsent } from "@/lib/ai/manager";
 import {
   SELECTABLE_AMORTIZATION_CATEGORIES,
-  getAmortizationCategory,
 } from "@/data/amortizationCategories";
 
 /**
  * Classification automatique d'un équipement dans le barème du
  * Décret n° 2008-492 du 25 février 2008.
  *
- * Stratégie :
- * 1. Si un moteur IA est disponible (configuré via « Mode Expert »), on lui
- *    demande uniquement un identifiant de catégorie, en JSON strict.
- * 2. Sinon, ou si la réponse est inexploitable, un classifieur local par
- *    mots-clés propose une catégorie. Il fonctionne hors ligne et sans quota.
- *
- * Le résultat n'est jamais définitif : l'utilisateur peut toujours choisir
- * une autre catégorie dans le sélecteur.
+ * Les noms reconnus sont classés localement. Les autres libellés peuvent être
+ * soumis au service sélectionné avec l’accord du promoteur pour cet usage.
  */
 
 export type EquipmentClassificationSource = "ai" | "heuristic";
@@ -192,62 +185,24 @@ const AI_SYSTEM_INSTRUCTION = [
 ].join("\n");
 
 const CATEGORY_PROMPT_LIST = SELECTABLE_AMORTIZATION_CATEGORIES.map(
-  (category) => `- ${category.id} : ${category.label} (taux max ${category.rate} %)`
+  (category) => `- ${category.id} : ${category.label}`
 ).join("\n");
 
-const escapeRegExp = (value: string): string =>
-  value.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
-
-const findCategoryIdInText = (text: string): string | null => {
-  // Identifiants les plus longs d'abord pour éviter « IV.1.a » dans « IV.1.a.b ».
-  const sorted = [...SELECTABLE_AMORTIZATION_CATEGORIES].sort(
-    (a, b) => b.id.length - a.id.length
-  );
-
-  for (const category of sorted) {
-    const pattern = new RegExp(
-      `(^|[^a-z0-9])${escapeRegExp(category.id)}([^a-z0-9]|$)`,
-      "i"
-    );
-    if (pattern.test(text)) return category.id;
-  }
-
-  // Repli : libellé complet renvoyé par le modèle.
-  const normalized = normalizeText(text);
-  for (const category of sorted) {
-    if (normalized.includes(normalizeText(category.label))) return category.id;
-  }
-
-  return null;
-};
-
 const parseAiCategory = (response: string): string | null => {
-  const start = response.indexOf("{");
-  const end = response.lastIndexOf("}");
-  if (start >= 0 && end > start) {
-    try {
-      const parsed = JSON.parse(response.slice(start, end + 1)) as Record<string, unknown>;
-      const raw =
-        parsed.categoryId ?? parsed.categorie ?? parsed.category ?? parsed.id ?? null;
-      if (raw === null || raw === undefined) return null;
-      const category = getAmortizationCategory(String(raw));
-      if (category) return category.id;
-    } catch {
-      // Réponse non JSON : on tente l'extraction ci-dessous.
-    }
-  }
-  return findCategoryIdInText(response);
+  try {
+    const parsed = JSON.parse(response.trim().replace(/^\x60{3}(?:json)?\s*|\s*\x60{3}$/gi, ""));
+    return typeof parsed?.categoryId === "string" && VALID_CATEGORY_IDS.has(parsed.categoryId) ? parsed.categoryId : null;
+  } catch { return null; }
 };
-
 const classifyWithAI = async (
   name: string
 ): Promise<EquipmentClassification | null> => {
-  if (!aiManager.isReady()) return null;
+  const provider = aiManager.getProviderId();
 
   const prompt = [
     `Équipement ou immobilisation à classer : « ${name} »`,
     "",
-    "Catégories autorisées (identifiant : libellé — taux maximum) :",
+    "Catégories autorisées (identifiant et libellé) :",
     CATEGORY_PROMPT_LIST,
     "",
     'Réponds uniquement avec le JSON : {"categoryId":"..."}',
@@ -255,6 +210,7 @@ const classifyWithAI = async (
 
   const response = await aiManager.generateSection(prompt, {
     maxTokens: 120,
+    provider, purpose: "equipment",
     temperature: 0,
     systemInstruction: AI_SYSTEM_INSTRUCTION,
   });
@@ -310,7 +266,7 @@ const isPuterSignedIn = async (): Promise<boolean> => {
 const classificationCache = new Map<string, EquipmentClassification | null>();
 
 /**
- * Détecte la catégorie d'un équipement. Utilise l'IA si un moteur est prêt,
+ * Détecte la catégorie localement et, sur autorisation, avec le service choisi,
  * sinon le classifieur local. Le résultat est mis en cache par libellé.
  */
 export const classifyEquipment = async (
@@ -324,32 +280,14 @@ export const classifyEquipment = async (
     return classificationCache.get(cacheKey) ?? null;
   }
 
-  let result: EquipmentClassification | null = null;
-
-  if (aiManager.isReady()) {
-    // Puter.js est « prêt » dès que son script est chargé, même sans session.
-    // On évite de déclencher une fenêtre de connexion en arrière-plan.
-    const providerId = aiManager.getProviderId();
-    const canUseAi = providerId !== "puter" || (await isPuterSignedIn());
-
-    if (canUseAi) {
-      result = await withTimeout(
-        (async () => {
-          try {
-            return await classifyWithAI(trimmed);
-          } catch (error) {
-            console.warn("[Classification IA] Échec, repli local :", error);
-            return null;
-          }
-        })(),
-        AI_TIMEOUT_MS,
-        null
-      );
+  let result = classifyEquipmentLocally(trimmed);
+  const provider = aiManager.getProviderId();
+  if (!result && aiManager.isReady() && hasAIConsent(provider, "equipment")) {
+    const canUseAi = provider !== "puter" || await isPuterSignedIn();
+    if (canUseAi && provider === aiManager.getProviderId()) {
+      result = await withTimeout(classifyWithAI(trimmed), AI_TIMEOUT_MS, null);
     }
   }
-
-  if (!result) result = classifyEquipmentLocally(trimmed);
-
   // Cache uniquement les résultats exploitables : un nom inconnu doit pouvoir
   // être reclassé après correction du libellé par l'utilisateur.
   if (result) classificationCache.set(cacheKey, result);

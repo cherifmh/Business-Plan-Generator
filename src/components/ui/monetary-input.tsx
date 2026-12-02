@@ -53,12 +53,14 @@ export function MonetaryInput({
   // Raw editable string (while focused)
   const [raw, setRaw] = useState<string>("");
   const [focused, setFocused] = useState(false);
+  const edited = useRef(false);
   const inputRef = useRef<HTMLInputElement>(null);
 
   // Displayed value: raw while editing, formatted at rest
   const displayValue = focused ? raw : fmt(value);
 
   const handleFocus = () => {
+    edited.current = false;
     // On focus: show the plain numeric string (no thousand separators)
     setRaw(value === 0 || isNaN(value) ? "" : String(value).replace(".", ","));
     setFocused(true);
@@ -80,6 +82,7 @@ export function MonetaryInput({
     if (separators > 1) return;
     // Allow only: 0-9, comma, dot, minus at start
     if (/^-?[\d]*[,.]?[\d]*$/.test(v) || v === "" || v === "-") {
+      edited.current = true;
       setRaw(v);
     }
   };
@@ -91,7 +94,7 @@ export function MonetaryInput({
       min !== undefined && parsed < min ? min
       : max !== undefined && parsed > max ? max
       : parsed;
-    onChange(clamped);
+    if (edited.current) onChange(clamped);
     setRaw("");
   };
 

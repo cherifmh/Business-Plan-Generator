@@ -1,26 +1,8 @@
-// Test de diagnostic des providers AI
-import { aiManager } from './lib/ai/manager';
+// Diagnostic manuel depuis l’application, après consentement pour le fournisseur configuré.
+import { aiManager } from "./src/lib/ai/manager";
 
-async function testProviders() {
-    const providers = ['groq', 'huggingface', 'gemini', 'mistral', 'puter'];
-
-    for (const providerId of providers) {
-        console.log(`\n========== Test de ${providerId} ==========`);
-        try {
-            await aiManager.setProvider(providerId as any);
-            const provider = (aiManager as any).providers[providerId];
-
-            console.log(`Provider: ${provider.name}`);
-            console.log(`Ready: ${provider.isReady()}`);
-
-            // Test simple
-            const result = await aiManager.generate("Bonjour, réponds en un mot.", { maxTokens: 50 });
-            console.log(`✅ ${providerId} fonctionne: ${result.substring(0, 50)}...`);
-
-        } catch (error: any) {
-            console.error(`❌ Erreur ${providerId}:`, error.message);
-        }
-    }
+export async function testProvider() {
+  const provider = aiManager.getProviderId();
+  if (!aiManager.isReady()) throw new Error("Configurez d’abord le fournisseur de rédaction.");
+  return aiManager.generateSection("Bonjour, réponds en un mot.", { provider, purpose: "section", maxTokens: 50 });
 }
-
-testProviders();

@@ -1,14 +1,15 @@
 
-import { ChangeEvent, useState, useEffect, useRef } from "react";
-import html2canvas from "html2canvas";
+import { ChangeEvent, lazy, Suspense, useState, useEffect, useRef } from "react";
+import { reviewProject, tnd } from "@/utils/projectReview";
 import { cn } from "@/lib/utils";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Textarea } from "@/components/ui/textarea";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
-import { StepIndicator } from "@/components/ui/step-indicator";
-import { BusinessPlanData, ExportFormat, DiplomaItem, ExperienceItem, EquipmentItem, ExistingEquipmentItem, PersonnelItem, RawMaterialItem, ProductItem, InvestmentResults, ExternalCharges, YearlyResults } from "@/types/businessPlan";
+import { projectSteps as STEPS, readProjectStep, saveProjectStep } from "@/data/projectSteps";
+import { CreditWorkspace } from "./CreditWorkspace";
+import { BusinessPlanData, ExportFormat, DiplomaItem, ExperienceItem, EquipmentItem, ExistingEquipmentItem, PersonnelItem, RawMaterialItem, ProductItem, ExternalCharges, YearlyResults } from "@/types/businessPlan";
 import { demoData } from "@/data/demoData";
 import { initialData } from "@/data/initialData";
 import { ArrowLeft, ArrowRight, Download, ShieldCheck, Loader2, Plus, Trash2, Save, FolderOpen, CircleHelp, Sparkles, Wand2, X } from "lucide-react";
@@ -29,33 +30,18 @@ import {
   getAmortizationCategory,
   rateFromDuration,
 } from "@/data/amortizationCategories";
-import { classifyEquipment } from "@/lib/ai/equipmentClassifier";
-import {
-  decodeJsonText,
-  extractJsonFromPdf,
-  isPdfBytes,
-  parseProjectPayload,
-  SavedProjectFile,
-} from "@/utils/pdfAttachments";
-import { sanitizeProjectData, countReportFields } from "@/utils/projectDataSanitizer";
+import { aiManager, grantAIConsent, revokeAIConsent } from "@/lib/ai/manager";
+import { classifyEquipment, classifyEquipmentLocally } from "@/lib/ai/equipmentClassifier";
+import { createProjectBackup } from "@/data/projectModel";
+import { readProjectDraft, useProjectAutosave } from "@/hooks/useProjectDraft";
+import type { ImportedProject } from "@/utils/projectImport";
+import type { PdfSource } from "@/utils/pdfSource";
+import { PdfSourceLink } from "./PdfSourceLink";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { BarChart, Bar, XAxis, YAxis, CartesianGrid, Tooltip, Legend, ResponsiveContainer, LineChart, Line, AreaChart, Area } from 'recharts';
 import { toast } from "sonner";
 import { ExpandableTableInput } from "./ui/expandable-table-input";
 import { useTheme } from "@/hooks/useTheme";
-
-const STEPS = [
-  { id: 1, title: "Promoteur" },
-  { id: 2, title: "Qualifications" },
-  { id: 3, title: "Projet" },
-  { id: 4, title: "Crédit" },
-  { id: 5, title: "Centrale Risque" },
-  { id: 6, title: "Investissement" },
-  { id: 7, title: "Marché & Exploitation" },
-  { id: 8, title: "Rentabilité & Croisière" },
-  { id: 9, title: "Analyse FFOM" },
-  { id: 10, title: "Conclusion" },
-];
 
 const chargeLabels: Record<string, string> = {
   rent: "Loyer",
@@ -71,13 +57,16 @@ const chargeLabels: Record<string, string> = {
 /** Ligne d'équipement éditée : nouveau projet ou équipement existant. */
 type EquipmentKind = "new" | "existing";
 
-const CATEGORY_DETECTION_DELAY_MS = 900;
 
+
+
+const ProjectImportDialog = lazy(() => import("./ProjectImportDialog"));
 
 interface BusinessPlanFormProps {
-  onExport: (data: BusinessPlanData, format: ExportFormat, auditReport?: string | null) => void;
+  onExport: (data: BusinessPlanData, format: ExportFormat, auditReport?: string | null) => void | Promise<void>;
   isExporting: ExportFormat | null;
   initialValues?: BusinessPlanData;
+  initialAuditReport?: string | null;
   isDemoMode?: boolean;
   onExitDemoMode?: () => void;
   /**
@@ -142,32 +131,19 @@ function RatioTooltipLabel({
   );
 }
 
-export function BusinessPlanForm({ onExport, isExporting, initialValues, isDemoMode = false, onExitDemoMode, onImportExitDemo }: BusinessPlanFormProps) {
-  const [currentStep, setCurrentStep] = useState(() => {
-    const saved = sessionStorage.getItem("bpg_current_step");
-    return saved ? parseInt(saved, 10) : 1;
-  });
+export function BusinessPlanForm({ onExport, isExporting, initialValues, initialAuditReport, isDemoMode = false, onExitDemoMode, onImportExitDemo }: BusinessPlanFormProps) {
+  const [currentStep, setCurrentStep] = useState(() => readProjectStep(isDemoMode));
 
   useEffect(() => {
-    sessionStorage.setItem("bpg_current_step", currentStep.toString());
-  }, [currentStep]);
-  const [data, setData] = useState<BusinessPlanData>(() => {
-    if (initialValues) return initialValues;
-    if (isDemoMode) return demoData;
-    const saved = localStorage.getItem("bpg_draft_data");
-    if (saved && !isDemoMode) {
-      try {
-        return JSON.parse(saved);
-      } catch (e) {
-        console.error("Failed to parse saved draft:", e);
-      }
-    }
-    return initialData;
-  });
-  const [auditReport, setAuditReport] = useState<string | null>(null);
-  const [investmentResults, setInvestmentResults] = useState<InvestmentResults | null>(null);
+    saveProjectStep(currentStep, isDemoMode);
+  }, [currentStep, isDemoMode]);
+  const [openedDraft] = useState(() => initialValues || isDemoMode ? undefined : readProjectDraft());
+  const [data, setData] = useState<BusinessPlanData>(initialValues ?? (isDemoMode ? demoData : openedDraft?.data ?? initialData));
+  const [auditReport, setAuditReport] = useState<string | null>(initialAuditReport ?? openedDraft?.audit ?? null);
+  const [importFile, setImportFile] = useState<File | null>(openedDraft?.pending ?? null);
+  const [draftBlocked, setDraftBlocked] = useState(Boolean(openedDraft?.pending || openedDraft?.damaged));
   const [capturingFor, setCapturingFor] = useState<ExportFormat | null>(null);
-  const [userHasEditedCruiseYear, setUserHasEditedCruiseYear] = useState(false);
+
   const [isDemoActive, setIsDemoActive] = useState(isDemoMode);
   const [detectingCategories, setDetectingCategories] = useState<Record<string, boolean>>({});
   const [isBulkDetecting, setIsBulkDetecting] = useState(false);
@@ -175,7 +151,7 @@ export function BusinessPlanForm({ onExport, isExporting, initialValues, isDemoM
   const [importAmortHintCount, setImportAmortHintCount] = useState(0);
   const chartContainerRef = useRef<HTMLDivElement>(null);
   const importInputRef = useRef<HTMLInputElement>(null);
-  const categoryTimers = useRef<Record<string, ReturnType<typeof setTimeout>>>({});
+
   const { theme } = useTheme();
   const isDarkTheme = theme === "dark";
   // Theme-aware colors for on-screen charts (the off-screen export charts stay light for PDF)
@@ -193,20 +169,7 @@ export function BusinessPlanForm({ onExport, isExporting, initialValues, isDemoM
     }
   }, [isDemoMode, initialValues]);
 
-  // Annule les détections de catégorie encore en attente au démontage.
-  useEffect(() => {
-    const timers = categoryTimers.current;
-    return () => {
-      Object.values(timers).forEach((timer) => clearTimeout(timer));
-    };
-  }, []);
-
-  // Persist draft to localStorage
-  useEffect(() => {
-    if (!isDemoActive) {
-      localStorage.setItem("bpg_draft_data", JSON.stringify(data));
-    }
-  }, [data, isDemoActive]);
+  const saveStatus = useProjectAutosave(data, auditReport, isDemoActive || draftBlocked);
 
   // Clear all narrative/text fields, keeping structured data (numbers, selects, etc.)
   const handleStartMyProject = () => {
@@ -218,6 +181,8 @@ export function BusinessPlanForm({ onExport, isExporting, initialValues, isDemoM
       experience: "",
       loanPurpose: "",
       loanJustification: "",
+      creditRationale: "",
+      workingCapitalJustification: "",
       guaranteesDetails: "",
       investmentBreakdown: "",
       marketStudy: "",
@@ -269,58 +234,58 @@ export function BusinessPlanForm({ onExport, isExporting, initialValues, isDemoM
   };
 
   const handleExportClick = async (format: ExportFormat) => {
-    setCapturingFor(format);
-    // Allow render cycle to complete and charts to animate/render
-    setTimeout(async () => {
-      if (chartContainerRef.current) {
-        try {
-          const container = chartContainerRef.current;
-          // Capture each chart individually
-          const breakEvenNode = container.querySelector('#chart-breakeven') as HTMLElement;
-          const evolutionNode = container.querySelector('#chart-evolution') as HTMLElement;
-          const profitabilityNode = container.querySelector('#chart-profitability') as HTMLElement;
-          const cashFlowNode = container.querySelector('#chart-cashflow') as HTMLElement;
-
-          const images: Record<string, string> = {};
-
-          if (breakEvenNode) {
-            const canvas = await html2canvas(breakEvenNode, { scale: 2, useCORS: true });
-            images.breakEven = canvas.toDataURL("image/png");
-          }
-          if (evolutionNode) {
-            const canvas = await html2canvas(evolutionNode, { scale: 2, useCORS: true });
-            images.breakEvenEvolution = canvas.toDataURL("image/png");
-          }
-          if (profitabilityNode) {
-            const canvas = await html2canvas(profitabilityNode, { scale: 2, useCORS: true });
-            images.profitability = canvas.toDataURL("image/png");
-          }
-          if (cashFlowNode) {
-            const canvas = await html2canvas(cashFlowNode, { scale: 2, useCORS: true });
-            images.cashFlow = canvas.toDataURL("image/png");
-          }
-
-          const dataWithImages = { ...data, chartImages: images };
-          onExport(dataWithImages, format, auditReport);
-        } catch (e) {
-          console.error("Error capturing charts:", e);
-          onExport(data, format, auditReport); // Fallback without images
-        } finally {
-          setCapturingFor(null);
-        }
-      } else {
-        console.warn("Chart container ref not found");
-        onExport(data, format, auditReport);
-        setCapturingFor(null);
+    if (capturingFor || isExporting) return;
+    if (format === "pdf-share" || format === "docx") {
+      if (data.loanAmount <= 30000 && !data.historicalProject) {
+        toast.error("Ce modèle de présentation concerne les crédits supérieurs à 30 000 TND. Vous pouvez conserver le dossier en JSON ou en PDF modifiable.");
+        return;
       }
-    }, 1000); // 1s delay for recharts animation
+      if (!data.creditRationale?.trim()) {
+        toast.error("Confirmez le motif du recours au crédit dans cette rubrique avant de préparer le dossier à remettre.");
+        document.getElementById("creditRationale")?.focus();
+        return;
+      }
+    }
+    setCapturingFor(format);
+    try {
+      const images: NonNullable<BusinessPlanData["chartImages"]> = {};
+      if (format !== "json") {
+        try {
+          const { default: capture } = await import("html2canvas");
+          await document.fonts.ready;
+          await new Promise<void>(resolve => requestAnimationFrame(() => requestAnimationFrame(() => resolve())));
+          for (const [key, id] of [
+            ["breakEven", "breakeven"], ["breakEvenEvolution", "evolution"],
+            ["profitability", "profitability"], ["cashFlow", "cashflow"],
+          ] as const) {
+            const node = chartContainerRef.current?.querySelector<HTMLElement>("#chart-" + id);
+            if (!node) throw new Error("Graphique indisponible");
+            images[key] = (await capture(node, { scale: 1.4, backgroundColor: "#ffffff" })).toDataURL("image/png");
+          }
+        } catch {
+          toast.warning("Certains graphiques sont indisponibles. Les tableaux chiffrés figurent dans le document.");
+        }
+      }
+      await onExport({ ...data, chartImages: images }, format, auditReport);
+    } catch {
+      toast.error("L’export a échoué. Le bouton Enregistrer le projet permet de conserver une copie JSON.");
+    } finally {
+      setCapturingFor(null);
+    }
   };
 
   const updateField = <K extends keyof BusinessPlanData>(
     field: K,
     value: BusinessPlanData[K]
   ) => {
-    setData((prev) => ({ ...prev, [field]: value }));
+    setData(prev => {
+      if ((field === "loanAmount" || field === "bankLoan") && typeof value === "number") {
+        return { ...prev, bankLoan: value, loanAmount: value };
+      }
+      if (field === "workingCapital") return { ...prev, [field]: value, workingCapitalConfirmed: true };
+      if (field === "cruiseYear") return { ...prev, [field]: value, cruiseYearMode: "manual" };
+      return { ...prev, [field]: value };
+    });
   };
 
   const toggleCustomerType = (value: "B2C" | "B2B" | "B2G") => {
@@ -362,12 +327,7 @@ export function BusinessPlanForm({ onExport, isExporting, initialValues, isDemoM
     const now = new Date();
     const datePart = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, "0")}-${String(now.getDate()).padStart(2, "0")}`;
     const safeProjectName = (data.projectTitle || "SansNom").replace(/[^\w-]+/g, "_");
-    const payload: SavedProjectFile = {
-      version: "1.0.0",
-      exportedAt: now.toISOString(),
-      data,
-      auditReport,
-    };
+    const payload = createProjectBackup(data, auditReport);
 
     const blob = new Blob([JSON.stringify(payload, null, 2)], { type: "application/json;charset=utf-8" });
     const objectUrl = URL.createObjectURL(blob);
@@ -384,155 +344,25 @@ export function BusinessPlanForm({ onExport, isExporting, initialValues, isDemoM
     importInputRef.current?.click();
   };
 
-  /**
-   * Applique un projet deja lu a l'etat du formulaire et rend compte de ce qui
-   * a ete charge. Ce traitement est partage par les deux entrees (JSON et PDF) :
-   * seule la lecture du fichier difere, la normalisation doit rester identique
-   * pour qu'un projet exporte en PDF se recharge exactement comme son JSON.
-   */
-  const applyImportedProject = (payload: SavedProjectFile, source: "JSON" | "PDF") => {
-    // Normalisation structurelle : les fichiers anciens utilisent des noms
-    // de champs et des formats differents (nombres en texte, charges
-    // externes en tableau…). Sans cela le moteur financier calcule NaN et
-    // le formulaire parait vide malgre le message de succes.
-    const { data: normalized, report } = sanitizeProjectData(payload.data, initialData);
-
-    // Sur un dossier bancaire, rien ne doit etre injecte en silence : toute
-    // valeur completee, tout poste reclasse et toute collision de cles est
-    // signalee a l'utilisateur.
-    const aVerifier = [...report.defaults, ...report.reclassified, ...report.ambiguous];
-
-    console.info(
-      `[Import ${source}] ${report.loaded} champ(s) rempli(s) charges, ` +
-      `${report.renamed.length} renomme(s) depuis une cle ancienne, ` +
-      `${report.unchecked.length} hors gabarit (conserves tels quels)`
-    );
-    if (report.renamed.length > 0) {
-      console.info(`[Import ${source}] cles anciennes reconnues :`, report.renamed);
-    }
-    if (report.unchecked.length > 0) {
-      console.warn(`[Import ${source}] champs hors gabarit :`, report.unchecked.slice(0, 30));
-    }
-    if (aVerifier.length > 0) {
-      console.warn(
-        `[Import ${source}] ${aVerifier.length} point(s) a verifier — ` +
-        `${report.defaults.length} valeur(s) par defaut, ` +
-        `${report.reclassified.length} poste(s) de charge reclasse(s), ` +
-        `${report.ambiguous.length} collision(s) de cles :`,
-        aVerifier
-      );
-    }
-
+  const applyImportedProject = (project: ImportedProject) => {
+    const normalized = project.data;
     setData(normalized);
-    setAuditReport(payload.auditReport || null);
+    setAuditReport(project.auditReport);
     setCurrentStep(1);
-
-    // Comptage des équipements importés sans catégorie de décret : un bouton
-    // « Détecter les taux » est affiché dans l'étape Investissement pour les
-    // classer automatiquement après un import de sauvegarde (ancienne version).
-    const importedUncategorized = [
-      ...(normalized.equipments || []),
-      ...(normalized.existingEquipments || []),
-    ].filter((item) => item?.name?.trim() && !item.categoryId).length;
-    setImportAmortHintCount(importedUncategorized);
-
-    // Sortie du mode demo : sans cela le bandeau « projet exemple DigiTech »
-    // reste affiche alors que le formulaire contient deja le projet importe,
-    // la sauvegarde brouillon reste desactivee, et au rechargement demoData
-    // reprend la main sur l'import. On ne passe volontairement PAS par
-    // onExitDemoMode (remontage + formulaire vide), juste une sortie douce
-    // qui preserve les donnees importees.
+    const uncategorized = [...normalized.equipments, ...(normalized.existingEquipments || [])]
+      .filter((item) => item.name?.trim() && !item.categoryId).length;
+    setImportAmortHintCount(uncategorized);
+    setImportFile(null);
+    setDraftBlocked(false);
     setIsDemoActive(false);
     onImportExitDemo?.();
-
-    const title = normalized.projectTitle?.trim();
-    const filled = countReportFields(report);
-    toast.success(
-      title
-        ? `Projet « ${title} » chargé — ${filled} champ(s) restaurés.`
-        : `Projet chargé — ${filled} champ(s) restaurés.`
-    );
-
-    // Un compteur a zero doit signifier « fichier vide », jamais « compteur
-    // mal calcule » : on demande verification plutot que d'annoncer un succes.
-    if (filled === 0) {
-      toast.error(
-        "Aucune donnée trouvée dans ce fichier. Vérifiez qu'il s'agit bien d'un projet exporté par l'application.",
-        { description: `Clés lues : ${Object.keys((payload.data ?? {}) as object).length}` }
-      );
-      return;
-    }
-
-    if (report.defaults.length > 0) {
-      toast.warning(
-        `${report.defaults.length} valeur(s) absente(s) du fichier, complétées par la valeur d'une ligne neuve.`,
-        { description: report.defaults.slice(0, 4).join(" · ") }
-      );
-    }
-    if (report.reclassified.length > 0) {
-      toast.warning(
-        `${report.reclassified.length} poste(s) de charge non identifié(s), cumulé(s) dans « Autres charges ».`,
-        { description: report.reclassified.slice(0, 4).join(" · ") }
-      );
-    }
-    if (report.ambiguous.length > 0) {
-      toast.warning(
-        `${report.ambiguous.length} champ(s) reçu(s) sous plusieurs clés : vérifiez le texte retenu.`,
-        { description: report.ambiguous.slice(0, 4).join(" · ") }
-      );
-    }
-    if (report.uncheckedTexts.length > 0) {
-      // Regle du dossier bancaire : ce texte est bien charge, mais aucune
-      // section de l'application ne l'affiche. Il ne doit pas disparaitre sans
-      // que le promoteur le sache.
-      toast.warning(
-        `${report.uncheckedTexts.length} texte(s) reçu(s) sous une clé inconnue : conservé(s) mais non affiché(s).`,
-        { description: report.uncheckedTexts.slice(0, 4).join(" · ") }
-      );
-    }
+    toast.success("Dossier chargé. Vous pouvez le modifier.");
   };
 
-  /**
-   * Import d'un projet depuis un fichier .json (ancien ou recent) ou depuis
-   * un PDF genere par l'application (JSON embarque en piece jointe).
-   * On reconnait le CONTENU, pas l'extension : un .json renomme en .pdf reste
-   * un JSON, et le type MIME fourni par Windows est souvent vide ou faux.
-   */
-  const handleImportFile = async (event: ChangeEvent<HTMLInputElement>) => {
-    const file = event.target.files?.[0];
-    if (!file) return;
-
-    try {
-      const buffer = await file.arrayBuffer();
-      const bytes = new Uint8Array(buffer);
-
-      if (isPdfBytes(bytes)) {
-        const jsonText = await extractJsonFromPdf(bytes);
-        if (!jsonText) {
-          toast.error("Ce PDF ne contient aucune donnée embarquée (plan-viable-data.json).");
-          return;
-        }
-        applyImportedProject(parseProjectPayload(jsonText), "PDF");
-      } else {
-        applyImportedProject(parseProjectPayload(decodeJsonText(buffer)), "JSON");
-      }
-    } catch (error) {
-      console.error("Erreur lors du chargement du projet:", error);
-      toast.error(
-        error instanceof Error ? error.message : "Import impossible : fichier invalide."
-      );
-    } finally {
-      event.target.value = "";
-    }
+  const handleImportFile = (event: ChangeEvent<HTMLInputElement>) => {
+    setImportFile(event.target.files?.[0] ?? null);
+    event.target.value = "";
   };
-
-  useEffect(() => {
-    if (data.equipments) {
-      const inv = calculateInvestment(data.equipments);
-      setInvestmentResults(inv);
-      updateField('investmentTotal', inv.totalTTC + (data.startupCosts || 0) + (data.amenagements || 0) + (data.workingCapital || 0));
-    }
-  }, [data.equipments, data.startupCosts, data.amenagements, data.workingCapital]);
 
   useEffect(() => {
     if (data.legalStructure === 'Auto entrepreneur' && data.personnelCostMode === 'percentage') {
@@ -543,31 +373,6 @@ export function BusinessPlanForm({ onExport, isExporting, initialValues, isDemoM
   useEffect(() => {
     window.scrollTo({ top: 0, left: 0, behavior: "auto" });
   }, [currentStep]);
-
-  // Auto-detect Cruise Year
-  useEffect(() => {
-    if (userHasEditedCruiseYear) return;
-
-    const opResults = calculateOperatingResults(data);
-    const firstProfitableYear = opResults.years.findIndex(y => y.netResult > 0) + 1;
-
-    if (firstProfitableYear > 0 && firstProfitableYear !== data.cruiseYear) {
-      // Avoid infinite loop if already set
-      // We use a functional update or just direct update but be careful with deps
-      // To be safe, we only update if it's different
-      setData(prev => ({ ...prev, cruiseYear: firstProfitableYear }));
-    }
-  }, [
-    data.turnoverGrowthRate,
-    data.expensesGrowthRate,
-    data.products,
-    data.rawMaterials,
-    data.personnel,
-    data.externalCharges,
-    data.taxRate,
-    userHasEditedCruiseYear
-    // We intentionally don't include data.cruiseYear to avoid loops, though the check helps
-  ]);
 
   const renderSection = (
     field: keyof BusinessPlanData,
@@ -676,10 +481,24 @@ export function BusinessPlanForm({ onExport, isExporting, initialValues, isDemoM
 
     setDetectingCategories((prev) => ({ ...prev, [key]: true }));
     try {
-      const result = await classifyEquipment(name);
+      const provider = aiManager.getProviderId();
+      const local = classifyEquipmentLocally(name);
+      let result = local;
+      if (!local) {
+        const online = provider !== "local";
+        const permitted = !online || window.confirm(
+          `Envoyer la désignation « ${name} » à ${aiManager.getActiveProvider().name} pour proposer une catégorie ?`
+        );
+        if (!permitted) return false;
+        grantAIConsent(provider, "equipment");
+        try { result = await classifyEquipment(name); }
+        finally { revokeAIConsent(provider, "equipment"); }
+      }
       if (!result) return false;
       const category = getAmortizationCategory(result.categoryId);
-      if (!category) return false;
+      if (!category || !window.confirm(
+        `Appliquer à « ${name} » la catégorie « ${category.label} » au taux annuel de ${category.rate} % ?`
+      )) return false;
 
       setData((prev) => {
         if (kind === "new") {
@@ -727,35 +546,6 @@ export function BusinessPlanForm({ onExport, isExporting, initialValues, isDemoM
     }
   };
 
-  const triggerCategoryDetection = (
-    kind: EquipmentKind,
-    index: number,
-    name: string
-  ) => {
-    const key = equipmentRowKey(kind, index);
-    const timer = categoryTimers.current[key];
-    if (timer) {
-      clearTimeout(timer);
-      delete categoryTimers.current[key];
-    }
-    void runCategoryDetection(kind, index, name);
-  };
-
-  const scheduleCategoryDetection = (
-    kind: EquipmentKind,
-    index: number,
-    name: string
-  ) => {
-    const key = equipmentRowKey(kind, index);
-    const timer = categoryTimers.current[key];
-    if (timer) clearTimeout(timer);
-    if (!name.trim()) return;
-    categoryTimers.current[key] = setTimeout(() => {
-      delete categoryTimers.current[key];
-      void runCategoryDetection(kind, index, name);
-    }, CATEGORY_DETECTION_DELAY_MS);
-  };
-
   /**
    * Détection automatique en masse des catégories du décret (taux + durée)
    * pour tous les équipements éligibles d'une table (ou des deux).
@@ -797,7 +587,7 @@ export function BusinessPlanForm({ onExport, isExporting, initialValues, isDemoM
         if (ok) detected += 1;
       }
       toast.success(
-        `${detected}/${targets.length} équipement(s) classé(s) automatiquement selon le Décret 2008-492.`
+        `${detected}/${targets.length} catégorie(s) validée(s) selon le Décret 2008-492.`
       );
     } finally {
       setIsBulkDetecting(false);
@@ -849,7 +639,6 @@ export function BusinessPlanForm({ onExport, isExporting, initialValues, isDemoM
     const n = [...(data.existingEquipments || [])];
     n[index] = { ...n[index], [f]: v };
     updateField('existingEquipments', n);
-    if (f === "name" && typeof v === "string") scheduleCategoryDetection("existing", index, v);
   };
   const removeExistingEquipment = (index: number) => {
     const n = [...(data.existingEquipments || [])];
@@ -862,7 +651,6 @@ export function BusinessPlanForm({ onExport, isExporting, initialValues, isDemoM
     const n = [...(data.equipments || [])];
     n[index] = { ...n[index], [f]: v };
     updateField('equipments', n);
-    if (f === "name" && typeof v === "string") scheduleCategoryDetection("new", index, v);
   };
   const removeEquipment = (index: number) => { const n = [...(data.equipments || [])]; n.splice(index, 1); updateField('equipments', n); };
 
@@ -911,13 +699,6 @@ export function BusinessPlanForm({ onExport, isExporting, initialValues, isDemoM
   const removeProduct = (index: number) => { const n = [...(data.products || [])]; n.splice(index, 1); updateField('products', n); };
 
   const nextStep = () => {
-    if (currentStep === 6) {
-      const financialPlan = calculateFinancialPlan(data);
-      if (Math.abs(financialPlan.gap) >= 1) {
-        alert("⚠️ Votre plan de financement n'est pas équilibré. Veuillez ajuster les ressources pour couvrir exactement les besoins (Écart = 0).");
-        return;
-      }
-    }
     if (currentStep < STEPS.length) {
       setCurrentStep(currentStep + 1);
     }
@@ -1203,41 +984,32 @@ export function BusinessPlanForm({ onExport, isExporting, initialValues, isDemoM
 
       case 4: // Credit
         return (
-          <div className="space-y-6">
-            <h3 className="font-semibold text-lg border-b pb-2">Détails du Crédit Sollicité</h3>
-            <div className="grid gap-4 md:grid-cols-3">
-              <div className="space-y-2"><Label>Montant (TND)</Label><MonetaryInput value={data.loanAmount} onChange={(v) => updateField("loanAmount", v)} /></div>
-              <div className="space-y-2"><Label>Durée (Mois)</Label><MonetaryInput value={data.loanDuration} onChange={(v) => updateField("loanDuration", v)} monetary={false} /></div>
-              <div className="space-y-2"><Label>Taux d'intérêt (%)</Label><MonetaryInput value={data.loanInterestRate} onChange={(v) => updateField("loanInterestRate", v)} monetary={false} /></div>
-            </div>
-            {renderSection("loanPurpose", "Objet du Crédit", "Ex: Achat Matériel...")}
-            {renderSection("loanJustification", "Justification de Crédit", "Pourquoi ce montant ?")}
-          </div>
+          <CreditWorkspace data={data} updateField={updateField}
+            purpose={renderSection("loanPurpose", "Objet du crédit", "Indiquez les dépenses que le prêt doit financer.", "Quelles dépenses seront financées par ce prêt ?")}
+            justification={renderSection("workingCapitalJustification", "Justification du fonds de roulement", "Décrivez les achats à avancer et les délais de paiement.", "Pourquoi votre activité a-t-elle besoin de ce fonds au démarrage ?")}
+          />
         );
 
-      case 5: // Centrale Risque
-        return (
-          <div className="space-y-6">
-            <h3 className="font-semibold text-lg border-b pb-2">Centrale des Risques (BCT)</h3>
-            <div className="space-y-4 p-4 border rounded-md">
-              <div className="flex items-center space-x-2 mb-2"><Switch checked={data.hasBtsCredit} onCheckedChange={(c) => updateField("hasBtsCredit", c)} /><Label>Crédit BTS {data.hasBtsCredit ? "(Oui)" : "(Non)"}</Label></div>
-              {data.hasBtsCredit && (<div className="space-y-2"><Label>Si Oui, détails :</Label><Textarea value={data.btsCreditDetails || ""} onChange={(e) => updateField("btsCreditDetails", e.target.value)} /></div>)}
-            </div>
-            <div className="space-y-4 p-4 border rounded-md">
-              <div className="flex items-center space-x-2 mb-2"><Switch checked={data.hasBankCredit} onCheckedChange={(c) => updateField("hasBankCredit", c)} /><Label>Crédit Système Bancaire {data.hasBankCredit ? "(Oui)" : "(Non)"}</Label></div>
-              {data.hasBankCredit && (<div className="space-y-2"><Label>Si Oui, détails :</Label><Textarea value={data.bankCreditDetails || ""} onChange={(e) => updateField("bankCreditDetails", e.target.value)} /></div>)}
-            </div>
-            <div className="space-y-4 p-4 border rounded-md">
-              <div className="flex items-center space-x-2 mb-2"><Switch checked={data.hasGuarantees} onCheckedChange={(c) => updateField("hasGuarantees", c)} /><Label>Garanties réelles prévues {data.hasGuarantees ? "(Oui)" : "(Non)"}</Label></div>
-              {data.hasGuarantees && (<div className="space-y-2"><Label>Si Oui, détails :</Label><Textarea value={data.guaranteesDetails || ""} onChange={(e) => updateField("guaranteesDetails", e.target.value)} /></div>)}
-            </div>
-          </div>
-        );
+      case 5:
+        return <div className="space-y-4">
+          {([
+            ["Crédit BTS en cours", "hasBtsCredit", "riskBtsAnswered", "btsCreditDetails"],
+            ["Autre crédit bancaire en cours", "hasBankCredit", "riskBankAnswered", "bankCreditDetails"],
+            ["Garanties réelles prévues", "hasGuarantees", "guaranteesAnswered", "guaranteesDetails"],
+          ] as const).map(([label, key, answered, details]) => <div key={key} className="space-y-3 rounded-lg border p-4">
+            <label className="block font-medium" htmlFor={key}>{label}</label>
+            <select id={key} className="h-10 rounded border bg-background px-3" value={data[key] ? "oui" : data[answered] ? "non" : ""}
+              onChange={event => { const answer = event.target.value; setData(prev => ({ ...prev, [answered]: answer !== "", [key]: answer === "oui" })); }}>
+              <option value="">À confirmer</option><option value="oui">Oui</option><option value="non">Non</option>
+            </select>
+            {data[key] && <label className="block text-sm">Précisions<Textarea className="mt-1" value={data[details] || ""} onChange={event => updateField(details, event.target.value)} /></label>}
+          </div>)}
+        </div>;
 
       case 6: { // Investissement (New Logic)
         const financialPlan = calculateFinancialPlan(data);
         const investmentResults = calculateInvestment(data.equipments || []);
-        const currentYear = new Date().getFullYear();
+        const currentYear = data.referenceYear ?? new Date().getFullYear();
 
         return (
           <div className="space-y-8">
@@ -1247,7 +1019,7 @@ export function BusinessPlanForm({ onExport, isExporting, initialValues, isDemoM
               <div className="flex flex-wrap items-center justify-between gap-3 rounded-md border border-amber-300 bg-amber-50 px-4 py-2 text-sm text-amber-900 dark:border-amber-800 dark:bg-amber-950/40 dark:text-amber-200">
                 <span>
                   💾 <strong>{importAmortHintCount}</strong> équipement(s) importé(s) sans catégorie
-                  d'amortissement. Lancez la détection automatique pour appliquer les taux du Décret 2008-492.
+                  d'amortissement. Vérifiez les catégories proposées avant d’appliquer les taux du Décret 2008-492.
                 </span>
                 <div className="flex items-center gap-2">
                   <Button
@@ -1345,7 +1117,6 @@ export function BusinessPlanForm({ onExport, isExporting, initialValues, isDemoM
                                 <Input
                                   value={item.name}
                                   onChange={(e) => updateExistingEquipment(index, 'name', e.target.value)}
-                                  onBlur={(e) => triggerCategoryDetection('existing', index, e.target.value)}
                                   placeholder="Ex: Machine de production"
                                 />
                               </TableCell>
@@ -1485,7 +1256,6 @@ export function BusinessPlanForm({ onExport, isExporting, initialValues, isDemoM
                               <Input
                                 value={item.name}
                                 onChange={(e) => updateEquipment(index, 'name', e.target.value)}
-                                onBlur={(e) => triggerCategoryDetection('new', index, e.target.value)}
                                 placeholder="Machine X"
                               />
                             </TableCell>
@@ -1628,6 +1398,17 @@ export function BusinessPlanForm({ onExport, isExporting, initialValues, isDemoM
 
         return (
           <div className="space-y-8 w-full">
+            <details className="rounded-lg border p-3 text-sm">
+              <summary className="cursor-pointer font-medium">Hypothèses de calcul · version {data.financialRulesVersion || "1"}</summary>
+              <label className="mt-3 block">Année de référence des projections
+                <Input type="number" min="1900" max="2200" className="mt-1 w-28" defaultValue={data.referenceYear ?? new Date().getFullYear()}
+                  onBlur={e => { const year = Number(e.target.value); if (Number.isInteger(year) && year >= 1900 && year <= 2200) updateField("referenceYear", year); }} />
+              </label>
+              <p className="my-2">La version 2 place l’investissement au démarrage, exclut les flux historiques de la rentabilité du nouveau projet et recalcule les charges en pourcentage après correction des ventes.</p>
+              <p>VAN avec l’autre méthode · {tnd(calculateOperatingResults({ ...data, financialRulesVersion: data.financialRulesVersion === "2" ? "1" : "2" }).summary.van)}</p>
+              <Button type="button" size="sm" variant="outline" className="mt-2" onClick={() => updateField("financialRulesVersion", data.financialRulesVersion === "2" ? "1" : "2")}>
+                Utiliser la version {data.financialRulesVersion === "2" ? "historique (1)" : "2"}</Button>
+            </details>
             <div className="grid md:grid-cols-3 gap-4 bg-primary/5 p-4 rounded-lg border border-primary/20">
               <div className="space-y-1">
                 <Label className="text-xs font-bold text-primary">Taux de Croissance Annuel CA (%)</Label>
@@ -1650,18 +1431,18 @@ export function BusinessPlanForm({ onExport, isExporting, initialValues, isDemoM
                 <MonetaryInput className="h-8" value={data.projectionYears} onChange={(v) => updateField('projectionYears', v)} monetary={false} min={3} max={10} />
               </div>
               <div className="space-y-1">
-                <Label className="text-xs font-bold text-primary">Année de Croisière ({userHasEditedCruiseYear ? 'Manuel' : 'Auto'})</Label>
+                <Label className="text-xs font-bold text-primary">Année de Croisière ({data.cruiseYearMode !== 'auto' ? 'Manuel' : 'Auto'})</Label>
                 <MonetaryInput
-                  className={`h-8 border-primary/40 ${userHasEditedCruiseYear ? 'bg-primary/5' : ''}`}
-                  value={data.cruiseYear}
+                  className={`h-8 border-primary/40 ${data.cruiseYearMode !== 'auto' ? 'bg-primary/5' : ''}`}
+                  value={results.summary.cruiseYear}
                   onChange={(v) => {
                     updateField('cruiseYear', v);
-                    setUserHasEditedCruiseYear(true);
                   }}
                   monetary={false}
                   min={1}
                   max={data.projectionYears}
                 />
+                {data.cruiseYearMode !== "auto" && <button type="button" className="text-xs underline" onClick={() => updateField("cruiseYearMode", "auto")}>Recalculer automatiquement</button>}
               </div>
               <div className="space-y-1">
                 <Label className="text-xs font-bold text-primary">Inclure Année 0 (Année précédant le crédit)</Label>
@@ -1868,7 +1649,7 @@ export function BusinessPlanForm({ onExport, isExporting, initialValues, isDemoM
                         </Label>
                         <MonetaryInput
                           className="h-8"
-                          value={data.cnssTnsSmig ?? getDefaultSMIGForYear(new Date().getFullYear())}
+                          value={data.cnssTnsSmig ?? getDefaultSMIGForYear(data.referenceYear ?? new Date().getFullYear())}
                           onChange={(v) => updateField('cnssTnsSmig', v)}
                           disabled={!applyTns}
                         />
@@ -1938,7 +1719,7 @@ export function BusinessPlanForm({ onExport, isExporting, initialValues, isDemoM
                           type="number"
                           step="0.001"
                           className="h-8"
-                          value={data.cnssTnsSmig ?? getDefaultSMIGForYear(new Date().getFullYear())}
+                          value={data.cnssTnsSmig ?? getDefaultSMIGForYear(data.referenceYear ?? new Date().getFullYear())}
                           onChange={(e) => updateField('cnssTnsSmig', Number(e.target.value))}
                           disabled={!applyTns}
                         />
@@ -1978,7 +1759,7 @@ export function BusinessPlanForm({ onExport, isExporting, initialValues, isDemoM
                               if (existingIndex >= 0) {
                                 yearlyData[existingIndex] = { ...yearlyData[existingIndex], count };
                               } else {
-                                yearlyData.push({ year, count, salaryBrut: p.salaryBrut });
+                                yearlyData.push({ year, count });
                               }
 
                               newPersonnel[index] = { ...newPersonnel[index], yearlyData };
@@ -2719,16 +2500,23 @@ export function BusinessPlanForm({ onExport, isExporting, initialValues, isDemoM
       case 10: // Conclusion
         return (
           <div className="space-y-6">
+            {renderSection("creditRationale", "Motif du recours au crédit", "Pourquoi votre projet a-t-il besoin de ce prêt ?", "Confirmez ici le motif général qui figurera dans la rubrique Crédit du dossier bancaire.")}
             {renderSection("conclusion", "Conclusion Générale", "Synthèse globale du projet...", "Une synthèse professionnelle des points clés du projet.")}
             {renderSection("editorAdvice", "Avis du Rédacteur", "Recommandations et avis technique...", "L'avis critique et les recommandations stratégiques du rédacteur.")}
 
-            {/* ── Audit Expert ── */}
+            <div className="rounded-lg border p-4"><h3 className="font-semibold">Avant la remise à la banque</h3>
+              {reviewProject(data).length ? <ul className="mt-2 space-y-1 text-sm">{reviewProject(data).map(issue =>
+                <li key={issue.text}><button className="text-left underline underline-offset-2" type="button" onClick={() => setCurrentStep(issue.step)}>Étape {issue.step} · {issue.text}</button></li>
+              )}</ul> : <p className="mt-2 text-sm">Les contrôles de saisie sont satisfaits. Relisez le dossier et les pièces justificatives.</p>}
+            </div>
+
+            {/* Relecture financière */}
             <div className="mt-6 p-5 rounded-xl border border-violet-200 bg-gradient-to-br from-violet-50/60 to-indigo-50/60 dark:from-violet-950/20 dark:to-indigo-950/20 dark:border-violet-800/40">
               <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
                 <div>
-                  <h4 className="font-semibold text-foreground">Audit & Conseils Experts</h4>
+                  <h4 className="font-semibold text-foreground">Relecture financière</h4>
                   <p className="text-xs text-muted-foreground mt-0.5">
-                    Obtenez un diagnostic complet : viabilité, zones de risque et score de banquabilité.
+                    Rapprochez les besoins, les ressources et les annuités avant la remise du dossier.
                   </p>
                 </div>
                 <AuditDialog
@@ -2740,14 +2528,14 @@ export function BusinessPlanForm({ onExport, isExporting, initialValues, isDemoM
             </div>
 
             <div className="pt-8 flex flex-col items-center justify-center gap-4 border-t mt-8">
-              <h3 className="text-lg font-bold">Dossier Complet</h3>
-              <div className="flex gap-4">
-                <Button onClick={() => handleExportClick('pdf')} disabled={isExporting !== null || capturingFor !== null} className="gap-2">
-                  {isExporting === 'pdf' || capturingFor === 'pdf' ? <Loader2 className="animate-spin" /> : <Download />} Export PDF
-                </Button>
-                <Button onClick={() => handleExportClick('docx')} variant="outline" disabled={isExporting !== null || capturingFor !== null} className="gap-2">
-                  {isExporting === 'docx' || capturingFor === 'docx' ? <Loader2 className="animate-spin" /> : <Download />} Export DOCX
-                </Button>
+              <h3 className="text-lg font-bold">Exporter le dossier</h3>
+              <p className="max-w-xl text-center text-sm text-muted-foreground">Le PDF modifiable et le JSON incluent les données de saisie et la relecture enregistrée. Pour partager uniquement le dossier visible, choisissez le PDF de présentation.</p>
+              <div className="flex flex-wrap justify-center gap-2">
+                {([["pdf", "PDF modifiable"], ["pdf-share", "PDF de présentation"], ["docx", "Word"], ["json", "JSON"]] as const).map(([format, label]) =>
+                  <Button key={format} type="button" variant={format === "pdf" ? "default" : "outline"} onClick={() => void handleExportClick(format)}
+                    disabled={isExporting !== null || capturingFor !== null} className="gap-2">
+                    {capturingFor === format || isExporting === format ? <Loader2 className="h-4 w-4 animate-spin" /> : <Download className="h-4 w-4" />}{label}
+                  </Button>)}
               </div>
             </div>
           </div>
@@ -2758,35 +2546,56 @@ export function BusinessPlanForm({ onExport, isExporting, initialValues, isDemoM
     }
   };
 
+  const importDialog = importFile && <Suspense fallback={<p role="status">Ouverture de l’aperçu…</p>}>
+    <ProjectImportDialog key={importFile.name + importFile.lastModified} file={importFile} onClose={() => setImportFile(null)}
+      currentProject={isDemoActive || draftBlocked ? undefined : { data, auditReport }} onConfirm={applyImportedProject} />
+  </Suspense>;
+  if (draftBlocked) return <Card className="mx-auto max-w-lg"><CardHeader>
+    <CardTitle>Vérifier le brouillon historique</CardTitle>
+    <CardDescription>Votre brouillon est conservé sur cet appareil. Vérifiez les données avant de poursuivre la saisie.</CardDescription>
+  </CardHeader><CardContent>
+    {openedDraft?.pending ? <Button onClick={() => setImportFile(openedDraft.pending)}>Vérifier le brouillon</Button>
+      : <label>Charger une sauvegarde du dossier <input type="file" accept=".json,.pdf" onChange={handleImportFile} /></label>}
+    {importDialog}
+  </CardContent></Card>;
+
   return (
-    <div className={cn(
-      "w-full transition-all duration-300 mx-auto",
-      (currentStep === 8 || currentStep === 6) ? "max-w-6xl" : "max-w-4xl"
-    )}>
-      <StepIndicator
-        steps={STEPS}
-        currentStep={currentStep}
-        onStepClick={handleStepClick}
-      />
-      <Card className="shadow-lg mt-6">
+    <div className="bpg-workspace">
+      {importDialog}
+      <nav className="bpg-sidebar" aria-label="Étapes du dossier">
+        <p className="bpg-eyebrow">Mon dossier</p>
+        <p className="bpg-nav-title">{data.projectTitle || "Dossier sans titre"}</p>
+        <ol>{STEPS.map(step => <li key={step.id}>
+          <button type="button" aria-current={currentStep === step.id ? "step" : undefined} onClick={() => handleStepClick(step.id)}>
+            <span>{step.id}</span>{step.title}
+          </button>
+        </li>)}</ol>
+        <label className="bpg-step-mobile">Rubrique
+          <select value={currentStep} onChange={event => handleStepClick(Number(event.target.value))}>
+            {STEPS.map(step => <option key={step.id} value={step.id}>{step.id}. {step.title}</option>)}
+          </select>
+        </label>
+      </nav>
+      <Card className="bpg-editor-card">
         <CardHeader>
-          <CardTitle>{STEPS[currentStep - 1]?.title || ""}</CardTitle>
-          <CardDescription>Étape {currentStep} sur {STEPS.length}</CardDescription>
+          <CardDescription className="bpg-step-caption">Étape {currentStep} sur {STEPS.length}</CardDescription>
+          <h1 className="bpg-step-heading">{STEPS[currentStep - 1].title}</h1>
+          <PdfSourceLink source={(data as BusinessPlanData & { pdfRecoverySource?: PdfSource }).pdfRecoverySource} />
         </CardHeader>
         <CardContent>
           <div className="mb-4 flex flex-wrap items-center justify-between gap-4">
             <div className="flex flex-wrap items-center gap-2">
               <div className="flex items-center gap-2 text-xs text-muted-foreground bg-secondary/50 p-2 rounded w-fit">
                 <ShieldCheck className="h-3 w-3 text-green-600" />
-                <span>Expert ANETI Activé</span>
+                <span role="status">{isDemoActive ? "Démonstration" : saveStatus === "saved" ? "Brouillon enregistré sur cet appareil" : saveStatus === "error" ? "Sauvegarde locale indisponible · téléchargez le JSON" : "Enregistrement…"}</span>
               </div>
               <Button type="button" variant="outline" size="sm" className="gap-2" onClick={exportProject}>
                 <Save className="h-4 w-4" />
-                Enregistrer le Projet
+                Sauvegarder en JSON
               </Button>
               <Button type="button" variant="outline" size="sm" className="gap-2" onClick={importProject}>
                 <FolderOpen className="h-4 w-4" />
-                Charger un Projet (JSON / PDF)
+                Ouvrir un PDF ou un JSON
               </Button>
               {/* Le format est reconnu au contenu (signature PDF), pas a l'extension. */}
               <input
@@ -2803,21 +2612,19 @@ export function BusinessPlanForm({ onExport, isExporting, initialValues, isDemoM
           {isDemoActive && (
             <div className="mb-4 flex flex-col sm:flex-row items-start sm:items-center gap-3 rounded-lg border border-amber-300 bg-amber-50 dark:bg-amber-950/30 dark:border-amber-700 px-4 py-3">
               <div className="flex items-start gap-2 flex-1">
-                <span className="text-amber-600 dark:text-amber-400 text-lg leading-none mt-0.5">⚠️</span>
                 <div>
-                  <p className="text-sm font-semibold text-amber-800 dark:text-amber-300">Mode Démonstration actif</p>
+                  <p className="text-sm font-semibold text-amber-800 dark:text-amber-300">Dossier de démonstration</p>
                   <p className="text-xs text-amber-700 dark:text-amber-400 mt-0.5">
-                    Vous consultez le projet exemple <strong>DigiTech Solutions</strong>. L'IA générera du contenu basé sur ces données fictives.
-                    Pour quitter la démo et repartir d'un dossier vierge, cliquez ci-contre. Attention : cela efface aussi les données que vous venez d'importer — n'y touchez pas après un chargement de projet.
+                    Vous explorez <strong>Atelier Atlas</strong> avec des données fictives. Vos essais dans cet exemple sont temporaires.
                   </p>
                 </div>
               </div>
               <button
                 type="button"
-                onClick={handleStartMyProject}
+                onClick={onExitDemoMode}
                 className="shrink-0 rounded-md bg-amber-600 hover:bg-amber-700 text-white text-xs font-semibold px-3 py-2 transition-colors"
               >
-                🚀 Quitter la démo et tout effacer
+                Quitter l’exemple
               </button>
             </div>
           )}
@@ -2875,7 +2682,7 @@ export function BusinessPlanForm({ onExport, isExporting, initialValues, isDemoM
             ) : (
               <div className="flex items-center gap-2 text-xs text-muted-foreground">
                 <span className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-green-500/10 text-green-600 dark:text-green-400 font-medium border border-green-500/20">
-                  ✓ Dossier complet
+                  Dernière étape
                 </span>
               </div>
             )}
@@ -2886,7 +2693,7 @@ export function BusinessPlanForm({ onExport, isExporting, initialValues, isDemoM
 
       {/* Hidden Charts for Export Capture */}
       {
-        capturingFor !== null && (
+        capturingFor !== null && capturingFor !== "json" && (
           <div
             ref={chartContainerRef}
             style={{ position: 'absolute', top: '-9999px', left: '-9999px', width: '800px', background: 'white', padding: '20px' }}
@@ -2904,9 +2711,9 @@ export function BusinessPlanForm({ onExport, isExporting, initialValues, isDemoM
                         <XAxis dataKey="percentage" fontSize={12} unit="%" />
                         <YAxis fontSize={12} />
                         <Legend />
-                        <Area type="monotone" dataKey="revenue" name="Chiffre d'Affaires" stroke="#3B82F6" fill="#3B82F6" fillOpacity={0.1} strokeWidth={2} />
-                        <Area type="monotone" dataKey="totalCosts" name="Coûts Totaux" stroke="#EF4444" fill="#EF4444" fillOpacity={0.1} strokeWidth={2} />
-                        <Line type="monotone" dataKey="fixedCosts" name="Frais Fixes" stroke="#94A3B8" strokeDasharray="5 5" dot={false} strokeWidth={2} />
+                        <Area isAnimationActive={false} type="monotone" dataKey="revenue" name="Chiffre d'Affaires" stroke="#3B82F6" fill="#3B82F6" fillOpacity={0.1} strokeWidth={2} />
+                        <Area isAnimationActive={false} type="monotone" dataKey="totalCosts" name="Coûts Totaux" stroke="#EF4444" fill="#EF4444" fillOpacity={0.1} strokeWidth={2} />
+                        <Line isAnimationActive={false} type="monotone" dataKey="fixedCosts" name="Frais Fixes" stroke="#94A3B8" strokeDasharray="5 5" dot={false} strokeWidth={2} />
                       </AreaChart>
                     </ResponsiveContainer>
                   </div>
@@ -2919,8 +2726,8 @@ export function BusinessPlanForm({ onExport, isExporting, initialValues, isDemoM
                         <XAxis dataKey="year" />
                         <YAxis />
                         <Legend />
-                        <Line type="monotone" dataKey="turnover" name="Chiffre d'Affaires" stroke="#10B981" strokeWidth={3} dot={{ r: 6 }} />
-                        <Line type="monotone" dataKey="breakEvenPoint" name="Point Mort" stroke="#F59E0B" strokeWidth={3} strokeDasharray="8 4" dot={{ r: 6 }} />
+                        <Line isAnimationActive={false} type="monotone" dataKey="turnover" name="Chiffre d'Affaires" stroke="#10B981" strokeWidth={3} dot={{ r: 6 }} />
+                        <Line isAnimationActive={false} type="monotone" dataKey="breakEvenPoint" name="Point Mort" stroke="#F59E0B" strokeWidth={3} strokeDasharray="8 4" dot={{ r: 6 }} />
                       </LineChart>
                     </ResponsiveContainer>
                   </div>
@@ -2933,8 +2740,8 @@ export function BusinessPlanForm({ onExport, isExporting, initialValues, isDemoM
                         <XAxis dataKey="name" />
                         <YAxis />
                         <Legend />
-                        <Bar dataKey="CA" name="Chiffre d'Affaires" fill="#3B82F6" barSize={40} />
-                        <Bar dataKey="Net" name="Résultat Net" fill="#10B981" barSize={40} />
+                        <Bar isAnimationActive={false} dataKey="CA" name="Chiffre d'Affaires" fill="#3B82F6" barSize={40} />
+                        <Bar isAnimationActive={false} dataKey="Net" name="Résultat Net" fill="#10B981" barSize={40} />
                       </BarChart>
                     </ResponsiveContainer>
                   </div>
@@ -2947,8 +2754,8 @@ export function BusinessPlanForm({ onExport, isExporting, initialValues, isDemoM
                         <XAxis dataKey="name" />
                         <YAxis />
                         <Legend />
-                        <Line type="monotone" dataKey="investment" name="Investissement" stroke="#EF4444" strokeWidth={3} strokeDasharray="8 8" dot={false} />
-                        <Area type="monotone" dataKey="cumulative" name="Cash Flow Cumulé" stroke="#059669" fillOpacity={0.3} strokeWidth={4} />
+                        <Line isAnimationActive={false} type="monotone" dataKey="investment" name="Investissement" stroke="#EF4444" strokeWidth={3} strokeDasharray="8 8" dot={false} />
+                        <Area isAnimationActive={false} type="monotone" dataKey="cumulative" name="Cash Flow Cumulé" stroke="#059669" fillOpacity={0.3} strokeWidth={4} />
                       </AreaChart>
                     </ResponsiveContainer>
                   </div>
