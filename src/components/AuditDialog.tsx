@@ -8,8 +8,6 @@ import { reviewProject, tnd } from "@/utils/projectReview";
 
 interface AuditDialogProps {
   businessPlanData: BusinessPlanData;
-  reportContent?: string | null;
-  onReportGenerated?: (report: string) => void;
 }
 
 function buildReview(data: BusinessPlanData) {
@@ -35,7 +33,7 @@ function buildReview(data: BusinessPlanData) {
   ].join("\n");
 }
 
-export function AuditDialog({ businessPlanData, reportContent, onReportGenerated }: AuditDialogProps) {
+export function AuditDialog({ businessPlanData }: AuditDialogProps) {
   const [open, setOpen] = useState(false);
   const report = open ? buildReview(businessPlanData) : "";
   const download = async (text: string, name: string) => {
@@ -55,10 +53,7 @@ export function AuditDialog({ businessPlanData, reportContent, onReportGenerated
     <Dialog open={open} onOpenChange={setOpen}><DialogContent className="max-h-[85dvh] overflow-y-auto sm:max-w-2xl">
       <DialogHeader><DialogTitle>Relecture financière</DialogTitle><DialogDescription>Contrôles calculés sur cet appareil à partir des données actuelles.</DialogDescription></DialogHeader>
       <pre className="whitespace-pre-wrap break-words font-sans text-sm leading-relaxed">{report}</pre>
-      {reportContent && reportContent !== report && <details><summary className="cursor-pointer">Consulter le rapport déjà enregistré</summary><pre className="mt-2 whitespace-pre-wrap break-words font-sans text-sm">{reportContent}</pre><Button variant="outline" onClick={() => void download(reportContent, "Rapport-enregistre")}>Télécharger le rapport enregistré</Button></details>}
-      <div className="flex flex-wrap gap-2"><Button variant="outline" onClick={() => void download(report, "Relecture-financiere")}>Télécharger la relecture en PDF</Button>
-        <Button disabled={reportContent === report} onClick={() => onReportGenerated?.(report)}>{reportContent === report ? "Relecture enregistrée" : reportContent ? "Remplacer le rapport enregistré" : "Enregistrer dans le dossier"}</Button>
-      </div>
+      <div><Button variant="outline" onClick={() => void download(report, "Relecture-financiere")}>Télécharger la relecture en PDF</Button></div>
     </DialogContent></Dialog>
   </>;
 }

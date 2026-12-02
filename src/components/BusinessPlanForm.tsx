@@ -17,6 +17,7 @@ import { SectionGenerator } from "./SectionGenerator";
 import { MonetaryInput } from "./ui/monetary-input";
 import { AISettings } from "./AISettings";
 import { AuditDialog } from "./AuditDialog";
+import { BankingAnalysisDialog } from "./BankingAnalysisDialog";
 import { AmortizationCategorySelect } from "./AmortizationCategorySelect";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Checkbox } from "@/components/ui/checkbox";
@@ -2514,16 +2515,15 @@ export function BusinessPlanForm({ onExport, isExporting, initialValues, initial
             <div className="mt-6 p-5 rounded-xl border border-violet-200 bg-gradient-to-br from-violet-50/60 to-indigo-50/60 dark:from-violet-950/20 dark:to-indigo-950/20 dark:border-violet-800/40">
               <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
                 <div>
-                  <h4 className="font-semibold text-foreground">Relecture financière</h4>
+                  <h4 className="font-semibold text-foreground">Analyse bancaire et relecture</h4>
                   <p className="text-xs text-muted-foreground mt-0.5">
                     Rapprochez les besoins, les ressources et les annuités avant la remise du dossier.
                   </p>
                 </div>
-                <AuditDialog
-                  businessPlanData={data}
-                  reportContent={auditReport}
-                  onReportGenerated={setAuditReport}
-                />
+                <div className="flex flex-wrap gap-2">
+                  <BankingAnalysisDialog data={data} savedReport={auditReport} onSave={setAuditReport} />
+                  <AuditDialog businessPlanData={data} />
+                </div>
               </div>
             </div>
 

@@ -6,7 +6,7 @@ const { PDFDocument } = require("pdf-lib");
 const { outputFiles: [bundle] } = buildSync({
   stdin: { loader: "ts", resolveDir: process.cwd(), contents: [
     "data/demoData", "data/initialData", "data/projectModel", "utils/projectImport", "utils/pdfAttachments",
-    "utils/financialCalculations", "utils/projectReview", "lib/ai/sectionCatalogue", "lib/ai/sectionDraft",
+    "utils/financialCalculations", "utils/bankingAnalysis", "utils/projectReview", "lib/ai/sectionCatalogue", "lib/ai/sectionDraft",
   ].map(module => 'export * from "./src/' + module + '";').join("\n") },
   bundle: true, platform: "node", format: "cjs", write: false, packages: "external",
 });
@@ -138,4 +138,13 @@ test("Confidentialité : coordonnées de tiers et revenus familiaux bloqués, do
     assert.ok(prepared.question);
   }
   assert.equal(prepareDraft("projectDescription", "proposer", "", initialData).request, undefined);
+});
+
+test("Analyse bancaire : projection complète, score indicatif et données d’identité exclues", () => {
+  const result = api.generateBankingAnalysis({ ...demoData, promoterName: "IDENTITE-TEST", promoterCin: "12345678" });
+  for (const title of ["Année 1", "Année 7", "VAN", "TRI", "Ratio couverture dette", "Score de banquabilité", "Recommandations"]) {
+    assert.ok(result.includes(title), title);
+  }
+  assert.doesNotMatch(result, /IDENTITE-TEST|12345678/);
+  assert.match(api.generateBankingAnalysis(initialData), /Score de banquabilité : En attente de données/);
 });

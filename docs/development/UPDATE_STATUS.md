@@ -56,3 +56,7 @@ Le modèle de référence place l’objet et la justification générale du cré
 - Les PDF simples restituent les champs que l’utilisateur confirme depuis les pages repérées. Les scans nécessitent une reprise manuelle depuis l’original. Les formats historiques réels hors échantillons disponibles restent à tester.
 - Les contrôles simulés des consignes utilisent des textes fictifs. Les réponses de fournisseurs en ligne, les permutations sémantiques complexes et la compréhension effective de la derja restent à éprouver en pilote. Aucun appel IA payant. Le cache en mémoire dépend de l’identifiant du modèle effectivement exposé par le fournisseur.
 - Les mesures sur cet ordinateur ne remplacent pas la comparaison sur un même téléphone. La mesure du réexport historique compare le même dossier, sur un document dont la présentation et la pagination évoluent. Le quota d’abonnement restant est inconnu.
+
+## Correction de suivi · analyse bancaire
+
+L’analyse bancaire historique est rétablie à l’étape 10 à côté de la relecture financière. Elle conserve l’analyse du modèle économique, les ratios, le score indicatif, les recommandations et l’export PDF. La couverture de dette utilise l’annuité réelle de croisière. Le commentaire IA est séparé et facultatif, avec présentation des données et du destinataire avant envoi. Les rapports enregistrés dans les anciens fichiers restent consultables et téléchargeables.

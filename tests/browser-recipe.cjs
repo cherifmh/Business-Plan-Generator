@@ -22,6 +22,21 @@ fs.mkdirSync(dir, {recursive:true});
     await page.getByText("Conditions du crédit",{exact:true}).waitFor();
     await page.screenshot({path:dir+"/credit.png"});
     await page.getByRole("button",{name:/Conclusion/}).first().click();
+    await page.getByRole("button",{name:"Relire les chiffres",exact:true}).waitFor();
+    await page.getByRole("button",{name:"Analyse bancaire",exact:true}).click();
+    const analysis = page.getByRole("dialog",{name:/Analyse bancaire/});
+    await analysis.getByText(/Score de banquabilité/).first().waitFor();
+    await analysis.getByRole("button",{name:"Enregistrer l’analyse"}).click();
+    await analysis.getByRole("button",{name:"Analyse enregistrée"}).waitFor();
+    const bankPdf = page.waitForEvent("download");
+    await analysis.getByRole("button",{name:"Télécharger le rapport PDF"}).click();
+    await (await bankPdf).saveAs(dir+"/analyse-bancaire.pdf");
+    await page.keyboard.press("Escape");
+    if (process.env.BTS_BANK_ONLY) {
+      assert.deepEqual(errors,[]);
+      console.log("Analyse bancaire : ouverture, score, sauvegarde et téléchargement PDF vérifiés.");
+      return;
+    }
     for (const [label,name] of [["PDF modifiable","atelier.pdf"],["PDF de présentation","presentation.pdf"],["Word","atelier.docx"],["JSON","atelier.json"]]) {
       console.log("Export demandé",label);
       const start = Date.now();
@@ -46,6 +61,7 @@ fs.mkdirSync(dir, {recursive:true});
     await page.getByRole("button",{name:"JSON",exact:true}).click();
     await (await pending).saveAs(dir+"/rouvert.json");
     const edited = JSON.parse(fs.readFileSync(dir+"/rouvert.json")).data;
+    assert.match(JSON.parse(fs.readFileSync(dir+"/rouvert.json")).auditReport, /Score de banquabilité/);
     assert.equal(edited.loanAmount,61000);
     assert.equal(edited.bankLoan,61000);
     assert.match(edited.loanPurpose,/Modification/);
