@@ -60,3 +60,76 @@ Le modèle de référence place l’objet et la justification générale du cré
 ## Correction de suivi · analyse bancaire
 
 L’analyse bancaire historique est rétablie à l’étape 10 à côté de la relecture financière. Elle conserve l’analyse du modèle économique, les ratios, le score indicatif, les recommandations et l’export PDF. La couverture de dette utilise l’annuité réelle de croisière. Le commentaire IA est séparé et facultatif, avec présentation des données et du destinataire avant envoi. Les rapports enregistrés dans les anciens fichiers restent consultables et téléchargeables.
+
+## Correction post-audit du 3 décembre 2026
+
+Branche `codex/bts-local`. Base `96b2d9c`. État initial identique à l’audit, avec six chemins documentaires non suivis déjà présents. Correction IA dans `80116f0`. Dernier commit de code `5b5f596` pour les lots données, banque, éditions et mobile, avec leurs tests. Le commit de remise qui porte le présent registre suit ces deux commits.
+
+| Constat | Priorité | Avant et cause | Correctif et preuve |
+| --- | --- | --- | --- |
+| D01 | P0 | La conversion de secours concaténait les chiffres d’une fourchette ou remplaçait une entrée illisible par un nombre par défaut. | Parseur strict, valeur et libellé d’origine conservés dans la sauvegarde, vérification individuelle avant les éditions de remise. Tests sur unité, millimes, zéro, absence, négatif, conflit, équipements et projections. Le conseiller doit qualifier les formats inhabituels. |
+| D02 | P0 | Deux onglets écrivaient chacun leur copie complète sans vérifier la base. Dossier et rapport étaient écrits séparément. | Verrou de stockage par origine, contrôle de la base et écriture groupée du dossier, du rapport, de la date et de l’étape. Les révisions concurrentes ou écrites à la fermeture peuvent être ouvertes depuis l’accueil. Sans Web Locks, sauvegarde dans une copie séparée. Contrôles sur concurrence, reprise et stockage plein. |
+| D03 | P1 | Un ancien BFR positif activait la confirmation. Les documents présentaient un fonds positif décoché comme retenu. | Le libellé ambigu reste à qualifier selon la décision produit. Le montant saisi reste modifiable, son état est affiché et le zéro explicite est préservé. Contrôle relecture, édition et contexte IA. |
+| B01 | P1 | L’analyse utilisait la seule année de croisière. Une dette courte mal couverte était présentée comme absente. | Calcul sur chaque année avec échéance, minimum et année associée, état distinct à la croisière et conclusion suspendue si les données ne suffisent pas. Atlas sur 24 mois affiche 0,138 puis 1,424. Les rapports restent consultables, datés quand la date est connue, et téléchargeables. Le seuil indicatif existant reste soumis à la validation du conseiller. |
+| B02 | P1 | L’analyse et le seuil ventilaient différemment le personnel proportionnel. Deux réductions incompatibles étaient proposées. | Source commune avec le moteur. Contrôles sur la part variable de 70 %, le cas de 23 498,938 TND à réduire, les surcharges et la marge négative. La recette métier doit confirmer l’usage de la grille. |
+| E01 | P1 | Les éditions appelaient Mensualité le paiement d’une année et affichaient 12 % pour un taux de 0 %. | Libellé Paiements de l’année, y compris période partielle, et repli à 12 % réservé à une donnée absente. Recalcul sur 84 et 13 mois. |
+| E02 | P1 | Le graphique affichait un seuil artificiel à zéro. Les éditions laissaient passer des valeurs non finies. | Valeurs non calculables explicites, graphiques sans point mort artificiel, TRI et VAN conditionnés à l’échéancier. Contrôles de marge nulle, négative, sans CA et TRI indéfini. |
+| E03 | P2 | Les bases des tableaux et les montants retenus divergeaient après surcharge. Le flux historique de l’année 0 était peu explicite. | Rapprochement base, ajustement, montant retenu et légende du flux historique dans les deux éditions. Tests sur 22 000, 11 000 et 3 000 TND et sur les conventions v1/v2. |
+| I01 | P1 | La citation d’un champ suffisait à afficher un octroi ou un recrutement inventé. | Contrôles ciblés des affirmations sensibles, des modalités et de l’association des chiffres. Essais simulés sur les 24 rubriques. La qualité sémantique réelle reste à éprouver par fournisseur et en derja. |
+| I02 | P2 | Marché et Promotion demandaient une information déjà disponible dans les notes. | Reformulation directe du texte saisi, consentement et comparaison conservés. Chrome avec fournisseur simulé a vérifié l’annulation, l’acceptation et le rejet d’un octroi inventé. |
+| U01 | P2 | Aides arabes réservées au survol et tableaux de vente et personnel trop larges. | Commandes natives accessibles au toucher et au clavier, lignes repliées en fiches avec les mêmes cellules qu’en bureau. Le financement maintient ses emplois, ressources et totaux sur une colonne étroite. |
+
+Fichiers de reprise et de validation. D01/D03 dans `projectDataSanitizer.ts`, `projectImport.ts`, `pdfRecovery.ts`, `ProjectImportDialog.tsx`, `projectReview.ts`, `CreditWorkspace.tsx`. D02 dans `projectDraftStorage.ts`, `useProjectDraft.ts`, `Index.tsx`. B01/B02 dans `financialCalculations.ts`, `bankingAnalysis.ts` et `BankingAnalysisDialog.tsx`. E01–E03 passent par le moteur, `exportDocument.ts` et `BusinessPlanForm.tsx`. I01/I02 dans `sectionDraft.ts` et `SectionGenerator.tsx`. U01 dans `BusinessPlanForm.tsx`, `ui/label.tsx` et `workspace.css`.
+
+Contre-audit Sol High en lecture seule après le premier correctif. Trois cas ont été reproduits puis traités. Les projections manuelles historiques contenaient encore des chaînes, les métadonnées d’import mal formées pouvaient interrompre la relecture et le rapport bancaire présentait une VAN gonflée malgré une décision suspendue. Les nouvelles assertions couvrent ces trois cas. L’agent principal de la session était GPT-6.2 Sol. Les sous-agents de correction IA et de contre-audit ont utilisé Sol High, l’un après l’autre. L’effort du principal et la vitesse de session ne sont pas attestés par les outils.
+
+## Protocole du pilote
+
+Préparer trois dossiers fictifs, un JSON historique avec divergence de montants, un PDF simple avec valeurs repérées et un Atlas avec une édition concurrente à récupérer. Fournir à chaque personne le document source et une fiche de tâches. Recruter cinq participants au minimum et attribuer le parcours téléphone à au moins deux. Leur demander de retrouver leur dossier, de distinguer l’objet du crédit et le fonds de roulement, puis de valider les deux textes sans aide. Le critère est atteint si au moins quatre des cinq personnes y parviennent. Compter les demandes d’aide séparément et relever chaque abandon ou ressaisie.
+
+Faire comparer une valeur PDF avec sa page source, récupérer un brouillon concurrent, lire une ligne de ventes et de personnel et les totaux du financement, ouvrir une aide arabe au toucher ou au clavier, accepter ou écarter une réponse IA, retrouver l’analyse bancaire et télécharger les sorties. Pour les mesures, chronométrer le chargement initial et le premier export sur le même téléphone avec les mêmes données. Consigner le téléphone, sa version de navigateur, les durées et la taille de sortie. La fiche d’observation contient un identifiant fictif, le support, la réussite de chaque tâche, les interventions, les erreurs, les corrections apportées au texte et les mesures.
+
+Avant le pilote, le conseiller relit la traduction et les formulations en derja, rapproche les valeurs des PDF simples et valide la grille indicative bancaire. Le responsable produit contrôle la configuration de confidentialité destinée au déploiement et autorise séparément tout essai de fournisseur réel. Aucun participant réel n’a été simulé.
+
+## Bilan de recette avant et après
+
+Les onze constats du mandat ont reçu un correctif local. Le suivi ci-dessus indique la preuve et, le cas échéant, le contrôle humain à poursuivre. Le verdict initial était défavorable à la publication. La copie corrigée peut servir à la validation métier sur dossiers d’essai.
+
+| Contrôle | Audit initial | Recette après correction |
+| --- | --- | --- |
+| Tests Node | 105 réussis | 195 réussis. Quatre tests de données, six tests financiers et 80 tests IA ajoutés. Les 72 situations IA par rubrique sont complétées par huit contrôles transversaux. |
+| Construction | TypeScript, ESLint et Vite valides | TypeScript valide. ESLint conserve ses trois avertissements existants. Les builds Vite normal et legacy réussissent, avec avertissements de taille déjà présents. |
+| Dossiers | 57 cycles structurés et 11 PDF simples. Une conversion ambiguë altérait un montant. | 57 dossiers v1.0.0 modifiés, réexportés puis rouverts deux fois après normalisation, sans divergence de données. Les 68 fichiers sources ont conservé leur empreinte. Les 11 PDF simples proposent 218 champs reliés à une page, à collationner manuellement. |
+| Stockage et migration | Écrasement silencieux sur deux onglets. | Copie concurrente récupérée dans Chrome, même sur le même champ, et rapport associé conservé au rechargement. En simulant un stockage plein, l’export de secours contient le dernier texte. Ancien lecteur testé sur le JSON et le PDF v2 d’Atlas. Le build legacy garde l’édition, la sauvegarde et l’export JSON avec la rédaction désactivée. |
+| Banque et éditions | Échéance risquée absente de la conclusion, annuité intitulée Mensualité, taux nul mal affiché. | Rapports écran, enregistré et PDF vérifiés sur Atlas à 24 mois. Le rapport signale l’insuffisance An 1 et indique « CONDITIONNER ». Le PDF de présentation et le Word ont le libellé annuel, le taux de 0 % et la légende de l’année 0. Sur une marge négative, les mêmes éditions affichent un seuil inatteignable, un TRI non calculable et le rapprochement des ajustements. |
+| Exports | Quatre formats et PDF Atlas de 142 919 octets. | Quatre formats téléchargés dans Chrome. PDF modifiable de 143 042 octets, sous 1 Mo. Les temps sont locaux et ne sont pas utilisés pour annoncer un gain sur téléphone. |
+| Assistance et mobile | Acceptation manuelle, mais défaut sémantique reproduit et plusieurs notes redemandées. | Réponses fictives vérifiées dans Chrome et tests ciblés. Revue visuelle Terra Medium et recette à 360/390 px. Contrôle tactile et clavier sur l’aide arabe, fiches de vente et de personnel et totaux du financement. Le pilote devra observer notamment si plusieurs notifications d’export masquent des actions en bas d’écran. |
+
+## Évaluation pondérée provisoire
+
+| Dimension | Poids | Initiale /20 | Après /20 | Preuve et limite |
+| --- | ---: | ---: | ---: | --- |
+| Exactitude métier et financière | 25 % | 11,5 | 16 | Dette courte, durée nulle, coût variable, taux nul et indicateurs impossibles contrôlés. L’usage de la grille reste à valider avec le conseiller. |
+| Rétrocompatibilité et intégrité | 20 % | 12 | 17 | Corpus relu, stockage concurrent protégé et reprise vérifiée. Les formats non disponibles restent hors couverture. |
+| Conformité fonctionnelle | 15 % | 14 | 16,5 | Les cinq lots sont présents dans l’application. Le parcours assisté à cinq personnes reste à établir. |
+| Architecture et maintenabilité | 10 % | 12,5 | 14 | Coûts partagés avec le seuil, représentation groupée du brouillon, rapprochement mutualisé. Le formulaire central reste volumineux. |
+| Assurance qualité et tests | 10 % | 13 | 17 | Nouveaux scénarios sémantiques distincts, vérifications de stockage, calculs, typage, builds et Chrome. Recette physique et fournisseurs réels restent à mener. |
+| Rédaction assistée | 8 % | 12 | 15 | Faux octroi, modalités, associations numériques et notes existantes couverts en simulation. Paraphrases complexes et dérives des fournisseurs restent à observer. |
+| Sécurité et confidentialité | 5 % | 13 | 13 | Consentement vérifié sur données fictives. La configuration destinée à la production reste à contrôler. |
+| UI/UX et accessibilité | 5 % | 14 | 16 | Aides tactiles et clavier, tableaux mobiles et accueil de reprise vérifiés. Résultats provisoires avant le pilote. |
+| Performances | 2 % | 16 | 16 | PDF toujours inférieur à 1 Mo. Mesure comparable sur le même téléphone encore à faire. |
+
+Somme pondérée de 15,945/20, soit **15,95/20** et **79,7/100** après arrondi. Cette évaluation concerne les comportements vérifiés dans la copie locale.
+
+## Livraison et réversibilité
+
+- **A · Implémentation réalisée.** Onze corrections disponibles sur `codex/bts-local`.
+- **B · Vérifications techniques exécutées.** Les tests et preuves ci-dessus couvrent les défauts ciblés. Le visa final reste soumis aux contrôles métier prévus par la directive.
+- **C · Validation métier et pilote à mener.** Le produit a choisi la confirmation dossier par dossier pour la notation numérique et le BFR historiques. Restent la revue de la grille bancaire, la collation des PDF simples, les essais qualitatifs IA, le téléphone physique et le pilote.
+- **D · Décision de publication en attente du responsable produit.** La remise concerne la branche locale.
+
+Commandes de vérification. `npm.cmd test`, `npm.cmd run typecheck`, `npm.cmd run lint`, `npm.cmd run build -- --outDir .tmp-audit-post/corrected`. Pour legacy, définir `VITE_BTS_WRITING_ASSISTANT=off` et `VITE_BTS_BACKUP_FORMAT=legacy` avant un build dans un autre répertoire ignoré. Les scénarios Chrome `tests/browser-recipe.cjs` puis `tests/post-audit-browser.cjs` exécutent les trajets et enregistrent leurs sorties dans `BTS_QA_OUTPUT`. Paramètres Chrome, Playwright et URL locale documentés plus haut. Consulter `.tmp-audit-post/final-*.log`, `correction-corpus.json`, `correction-pdf-simples.json`, `correction-checks.json` et `ia-browser.json` pour les preuves.
+
+Retour arrière local. Télécharger d’abord le brouillon actif, les copies concurrentes à conserver et les rapports enregistrés au format JSON. Tester la référence `96b2d9c` dans une copie ou un worktree distinct, avec un profil de navigateur séparé. S’il faut annuler les commits sur la branche de développement, préférer des commits de réversion après sauvegarde. L’option legacy permet aussi de conserver les lecteurs actuels tout en produisant des sauvegardes avec l’enveloppe 1.0.0 et la rédaction désactivée.
+
+Point de reprise. Les cinq lots sont remis. La prochaine étape est une recette accompagnée sur téléphone physique, avec le protocole ci-dessus et un retour du conseiller sur la grille appliquée. En cas d’écart, reprendre le scénario ciblé avec Sol High avant de corriger. Les durées d’export relevées en boucle locale et les réponses du fournisseur simulé servent de repères pour reproduire les essais.
