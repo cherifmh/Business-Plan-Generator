@@ -1,17 +1,16 @@
 import type { BusinessPlanData } from "@/types/businessPlan";
-import { calculateOperatingResults, calculateFinancialPlan, calculateInvestment } from "./financialCalculations";
+import { calculateOperatingResults, calculateFinancialPlan, loanInputsComplete, operatingCostStructure } from "./financialCalculations";
 import { generateAnalysis } from "./businessAnalysis";
 
 export function generateBankingAnalysis(data: BusinessPlanData) {
     const fmtCurrency = (n?: number) =>
-        n !== undefined
+        n !== undefined && Number.isFinite(n)
             ? new Intl.NumberFormat("fr-TN", { style: "currency", currency: "TND" }).format(n)
             : "N/A";
 
     const pct = (n?: number) => (n !== undefined && Number.isFinite(n) ? `${n.toFixed(1)}%` : "N/A");
 
     const results = calculateOperatingResults(data);
-    const inv = calculateInvestment(data.equipments || []);
     const fp = calculateFinancialPlan(data);
     const s = results.summary;
     const firstOperatingIndex = data.includeYearZero ? 1 : 0;
@@ -19,39 +18,54 @@ export function generateBankingAnalysis(data: BusinessPlanData) {
     const y1 = operatingYears[0];
     const yN = operatingYears[operatingYears.length - 1];
 
-    const totalInvestment = inv.totalTTC + (data.startupCosts || 0) + (data.amenagements || 0) + (data.workingCapital || 0);
+    const totalInvestment = fp.uses;
     const van = s.van;
     const tri = s.roi;
+    const discountRate = data.discountRate ?? 12;
 
     const planFinEquilibre = Math.abs(fp.gap) < 0.001;
 
     // Point mort / Seuil de rentabilité doit être analysé PAR ANNÉE (tendance),
     // pas via le seul point mort d'année de croisière.
-    const personnelIsVariable = data.personnelCostMode === 'percentage' && data.personnelCostPercentage != null;
-    const breakEvenRatios = operatingYears.map((y) => {
-        const turnover = y.turnover;
-        if (!turnover || turnover <= 0) return { ratio: Infinity, bep: Infinity };
-        const variable = y.materialsCost + (personnelIsVariable ? y.personnelCost : 0);
-        const fixed = y.totalExpenses - variable + y.totalTaxes - y.corporateTax;
-        const contributionMargin = turnover - variable;
-        const bep = contributionMargin > 0 ? (fixed * turnover) / contributionMargin : Infinity;
-        const ratio = bep / turnover * 100;
-        return { ratio, bep };
-    });
-    const breakEvenRatioY1 = breakEvenRatios[0]?.ratio ?? Infinity;
-    const breakEvenRatioMax = breakEvenRatios.length ? Math.max(...breakEvenRatios.map(r => r.ratio)) : Infinity;
-    const breakEvenRatioMin = breakEvenRatios.length ? Math.min(...breakEvenRatios.map(r => r.ratio)) : Infinity;
-    const firstYearBelow75 = breakEvenRatios.findIndex(r => r.ratio <= 75);
+    const costStructures = operatingYears.map(year => operatingCostStructure(data, year));
+    const breakEvenRatios = costStructures.map(({ breakEven }, index) => breakEven == null ? null : breakEven / operatingYears[index].turnover * 100);
+    const finiteRatios = breakEvenRatios.filter(value => value != null && Number.isFinite(value));
+    const breakEvenRatioY1 = breakEvenRatios[0] ?? Infinity;
+    const breakEvenRatioMax = finiteRatios.length === operatingYears.length && finiteRatios.length ? Math.max(...finiteRatios) : Infinity;
+    const breakEvenRatioMin = finiteRatios.length ? Math.min(...finiteRatios) : Infinity;
+    const breakEvenSummary = [breakEvenRatioY1, breakEvenRatioMax, breakEvenRatioMin].map(value => Number.isFinite(value) ? pct(value) : "Non calculable").join(" / ");
+    const breakEvenConcern = breakEvenRatios.some(value => value == null)
+        ? "Seuil inatteignable selon les hypothèses ou chiffre d’affaires insuffisamment renseigné sur une partie de la période."
+        : breakEvenRatioMax <= 75 ? "Marge de sécurité acceptable sur toute la période."
+            : `Années au-dessus de 75 % : ${breakEvenRatios.flatMap((value, index) => value > 75 ? ["An " + (index + 1)] : []).join(", ")}.`;
 
     const netMarginCruise = s.cruiseYearData.turnover > 0 ? (s.cruiseYearData.netResult / s.cruiseYearData.turnover) * 100 : 0;
     const avgNetMargin = operatingYears.length
         ? (operatingYears.reduce((acc, y) => acc + (y.turnover > 0 ? (y.netResult / y.turnover) * 100 : 0), 0) / operatingYears.length)
         : 0;
 
-    const debt = results.loanRepayment[s.cruiseYear - 1];
-    const cafCruise = s.cruiseYearData.cashFlow + (debt?.interest ?? 0);
-    const annualDebtService = debt?.total ?? 0;
-    const debtCoverage = annualDebtService > 0 ? cafCruise / annualDebtService : null;
+    const hasLoan = (data.bankLoan || data.loanAmount) > 0;
+    const scheduleComplete = loanInputsComplete(data) && (!hasLoan || results.loanRepayment.some(row => row.total >= 0.0005));
+    const debtYears = scheduleComplete ? results.loanRepayment.flatMap((row, index) => {
+        const year = operatingYears[index];
+        if (!year || row.total < 0.0005) return [];
+        const available = year.cashFlow + row.interest;
+        const coverage = available / row.total;
+        return Number.isFinite(coverage) ? [{ year: index + 1, service: row.total, available, coverage }] : [];
+    }) : [];
+    const minimum = debtYears.reduce<(typeof debtYears)[number] | undefined>((lowest, period) =>
+        !lowest || period.coverage < lowest.coverage ? period : lowest, undefined);
+    const debtCoverage = minimum?.coverage ?? null;
+    const cruiseCoverage = debtYears.find(period => period.year === s.cruiseYear);
+    const lastRepayment = results.loanRepayment[results.loanRepayment.length - 1];
+    const coverageIncomplete = hasLoan && (!minimum || (lastRepayment?.remainingBalance ?? 0) >= 0.0005);
+    const pendingAssessment = !scheduleComplete || coverageIncomplete || !y1?.turnover || totalInvestment <= 0
+        || !Number.isFinite(van) || data.importedNumberReview?.some(issue => !issue.reviewed);
+    const debtStatus = !scheduleComplete ? "Échéancier invalide ou incomplet. Vérifiez le montant, la durée et le taux."
+        : !hasLoan ? "Aucun crédit déclaré."
+        : coverageIncomplete ? "Échéancier partiellement couvert par l’horizon des projections."
+        : cruiseCoverage ? `Croisière An ${s.cruiseYear} : ${cruiseCoverage.coverage.toFixed(3)}.`
+        : `Crédit remboursé avant la croisière (An ${s.cruiseYear}).`;
 
     const apportRatio = totalInvestment > 0 ? ((data.personalContribution || 0) / totalInvestment) * 100 : 0;
 
@@ -65,9 +79,10 @@ export function generateBankingAnalysis(data: BusinessPlanData) {
     if (!operatingYears.length) dataErrors.push("ERREUR : Aucune année d'exploitation calculable.");
 
     if (!y1?.turnover || totalInvestment <= 0) dataErrors.push("ERREUR : Hypothèses de vente en année 1 ou besoins du projet à renseigner.");
-    if (tri <= (data.discountRate ?? 10)) dataErrors.push(`ERREUR CRITIQUE : TRI (${pct(tri)}) ≤ taux d'actualisation (${data.discountRate ?? 10}%).`);
-    if (van < 0) dataErrors.push(`ERREUR : VAN négative (${fmtCurrency(van)}).`);
-    if (totalInvestment > 0 && van > totalInvestment * 5) dataWarnings.push(`ATTENTION : VAN (${fmtCurrency(van)}) > 5× le capital investi (${fmtCurrency(totalInvestment)}). Vérifiez les hypothèses de vente et de marge.`);
+    if (!scheduleComplete) dataWarnings.push("VAN et TRI à confirmer après correction de l’échéancier.");
+    if (scheduleComplete && tri <= discountRate) dataErrors.push(`ERREUR CRITIQUE : TRI (${pct(tri)}) ≤ taux d'actualisation (${discountRate}%).`);
+    if (scheduleComplete && van < 0) dataErrors.push(`ERREUR : VAN négative (${fmtCurrency(van)}).`);
+    if (scheduleComplete && totalInvestment > 0 && van > totalInvestment * 5) dataWarnings.push(`ATTENTION : VAN (${fmtCurrency(van)}) > 5× le capital investi (${fmtCurrency(totalInvestment)}). Vérifiez les hypothèses de vente et de marge.`);
     if (Number.isFinite(breakEvenRatioY1) && breakEvenRatioY1 > 75) {
         // Ce n'est pas forcément un rejet si l'amélioration est rapide; on signale l'alerte de tension An1.
         dataWarnings.push(`ATTENTION : Seuil de rentabilité élevé en An1 (${breakEvenRatioY1.toFixed(1)}% du CA). À analyser sur la tendance An1→AnN.`);
@@ -80,19 +95,16 @@ export function generateBankingAnalysis(data: BusinessPlanData) {
     const strategy = overvaluation || tooHighTRI ? "RÉDUIRE_HYPOTHÈSES" : "RENFORCER_HYPOTHÈSES";
 
     // --- Modèle économique: structure coûts & sensibilité CA (sur toute la période) ---
-    const fixedRatios = operatingYears.map((y) => {
-        if (!y.turnover || y.turnover <= 0) return Infinity;
-        const fixed = y.totalExpenses - y.materialsCost + y.totalTaxes - y.corporateTax;
-        return (fixed / y.turnover) * 100;
-    });
-    const variableRatios = operatingYears.map((y) => {
-        if (!y.turnover || y.turnover <= 0) return 0;
-        return (y.materialsCost / y.turnover) * 100;
-    });
-    const avgFixedRatio = fixedRatios.length ? fixedRatios.reduce((a, b) => a + b, 0) / fixedRatios.length : Infinity;
-    const avgVariableRatio = variableRatios.length ? variableRatios.reduce((a, b) => a + b, 0) / variableRatios.length : 0;
+    const meanCostRatio = (key: "fixed" | "variable") => {
+        const ratios = costStructures.flatMap((costs, index) => operatingYears[index].turnover > 0
+            ? [costs[key] / operatingYears[index].turnover * 100] : []);
+        return ratios.length ? ratios.reduce((sum, ratio) => sum + ratio, 0) / ratios.length : NaN;
+    };
+    const avgFixedRatio = meanCostRatio("fixed");
+    const avgVariableRatio = meanCostRatio("variable");
 
     const modelRigidity =
+        !Number.isFinite(avgFixedRatio) ? "Non calculable" :
         avgFixedRatio >= 40 && avgVariableRatio <= 20 ? "rigide" :
         avgFixedRatio >= 30 ? "plutôt rigide" :
         avgVariableRatio >= 50 ? "variable-dominant" :
@@ -106,20 +118,17 @@ export function generateBankingAnalysis(data: BusinessPlanData) {
     // Seuil de rentabilité (tendance)
     if (breakEvenRatioMax <= 75) {
         riskSignals.push({ label: "Seuil de rentabilité", level: "✅ Faible risque", why: "Le ratio reste ≤ 75% sur toute la période (marge de sécurité acceptable)." });
-    } else if (firstYearBelow75 >= 0) {
-        riskSignals.push({ label: "Seuil de rentabilité", level: "⚠️ Risque modéré", why: `Tension en An1, mais amélioration: ratio ≤ 75% à partir de An ${firstYearBelow75 + 1}.` });
     } else {
-        riskSignals.push({ label: "Seuil de rentabilité", level: "❌ Risque élevé", why: "Ratio > 75% sur toute la période: faible marge de sécurité, vulnérabilité aux baisses d’activité." });
+        riskSignals.push({ label: "Seuil de rentabilité", level: finiteRatios.some(value => value <= 75) ? "⚠️ Risque modéré" : "❌ Risque élevé", why: breakEvenConcern });
     }
     // Marge nette
     if (avgNetMargin >= 20) riskSignals.push({ label: "Marge nette", level: "✅ Faible risque", why: `Marge nette moyenne période = ${avgNetMargin.toFixed(1)}%.` });
     else if (avgNetMargin >= 10) riskSignals.push({ label: "Marge nette", level: "⚠️ Risque modéré", why: `Marge nette moyenne période = ${avgNetMargin.toFixed(1)}% (sensibilité aux coûts/prix).` });
     else riskSignals.push({ label: "Marge nette", level: "❌ Risque élevé", why: `Marge nette moyenne période = ${avgNetMargin.toFixed(1)}% (insuffisante).` });
     // Couverture dette
-    if (debtCoverage === null) riskSignals.push({ label: "Dette", level: "✅ Faible risque", why: "Aucune annuité à couvrir à l’année de croisière." });
-    else if (debtCoverage >= 1.5) riskSignals.push({ label: "Dette", level: "✅ Faible risque", why: `Couverture dette = ${debtCoverage.toFixed(2)}.` });
-    else if (debtCoverage >= 1.2) riskSignals.push({ label: "Dette", level: "⚠️ Risque modéré", why: `Couverture dette = ${debtCoverage.toFixed(2)} (proche du minimum).` });
-    else riskSignals.push({ label: "Dette", level: "❌ Risque élevé", why: `Couverture dette = ${debtCoverage.toFixed(2)} (< 1.2).` });
+    if (debtCoverage !== null && debtCoverage >= 1.5) riskSignals.push({ label: "Dette", level: "✅ Faible risque", why: `Couverture minimale An ${minimum.year} : ${debtCoverage.toFixed(3)}.` });
+    else if (debtCoverage !== null && debtCoverage >= 1.2) riskSignals.push({ label: "Dette", level: "⚠️ Risque modéré", why: `Couverture minimale An ${minimum.year} : ${debtCoverage.toFixed(3)}.` });
+    else if (minimum) riskSignals.push({ label: "Dette", level: "❌ Risque élevé", why: `Couverture minimale An ${minimum.year} : ${minimum.coverage.toFixed(3)} (< 1.2).` });
     // Structure des coûts — évaluation contextualisée par secteur
     // Pour les secteurs Services, Digital, Startup, Freelance : un ratio de charges fixes élevé
     // est STRUCTURELLEMENT NORMAL (personnel qualifié + SaaS + loyer). Ce n'est pas un risque élevé.
@@ -146,8 +155,8 @@ export function generateBankingAnalysis(data: BusinessPlanData) {
         }
     } else if (modelRigidity === "plutôt rigide") {
         riskSignals.push({ label: "Structure des coûts", level: "⚠️ Risque modéré", why: `Charges fixes significatives (~${avgFixedRatio.toFixed(1)}% du CA). Maîtrise des coûts fixes recommandée.` });
-    } else {
-        riskSignals.push({ label: "Structure des coûts", level: "✅ Faible risque", why: `Structure ${modelRigidity} (fixes ~${avgFixedRatio.toFixed(1)}%, variables ~${avgVariableRatio.toFixed(1)}%) — bonne flexibilité opérationnelle.` });
+    } else if (Number.isFinite(avgFixedRatio)) {
+        riskSignals.push({ label: "Structure des coûts", level: "✅ Faible risque", why: `Structure ${modelRigidity} (fixes ~${pct(avgFixedRatio)}, variables ~${pct(avgVariableRatio)}) — bonne flexibilité opérationnelle.` });
     }
 
     const instructions: string[] = [];
@@ -161,21 +170,8 @@ export function generateBankingAnalysis(data: BusinessPlanData) {
                 instructions.push(`Option de confort : augmentez la ligne Apport Personnel de ${fmtCurrency(gapApport)} → Impact : Ratio Apport/Investissement ≥ 30%. Cette action n'est pas une condition de refus.`);
             }
         }
-        if (tri <= (data.discountRate ?? 10)) {
+        if (tri <= discountRate) {
             instructions.push("Augmentez uniformément le Chiffre d'Affaires de 5,0% sur toutes les années (An1 → AnN) → Impact : hausse TRI et VAN.");
-        }
-        // Seuil de rentabilité: privilégier la tendance (objectif: repasser <75% rapidement).
-        if (breakEvenRatioMax > 75 && y1?.turnover > 0) {
-            if (firstYearBelow75 >= 0) {
-                instructions.push(
-                    `Stabilisez la montée en charge : objectif seuil < 75% atteint à partir de An ${firstYearBelow75 + 1}. Maintenez la trajectoire CA/charges fixes pour conserver la tendance.`
-                );
-            } else {
-                const reduction = ((breakEvenRatioY1 / 100) * y1.turnover) - (0.75 * y1.turnover);
-                if (reduction > 0) {
-                    instructions.push(`Réduisez les charges fixes annuelles (Loyer/Personnel/Services) de ${fmtCurrency(reduction)} → Impact : seuil de rentabilité ≤ 75% du CA An1.`);
-                }
-            }
         }
     }
 
@@ -197,27 +193,27 @@ export function generateBankingAnalysis(data: BusinessPlanData) {
     ));
     ratios.push(ratioLine(
         "VAN",
-        fmtCurrency(van),
+        scheduleComplete ? fmtCurrency(van) : "Échéancier à vérifier",
         "VAN > 0 (et cohérente vs capital investi)",
-        van > 0 && !(totalInvestment > 0 && van > totalInvestment * 5) ? "✅ Bon" : "❌ Insuffisant",
-        van > 0 ? "Création de valeur positive après actualisation." : "Destruction de valeur (VAN négative).",
-        totalInvestment > 0 && van > totalInvestment * 5 ? "Vérifiez et documentez les hypothèses de ventes et de marge." : (van > 0 ? "Aucune." : "Augmentez la rentabilité (CA/marge) ou réduisez les charges fixes/variables.")
+        !scheduleComplete || !Number.isFinite(van) ? "ℹ️ Neutre" : van > 0 && !(totalInvestment > 0 && van > totalInvestment * 5) ? "✅ Bon" : "❌ Insuffisant",
+        !scheduleComplete ? "Les flux actualisés dépendent de l’échéancier." : "Valeur créée par les flux actualisés du projet.",
+        scheduleComplete ? "Vérifiez les hypothèses de ventes et de marge." : "Complétez les conditions du crédit."
     ));
     ratios.push(ratioLine(
         "TRI",
-        pct(tri),
-        `TRI > ${data.discountRate ?? 10}%`,
-        tri > (data.discountRate ?? 10) ? (tri > 200 ? "⚠️ Limite" : "✅ Bon") : "❌ Insuffisant",
-        `Comparaison au taux d’actualisation (${data.discountRate ?? 10}%).`,
-        tri > 200 ? "TRI atypiquement élevé : vérifiez hypothèses CA/marges (risque de surévaluation)." : (tri > (data.discountRate ?? 10) ? "Aucune." : "Augmentez CA/marges ou réduisez charges pour dépasser le taux d'actualisation.")
+        !scheduleComplete ? "Échéancier à vérifier" : Number.isFinite(tri) ? pct(tri) : "TRI non calculable",
+        `TRI > ${discountRate}%`,
+        !scheduleComplete || !Number.isFinite(tri) ? "ℹ️ Neutre" : tri > discountRate ? (tri > 200 ? "⚠️ Limite" : "✅ Bon") : "❌ Insuffisant",
+        `Comparaison au taux d’actualisation (${discountRate}%) lorsque le TRI est calculable.`,
+        Number.isFinite(tri) && scheduleComplete && tri > 200 ? "Vérifiez la cohérence des hypothèses de CA et de marge." : "Vérifiez les flux du projet."
     ));
     ratios.push(ratioLine(
         "Délai de Récupération du Capital",
-        s.payback ? `${s.payback.years} an(s) ${s.payback.months} mois` : "Non récupéré sur la période",
+        !scheduleComplete ? "Échéancier à vérifier" : s.payback ? `${s.payback.years} an(s) ${s.payback.months} mois` : "Non récupéré sur la période",
         "Payback récupéré sur l'horizon",
-        s.payback ? "✅ Bon" : "❌ Insuffisant",
+        !scheduleComplete ? "ℹ️ Neutre" : s.payback ? "✅ Bon" : "❌ Insuffisant",
         "Temps nécessaire pour rembourser l’investissement via les flux.",
-        s.payback ? "Aucune." : "Augmentez les cash-flows (CA/marges) ou réduisez CAPEX/charges fixes."
+        !scheduleComplete ? "Complétez les conditions du crédit." : s.payback ? "Aucune." : "Vérifiez les flux et les investissements."
     ));
     ratios.push(ratioLine(
         "Marge nette (moyenne période)",
@@ -229,25 +225,21 @@ export function generateBankingAnalysis(data: BusinessPlanData) {
     ));
     ratios.push(ratioLine(
         "Seuil de rentabilité (ratio CA) — An1 / max / min période",
-        `${breakEvenRatioY1.toFixed(1)}% / ${breakEvenRatioMax.toFixed(1)}% / ${breakEvenRatioMin.toFixed(1)}%`,
+        breakEvenSummary,
         "< 75% (An1) et tendance maîtrisée",
         (breakEvenRatioMax <= 75)
             ? "✅ Bon"
-            : (firstYearBelow75 >= 0 ? "⚠️ Limite" : "❌ Insuffisant"),
+            : (finiteRatios.some(value => value <= 75) ? "⚠️ Limite" : "❌ Insuffisant"),
         "Analyse de marge de sécurité et vulnérabilité au CA sur la période.",
-        (breakEvenRatioMax <= 75)
-            ? "Aucune."
-            : (firstYearBelow75 >= 0
-                ? `Le ratio repasse sous 75% à partir de An ${firstYearBelow75 + 1}. Surveillez la montée en charge (charges fixes) et la trajectoire de CA.`
-                : "Le ratio reste > 75% sur toute la période : réduisez charges fixes ou augmentez CA/marge pour sécuriser la couverture des charges.")
+        breakEvenConcern
     ));
     ratios.push(ratioLine(
-        "Ratio couverture dette (CAF/Service) — Croisière",
-        debtCoverage !== null ? debtCoverage.toFixed(2) : "N/A (pas de dette)",
+        "Ratio couverture dette (CAF + intérêts / service) — Minimum sur la période",
+        minimum ? `${minimum.coverage.toFixed(3)} en An ${minimum.year}` : "Non applicable ou non calculable",
         "> 1.2",
-        debtCoverage === null ? "✅ Bon" : (debtCoverage >= 1.2 ? "✅ Bon" : "❌ Insuffisant"),
-        "Capacité à servir la dette sans tension de trésorerie.",
-        debtCoverage === null ? "Aucune." : (debtCoverage >= 1.2 ? "Aucune." : "Augmentez CAF ou réduisez service de la dette (montant/durée/taux).")
+        debtCoverage === null ? "ℹ️ Neutre" : (debtCoverage >= 1.2 ? "✅ Bon" : "❌ Insuffisant"),
+        debtStatus,
+        minimum && minimum.coverage < 1.2 ? "Sécurisez la couverture pendant les années d’échéance." : "Vérifiez l’échéancier et les flux prévisionnels."
     ));
     ratios.push(ratioLine(
         "Ratio Apport/Investissement",
@@ -275,7 +267,7 @@ export function generateBankingAnalysis(data: BusinessPlanData) {
     const moderateRiskCount = riskSignals.filter(sg => sg.level === "⚠️ Risque modéré").length;
     const highRisk = highRiskCount > 0;
     const shouldCondition = highRisk || moderateRiskCount >= 3;
-    const decision = hardReject ? "REFUSER" : shouldCondition ? "CONDITIONNER" : "ACCEPTER";
+    const decision = pendingAssessment ? "En attente de données" : hardReject ? "REFUSER" : shouldCondition ? "CONDITIONNER" : "ACCEPTER";
     const score =
         hardReject ? 4 :
         highRiskCount >= 2 ? 5.5 :
@@ -286,29 +278,21 @@ export function generateBankingAnalysis(data: BusinessPlanData) {
 
     const recommendations: string[] = [];
     // recommandations chiffrées priorisées, cohérentes avec stratégie & risques
-    recommendations.push(...instructions);
-    if (debtCoverage !== null && debtCoverage < 1.2) {
-        const cafTarget = 1.2 * annualDebtService;
-        const cafGap = cafTarget - cafCruise;
-        if (cafGap > 0) {
-            recommendations.push(`Augmentez la CAF de croisière de ${fmtCurrency(cafGap)} → Impact : couverture dette ≥ 1,2.`);
-        }
+    if (!pendingAssessment) recommendations.push(...instructions);
+    if (!pendingAssessment && minimum && minimum.coverage < 1.2) {
+        const gap = 1.2 * minimum.service - minimum.available;
+        recommendations.push(`Augmentez les flux disponibles pour la dette en An ${minimum.year} de ${fmtCurrency(gap)} → couverture ≥ 1,2 cette année.`);
     }
     if (!planFinEquilibre) {
         recommendations.push(`Corrigez le plan de financement pour ramener l'écart à 0 (écart actuel = ${fmtCurrency(fp.gap)}).`);
     }
-    // seuil de rentabilité: si jamais sous 75% sur période
-    if (firstYearBelow75 < 0 && y1?.turnover > 0) {
-        const fixedY1 = y1.totalExpenses - y1.materialsCost + y1.totalTaxes - y1.corporateTax;
-        const contributionY1 = y1.turnover - y1.materialsCost;
-        const fixedTarget = 0.75 * contributionY1;
-        const reduction = fixedY1 - fixedTarget;
-        if (reduction > 0) {
-            recommendations.push(`Réduisez les charges fixes An1 de ${fmtCurrency(reduction)} → Impact : seuil de rentabilité ≈ 75% du CA (An1).`);
-        }
+    if (!pendingAssessment && Number.isFinite(breakEvenRatioY1) && breakEvenRatioY1 > 75) {
+        const { fixed, contribution } = costStructures[0];
+        const reduction = fixed - 0.75 * contribution;
+        recommendations.push(`Réduisez les charges fixes An1 de ${fmtCurrency(reduction)} pour atteindre un seuil de 75 % du CA, à autres hypothèses constantes.`);
     }
 
-    const scoreText = !y1?.turnover || totalInvestment <= 0 ? "En attente de données" : `${score}/10`;
+    const scoreText = pendingAssessment ? "En attente de données" : `${score}/10`;
 
     return [
         "## 1. Vérification des données",
@@ -317,6 +301,8 @@ export function generateBankingAnalysis(data: BusinessPlanData) {
             const repayment = results.loanRepayment[index];
             return `- Année ${index + 1} · CA ${fmtCurrency(year.turnover)} · Résultat net ${fmtCurrency(year.netResult)} · Annuité ${fmtCurrency(repayment?.total ?? 0)}`;
         }),
+        `- Dette : ${debtStatus}`,
+        ...debtYears.map(period => `- Couverture An ${period.year} : ${period.coverage.toFixed(3)}${period.coverage < 1.2 ? " · insuffisante" : ""}`),
         ...(dataErrors.length ? dataErrors.map(e => `- ${e}`) : ["✅ Cohérence globale : OK."]),
         ...(dataWarnings.length ? ["", ...dataWarnings.map(w => `- ${w}`)] : []),
         "",
@@ -343,8 +329,8 @@ export function generateBankingAnalysis(data: BusinessPlanData) {
             `- Complexité opérationnelle : ${structuredAnalysis.attributes.operational_complexity}`,
         ] : ["- Non calculable : renseignez le profil d'activité (secteur/type/modèle/canal/client)."]),
         "4. Analyse des coûts",
-        `- Charges fixes (moyenne période) : ≈ ${avgFixedRatio.toFixed(1)}% du CA`,
-        `- Charges variables (moyenne période) : ≈ ${avgVariableRatio.toFixed(1)}% du CA`,
+        `- Charges fixes (moyenne période) : ${pct(avgFixedRatio)} du CA`,
+        `- Charges variables (moyenne période) : ${pct(avgVariableRatio)} du CA`,
         `- Robustesse / rigidité : ${modelRigidity}`,
         `- Sensibilité au chiffre d’affaires : ${avgFixedRatio >= 35 ? "élevée" : "modérée"}`,
         `- Coûts clés (mapping) : ${structuredAnalysis ? structuredAnalysis.costs.join(", ") : "Non calculable"}`,
@@ -366,13 +352,8 @@ export function generateBankingAnalysis(data: BusinessPlanData) {
         ...(recommendations.length ? recommendations.slice(0, 5).map((t, idx) => `- Reco ${idx + 1} : ${t}`) : ["- Reco 1 : Aucune."]),
         "",
         "## 5. Analyse du seuil de rentabilité",
-        `- Ratio point mort/CA (An1 / max / min période) : ${breakEvenRatioY1.toFixed(1)}% / ${breakEvenRatioMax.toFixed(1)}% / ${breakEvenRatioMin.toFixed(1)}%`,
-        `- Interprétation : ${breakEvenRatioMax <= 75
-            ? "marge de sécurité acceptable sur toute la période."
-            : firstYearBelow75 >= 0
-                ? `tension initiale puis amélioration (≤ 75% à partir de An ${firstYearBelow75 + 1}).`
-                : "marge de sécurité insuffisante sur toute la période (risque opérationnel élevé)."
-        }`,
+        `- Ratio point mort/CA (An1 / max / min période) : ${breakEvenSummary}`,
+        `- Interprétation : ${breakEvenConcern}`,
         "",
         "## 6. Recommandations",
         ...(recommendations.length ? recommendations.slice(0, 5).map((t, idx) => `- **Action ${idx + 1} :** ${t}`) : ["- **Action 1 :** Aucune."]),
@@ -381,7 +362,7 @@ export function generateBankingAnalysis(data: BusinessPlanData) {
         `- Qualification du risque (graduée) :`,
         ...riskSignals.map(sg => `- ${sg.level} — ${sg.label} : ${sg.why}`),
         `- Score de banquabilité : ${scoreText}`,
-        `- Décision motivée : ${decision}${hardReject ? " (erreurs bloquantes)" : shouldCondition ? " (risques à conditionner)" : " (risques maîtrisés)"}`,
-        `- Conditions éventuelles : ${decision === "CONDITIONNER" ? "Réviser charges fixes / hypothèses CA, préciser garanties et sécuriser marge de sécurité." : hardReject ? "Revoir les points bloquants et recalculer le dossier." : "Aucune condition majeure."}`
+        `- Décision motivée : ${decision}${pendingAssessment ? "" : hardReject ? " (erreurs bloquantes)" : shouldCondition ? " (risques à conditionner)" : " (risques maîtrisés)"}`,
+        `- Conditions éventuelles : ${pendingAssessment ? "Complétez les données et vérifiez l’échéancier." : decision === "CONDITIONNER" ? "Réviser les hypothèses et les points de contrôle signalés." : hardReject ? "Revoir les points bloquants et recalculer le dossier." : "Aucune condition majeure."}`
     ].join("\n");
 }

@@ -47,17 +47,22 @@ const hasOwn = (object: object, key: string) => Object.prototype.hasOwnProperty.
 const isPlainObject = (value: unknown): value is Record<string, unknown> =>
   typeof value === "object" && value !== null && !Array.isArray(value);
 
-/** Convertit en nombre : accepte « 12 000,50 », "1 500", true, null. */
-function toNumber(value: unknown, fallback: number): number {
-  if (typeof value === "number") return Number.isFinite(value) ? value : fallback;
-  if (typeof value === "boolean") return value ? 1 : 0;
-  if (typeof value === "string") {
-    const cleaned = value.replace(/[\s\u00a0\u202f\u2007]/g, "").replace(",", ".");
-    const direct = Number(cleaned);
-    if (Number.isFinite(direct) && cleaned !== "") return direct;
-    const digits = cleaned.replace(/[^0-9.-]/g, "");
-    const extracted = Number(digits);
-    if (digits !== "" && Number.isFinite(extracted)) return extracted;
+export function parseHistoricalNumber(value: unknown): number | undefined {
+  if (typeof value === "number") return Number.isFinite(value) ? value : undefined;
+  if (typeof value !== "string") return undefined;
+  const match = /^([+\-−]?(?:\d{1,3}(?:[ \u00a0\u202f\u2007]\d{3})+|\d+)(?:[.,]\d+)?)(?:\s*(TND|DT|dinars?|millimes?|%))?$/i.exec(value.trim());
+  if (!match) return undefined;
+  const number = Number(match[1].replace(/[ \u00a0\u202f\u2007]/g, "").replace(",", ".").replace("−", "-"));
+  if (!Number.isFinite(number)) return undefined;
+  return /^millimes?$/i.test(match[2] ?? "") ? number / 1000 : number;
+}
+
+function toNumber(value: unknown, fallback: number, report?: SanitizeReport, field = "", source = field): number {
+  const parsed = parseHistoricalNumber(value);
+  if (parsed !== undefined) return parsed;
+  if (value !== undefined && value !== null) {
+    const reason = typeof value === "string" && /\d.*\D.*\d/.test(value) ? "ambigu" : "invalide";
+    report?.numericIssues.push({ field, source, value, reason });
   }
   return fallback;
 }
@@ -684,10 +689,11 @@ export function sanitizeExternalCharges(
   const out: Record<string, number> = { ...fallback };
 
   if (Array.isArray(value)) {
-    for (const item of value) {
+    for (const [row, item] of value.entries()) {
       if (!isPlainObject(item)) continue;
       const label = toText(pick(item, CHARGE_LABEL_KEYS), "");
-      const amount = toNumber(pick(item, CHARGE_AMOUNT_KEYS), 0);
+      const amount = toNumber(pick(item, CHARGE_AMOUNT_KEYS), 0, report,
+        `externalCharges.${matchChargeByLabel(label) ?? "other"}`, `externalCharges[${row}]`);
       if (!label && amount === 0) continue;
       const key = matchChargeByLabel(label);
       if (key) out[key] = (out[key] ?? 0) + amount;
@@ -709,12 +715,12 @@ export function sanitizeExternalCharges(
     for (const [key, raw] of Object.entries(value)) {
       const canonical = index.get(normalizeKey(key));
       if (!canonical) {
-        const amount = toNumber(raw, 0);
+        const amount = toNumber(raw, 0, report, "externalCharges.other", `externalCharges.${key}`);
         out.other = (out.other ?? 0) + amount;
         report?.reclassified.push(`« ${key} » (${amount}) -> Autres charges`);
         continue;
       }
-      out[canonical] = (out[canonical] ?? 0) + toNumber(raw, 0);
+      out[canonical] = (out[canonical] ?? 0) + toNumber(raw, 0, report, `externalCharges.${canonical}`, `externalCharges.${key}`);
     }
   }
   return out;
@@ -724,6 +730,7 @@ export function sanitizeExternalCharges(
 
 /** Journal des transformations appliquees lors d'un import. */
 export interface SanitizeReport {
+  numericIssues: NonNullable<BusinessPlanData["importedNumberReview"]>;
   annualSalaries: { row: number; amount: number; hasMonthly: boolean }[];
   supplied: string[];
   /**
@@ -757,6 +764,7 @@ export interface SanitizeReport {
 }
 
 const createReport = (): SanitizeReport => ({
+  numericIssues: [],
   annualSalaries: [],
   supplied: [],
   loaded: 0,
@@ -819,7 +827,7 @@ function sanitizeItems(field: string, value: unknown, report: SanitizeReport): u
       // la conversion serait impossible.
       if (!safeKey(key)) continue;
       if (field === "personnel" && ["salaireannuel", "salairebrutannuel", "annualsalary"].includes(normalized)) {
-        const amount = toNumber(raw, NaN);
+        const amount = toNumber(raw, NaN, report, `personnel[${row}].salaryBrut`, `personnel[${row}].${key}`);
         clean.legacyAnnualSalary = raw;
         if (Number.isFinite(amount) && amount > 0) {
           report.annualSalaries.push({ row, amount, hasMonthly: false });
@@ -835,7 +843,9 @@ function sanitizeItems(field: string, value: unknown, report: SanitizeReport): u
       }
       const fallback = spec.template[canonical];
       clean[canonical] =
-        typeof fallback === "number" ? toNumber(raw, fallback) : toText(raw, String(fallback));
+        typeof fallback === "number"
+          ? toNumber(raw, fallback, report, `${field}[${row}].${canonical}`, `${field}[${row}].${key}`)
+          : toText(raw, String(fallback));
       provided.add(canonical);
     }
 
@@ -871,9 +881,9 @@ function sanitizeItems(field: string, value: unknown, report: SanitizeReport): u
       clean.yearlyData = Array.isArray(yearly)
         ? yearly.filter(isPlainObject).map((y) => ({
             ...y,
-            year: toNumber(y.year, 1),
-            count: toNumber(y.count, Number(clean.count)),
-            ...(y.salaryBrut == null ? {} : { salaryBrut: toNumber(y.salaryBrut, Number(clean.salaryBrut)) }),
+            year: toNumber(y.year, 1, report, `personnel[${row}].yearlyData.year`),
+            count: toNumber(y.count, Number(clean.count), report, `personnel[${row}].yearlyData.count`),
+            ...(y.salaryBrut == null ? {} : { salaryBrut: toNumber(y.salaryBrut, Number(clean.salaryBrut), report, `personnel[${row}].yearlyData.salaryBrut`) }),
           }))
         : [];
     }
@@ -956,11 +966,27 @@ function sanitizeFreeForm(value: unknown, depth = 0): Record<string, unknown> {
   return out;
 }
 
+const projectionAmounts = ["turnover", "materialsCost", "personnelCost", "servicesExterieursTotal", "autresServicesExterieursTotal", "amortization", "financialCharges"];
+
+function sanitizeManualProjections(value: unknown, report: SanitizeReport) {
+  const projections = sanitizeFreeForm(value);
+  for (const [year, inputs] of Object.entries(projections)) {
+    if (!isPlainObject(inputs)) continue;
+    for (const key of projectionAmounts) {
+      if (!hasOwn(inputs, key)) continue;
+      const parsed = toNumber(inputs[key], NaN, report, `manualProjections.${year}.${key}`);
+      if (Number.isFinite(parsed)) inputs[key] = parsed;
+      else delete inputs[key];
+    }
+  }
+  return projections;
+}
+
 /** Normalise un champ selon le type de sa valeur par défaut. */
-function coerceValue(key: string, value: unknown, fallback: unknown, report: SanitizeReport): unknown {
+function coerceValue(key: string, value: unknown, fallback: unknown, report: SanitizeReport, source = key, path = key): unknown {
   if (value === undefined || value === null) return fallback;
 
-  if (typeof fallback === "number") return toNumber(value, fallback);
+  if (typeof fallback === "number") return toNumber(value, fallback, report, path, source);
   if (typeof fallback === "string") return toText(value, fallback);
   if (typeof fallback === "boolean") return toBoolean(value, fallback);
 
@@ -978,6 +1004,7 @@ function coerceValue(key: string, value: unknown, fallback: unknown, report: San
   }
 
   if (isPlainObject(fallback)) {
+    if (key === "manualProjections") return sanitizeManualProjections(value, report);
     if (key === "externalCharges") {
       // Le gabarit est type `Record<string, unknown>` en general (certains
       // dictionnaires sont libres), mais externalCharges est numerique par
@@ -998,7 +1025,7 @@ function coerceValue(key: string, value: unknown, fallback: unknown, report: San
           report.unchecked.push(`${key}.${innerKey}`);
           continue;
         }
-        out[canonical] = coerceValue(canonical, innerValue, fallback[canonical], report);
+        out[canonical] = coerceValue(canonical, innerValue, fallback[canonical], report, `${source}.${innerKey}`, `${path}.${canonical}`);
       }
     }
     return out;
@@ -1037,11 +1064,27 @@ export function sanitizeProjectData(
 
   for (const [key, value] of Object.entries(raw)) {
     if (!safeKey(key) || value === undefined || value === null) continue;
+    if (key === "importedNumberReview") {
+      if (Array.isArray(value)) {
+        data[key] = value.filter(item => isPlainObject(item) && typeof item.field === "string"
+          && typeof item.source === "string" && hasOwn(item, "value")
+          && ["invalide", "ambigu", "BFR à qualifier"].includes(String(item.reason)))
+          .map(item => ({ source: item.source, field: item.field, value: item.value, reason: item.reason, ...(item.reviewed === true ? { reviewed: true } : {}) }));
+        if (data[key] instanceof Array && data[key].length !== value.length) {
+          report.numericIssues.push({ field: key, source: key, value, reason: "invalide" });
+        }
+      } else report.numericIssues.push({ field: key, source: key, value, reason: "invalide" });
+      continue;
+    }
 
     // Resolution du nom canonique : cle exacte -> variante du schema -> alias.
     const canonical =
       hasOwn(template, key) ? key : schemaIndex.get(normalizeKey(key)) ?? FIELD_ALIAS_INDEX.get(normalizeKey(key));
 
+    if (normalizeKey(key) === "bfr" || normalizeKey(key) === "besoinfondsroulement") {
+      report.numericIssues.push({ source: key, field: "workingCapital", value, reason: "BFR à qualifier" });
+      continue;
+    }
     if (canonical === undefined || !hasOwn(template, canonical)) {
       // Champ declare dans `BusinessPlanData` mais absent du gabarit : on le
       // conserve plutot que de le perdre, et on le signale.
@@ -1068,6 +1111,14 @@ export function sanitizeProjectData(
       );
       if (!keepNew) continue;
     }
+    if (typeof template[canonical] === "number") {
+      const amount = parseHistoricalNumber(value);
+      if (amount === undefined || (amount < 0 && (optionalAmountSet.has(canonical) || ["loanAmount", "bankLoan", "workingCapital"].includes(canonical)))) {
+        if (amount === undefined) toNumber(value, NaN, report, canonical, key);
+        else report.numericIssues.push({ field: canonical, source: key, value, reason: "invalide" });
+        continue;
+      }
+    }
     origin.set(canonical, key);
     if (optionalAmountSet.has(canonical)) {
       const amount = toNumber(value, NaN);
@@ -1077,12 +1128,16 @@ export function sanitizeProjectData(
       }
       data[canonical] = amount;
     } else {
-      data[canonical] = coerceValue(canonical, value, template[canonical], report);
+      data[canonical] = coerceValue(canonical, value, template[canonical], report, key);
     }
     if (isFilledValue(data[canonical])) report.loaded++;
   }
 
   report.supplied = [...origin.keys()];
+  if (report.numericIssues.length) {
+    const earlier = Array.isArray(data.importedNumberReview) ? data.importedNumberReview : [];
+    data.importedNumberReview = [...earlier, ...report.numericIssues];
+  }
   return { data: data as unknown as BusinessPlanData, report };
 }
 

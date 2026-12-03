@@ -19,13 +19,14 @@ export function prepareStructuredProject(payload: SavedProjectFile) {
   if (!has("historicalProject")) data.historicalProject = historic.financialRulesVersion === "1";
   if (!has("cruiseYearMode")) historic.cruiseYearMode = supplied.has("cruiseYear") ? "manual" : "auto";
   for (const [flag, value] of Object.entries({
-    workingCapitalConfirmed: data.workingCapital > 0,
+    workingCapitalConfirmed: false,
     riskBtsAnswered: data.hasBtsCredit === true,
     riskBankAnswered: data.hasBankCredit === true,
     guaranteesAnswered: data.hasGuarantees === true,
   })) {
-    if (!has(flag)) Object.assign(data, { [flag]: value });
+    if (!supplied.has(flag)) Object.assign(data, { [flag]: value });
   }
+  if (!supplied.has("workingCapital")) data.workingCapitalConfirmed = false;
   if (!Number.isInteger(data.projectionYears) || data.projectionYears < 1 || data.projectionYears > 10) {
     const restoredHorizon = Math.round(Math.min(10, Math.max(1, data.projectionYears || initialData.projectionYears)));
     report.defaults.push(`Durée de projection : ${data.projectionYears} remplacée par ${restoredHorizon} ans (plage de calcul : 1 à 10 ans).`);

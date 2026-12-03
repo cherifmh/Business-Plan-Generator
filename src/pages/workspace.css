@@ -127,6 +127,16 @@
   .bpg-step-mobile select { min-width: 0; flex: 1; border: 1px solid var(--line); background: var(--surface); color: var(--ink); border-radius: 7px; padding: 7px; }
 }
 @media (max-width: 540px) {
+  .bpg-editor .bpg-mobile-lines { min-width: 0; }
+  .bpg-mobile-lines [data-label] > * { min-width: 0; max-width: 100%; }
+  .bpg-mobile-lines thead { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+  .bpg-mobile-lines tbody, .bpg-mobile-lines tr { display: block; }
+  .bpg-mobile-lines tbody tr { padding: 8px 10px; border-bottom: 1px solid var(--line); }
+  .bpg-mobile-lines tbody td { position: static; display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); align-items: center; gap: 8px; border: 0; padding: 5px 0; text-align: end; }
+  .bpg-mobile-lines tbody td[data-label]::before { content: attr(data-label); color: var(--muted); text-align: start; }
+  .bpg-mobile-lines tbody td:last-child > button { grid-column: 2; justify-self: end; }
+  .bpg-financing-grid { gap: 16px; }
+  .bpg-financing-grid > div > .flex { flex-wrap: wrap; gap: 4px 12px; }
   .bpg-header-inner { padding-inline: 12px; }
   .bpg-brand { font-size: .88rem; }
   .bpg-brand-mark { width: 29px; height: 29px; border-radius: 8px; }

@@ -426,6 +426,64 @@ const calculateProgressiveTax = (income: number) => {
     return tax;
 };
 
+export function operatingCostStructure(data: BusinessPlanData, year: YearlyResults) {
+    const personnelIsVariable = data.personnelCostMode === "percentage" && data.personnelCostPercentage != null;
+    const variable = year.materialsCost + (personnelIsVariable ? year.personnelCost : 0);
+    const fixed = year.totalExpenses - variable + year.totalTaxes - year.corporateTax;
+    const contribution = year.turnover - variable;
+    const breakEven = year.turnover > 0 && contribution > 0 ? fixed * year.turnover / contribution : null;
+    return { variable, fixed, contribution, breakEven };
+}
+
+export function loanInputsComplete(data: BusinessPlanData) {
+    const credit = data.bankLoan || data.loanAmount;
+    return data.bankLoan === data.loanAmount && credit >= 0
+        && !data.importedNumberReview?.some(issue => !issue.reviewed && ["loanAmount", "bankLoan", "loanDuration", "loanInterestRate"].includes(issue.field))
+        && (credit === 0 || (Number.isInteger(data.loanDuration) && data.loanDuration > 0 && Number.isFinite(data.loanInterestRate) && data.loanInterestRate >= 0));
+}
+
+export function breakEvenText(summary: OperatingResults["summary"], format: (value: number) => string) {
+    if (summary.cruiseYearData.turnover <= 0) return "Chiffre d’affaires à renseigner";
+    return summary.breakEvenPoint != null && Number.isFinite(summary.breakEvenPoint)
+        ? format(summary.breakEvenPoint)
+        : "Seuil inatteignable selon les hypothèses";
+}
+
+export function historicalFlowNote(data: BusinessPlanData) {
+    if (!data.includeYearZero) return "";
+    return data.financialRulesVersion === "2"
+        ? "Année 0 : la CAF historique est présentée à titre informatif. Le flux net de démarrage comprend l’investissement et le fonds de roulement sans cette CAF."
+        : "Année 0 : selon la convention historique, le flux net comprend la CAF de cet exercice, l’investissement et le fonds de roulement.";
+}
+
+const manualCostLabels = {
+    materialsCost: "Achats de matières",
+    personnelCost: "Charges de personnel",
+    amortization: "Amortissements",
+    servicesExterieursTotal: "Services extérieurs",
+    autresServicesExterieursTotal: "Autres services extérieurs",
+    financialCharges: "Charges financières",
+} as const;
+
+export function manualCostReconciliation(data: BusinessPlanData, results: OperatingResults) {
+    const fields = Object.keys(manualCostLabels) as (keyof typeof manualCostLabels)[];
+    const edits = Object.entries(data.manualProjections ?? {}).flatMap(([key, row]) => {
+        const index = Number(key);
+        return row && index >= 0 && index < data.projectionYears ? fields.flatMap(field =>
+            row[field] == null ? [] : [{ index, field }]) : [];
+    });
+    if (!edits.length) return [];
+    const manualProjections = Object.fromEntries(Object.entries(data.manualProjections ?? {}).map(([index, row]) =>
+        [index, row?.turnover == null ? {} : { turnover: row.turnover }]));
+    const base = calculateOperatingResults({ ...data, manualProjections });
+    const offset = data.includeYearZero ? 1 : 0;
+    return edits.flatMap(({ index, field }) => {
+        const baseline = base.years[index + offset]?.[field];
+        const retained = results.years[index + offset]?.[field];
+        return baseline == null || retained == null ? [] : [{ year: index + 1, label: manualCostLabels[field], baseline, difference: retained - baseline, retained }];
+    });
+}
+
 export const calculateOperatingResults = (data: BusinessPlanData): OperatingResults => {
     const yearsToProject = Math.round(Math.min(10, Math.max(1, data.projectionYears || 7)));
 
@@ -609,13 +667,8 @@ export const calculateOperatingResults = (data: BusinessPlanData): OperatingResu
 
     // 4. Break-even
     // If personnel cost is expressed as % of turnover, treat it as variable cost.
-    const personnelIsVariable = data.personnelCostMode === 'percentage' && data.personnelCostPercentage != null;
-    const variableCostsCruise = cruiseYearData.materialsCost + (personnelIsVariable ? cruiseYearData.personnelCost : 0);
-    const fixedCostsCruise = cruiseYearData.totalExpenses - variableCostsCruise + cruiseYearData.totalTaxes - cruiseYearData.corporateTax;
-    const contributionMarginCruise = cruiseYearData.turnover - variableCostsCruise;
-    const breakEvenPoint = contributionMarginCruise > 0
-        ? (fixedCostsCruise * cruiseYearData.turnover) / contributionMarginCruise
-        : Infinity;
+    const { variable: variableCostsCruise, fixed: fixedCostsCruise, contribution: contributionMarginCruise, breakEven: breakEvenPoint } =
+        operatingCostStructure(data, cruiseYearData);
     const variableRatioCruise = cruiseYearData.turnover > 0 ? (variableCostsCruise / cruiseYearData.turnover) : 0;
 
     const cumulativeCFSeries = years.map((y, i) => ({
@@ -644,12 +697,8 @@ export const calculateOperatingResults = (data: BusinessPlanData): OperatingResu
         cvpData: generateCVPData(cruiseYearData, variableRatioCruise, variableCostsCruise),
         breakEvenEvolution: years
             .map((y, index) => ({ y, index }))
-            .filter(({ y }) => y.turnover > 0)
             .map(({ y, index }) => {
-                const variable = y.materialsCost + (personnelIsVariable ? y.personnelCost : 0);
-                const fixed = y.totalExpenses - variable + y.totalTaxes - y.corporateTax;
-                const contributionMargin = y.turnover - variable;
-                const bep = contributionMargin > 0 ? (fixed * y.turnover) / contributionMargin : 0;
+                const bep = operatingCostStructure(data, y).breakEven;
                 return { year: data.includeYearZero ? index : index + 1, turnover: y.turnover, breakEvenPoint: bep };
             })
     };
@@ -710,6 +759,7 @@ export const checkEconomicRatios = (results: OperatingResults, dismissed: string
 
 const generateCVPData = (yearData: YearlyResults, variableRatioOverride?: number, variableCostsOverride?: number) => {
     const turnover = yearData.turnover;
+    if (!(turnover > 0)) return [];
     const variableCosts = variableCostsOverride !== undefined ? variableCostsOverride : yearData.materialsCost;
     const fixed = yearData.totalExpenses - variableCosts + yearData.totalTaxes - yearData.corporateTax;
     const variableRatio = variableRatioOverride !== undefined

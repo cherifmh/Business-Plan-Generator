@@ -119,7 +119,6 @@ export default function ProjectImportDialog({ file, onClose, onConfirm, currentP
         }
         Object.assign(data, { [field.key]: value });
         if (field.key === "loanAmount") data.bankLoan = Number(value);
-        if (field.key === "workingCapital") Object.assign(data, { workingCapitalConfirmed: true });
         const edited = !review.candidates[field.key]?.some((match) => match.page === entry.page && match.value === entry.value);
         source.fields[field.key] = { page: entry.page, edited };
       }
@@ -173,6 +172,9 @@ export default function ProjectImportDialog({ file, onClose, onConfirm, currentP
           Utiliser {structured.savedYear}, année de l’export, comme année de référence des projections
         </label>}
         {warnings.length > 0 && <details className="text-sm"><summary className="cursor-pointer font-medium">{warnings.length} ajustements à vérifier</summary><ul className="mt-2 list-disc pl-5">{warnings.map((warning, i) => <li key={i}>{warning}</li>)}</ul></details>}
+        {structured.data.importedNumberReview?.some(issue => !issue.reviewed) && <p role="status" className="text-sm">
+          Certains montants historiques restent à qualifier. La rubrique Conclusion et relecture conserve les valeurs d’origine et permet de confirmer leur vérification.
+        </p>}
         {structured.report.unchecked.length > 0 && <details className="text-sm"><summary className="cursor-pointer font-medium">Champs supplémentaires conservés ({structured.report.unchecked.length})</summary><p className="break-all">{structured.report.unchecked.join(" · ")}</p></details>}
       </>}
       {review?.kind === "pdf" && <>

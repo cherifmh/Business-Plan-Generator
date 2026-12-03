@@ -65,7 +65,7 @@ export function findPdfCandidates(pages: PdfPage[]): PdfCandidates {
           if (field.kind === "amount") {
             const amount = amountPattern.exec(value)?.[0].trim();
             // A second column may follow an amount. Reject a truncated/malformed number.
-            if (!amount || /^\s*[\d.,]/.test(value.slice(amount.length))) continue;
+            if (!amount || /^\s*(?:[\d.,]|(?:à|a|[-–—])\s*\d)/i.test(value.slice(amount.length))) continue;
             value = amount;
           } else if (field.kind === "paragraph" && !value) {
             const paragraph: string[] = [];

@@ -23,6 +23,7 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@
 import { Checkbox } from "@/components/ui/checkbox";
 import { Switch } from "@/components/ui/switch";
 import { calculateInvestment, calculateFinancialPlan, calculateOperatingResults, checkEconomicRatios, calculateCNSS_TNS, getDefaultSMIGForYear, existingEquipmentAnnualAmortization } from "@/utils/financialCalculations";
+import { breakEvenText, loanInputsComplete } from "@/utils/financialCalculations";
 import {
   AMORTIZATION_DECREE,
   durationFromRate,
@@ -35,6 +36,7 @@ import { aiManager, grantAIConsent, revokeAIConsent } from "@/lib/ai/manager";
 import { classifyEquipment, classifyEquipmentLocally } from "@/lib/ai/equipmentClassifier";
 import { createProjectBackup } from "@/data/projectModel";
 import { readProjectDraft, useProjectAutosave } from "@/hooks/useProjectDraft";
+import { readDraftRecord } from "@/data/projectDraftStorage";
 import type { ImportedProject } from "@/utils/projectImport";
 import type { PdfSource } from "@/utils/pdfSource";
 import { PdfSourceLink } from "./PdfSourceLink";
@@ -133,7 +135,13 @@ function RatioTooltipLabel({
 }
 
 export function BusinessPlanForm({ onExport, isExporting, initialValues, initialAuditReport, isDemoMode = false, onExitDemoMode, onImportExitDemo }: BusinessPlanFormProps) {
-  const [currentStep, setCurrentStep] = useState(() => readProjectStep(isDemoMode));
+  const [currentStep, setCurrentStep] = useState(() => {
+    if (initialValues) return 1;
+    if (!isDemoMode) {
+      try { return readDraftRecord(localStorage)?.step ?? readProjectStep(); } catch { /* Ancien brouillon illisible. */ }
+    }
+    return readProjectStep(isDemoMode);
+  });
 
   useEffect(() => {
     saveProjectStep(currentStep, isDemoMode);
@@ -170,7 +178,7 @@ export function BusinessPlanForm({ onExport, isExporting, initialValues, initial
     }
   }, [isDemoMode, initialValues]);
 
-  const saveStatus = useProjectAutosave(data, auditReport, isDemoActive || draftBlocked);
+  const saveStatus = useProjectAutosave(data, auditReport, currentStep, isDemoActive || draftBlocked, Boolean(initialValues));
 
   // Clear all narrative/text fields, keeping structured data (numbers, selects, etc.)
   const handleStartMyProject = () => {
@@ -237,6 +245,11 @@ export function BusinessPlanForm({ onExport, isExporting, initialValues, initial
   const handleExportClick = async (format: ExportFormat) => {
     if (capturingFor || isExporting) return;
     if (format === "pdf-share" || format === "docx") {
+      if (data.importedNumberReview?.some(issue => !issue.reviewed)) {
+        toast.error("Vérifiez les montants historiques signalés dans la relecture avant de préparer le dossier à remettre.");
+        document.getElementById("imported-number-review")?.focus();
+        return;
+      }
       if (data.loanAmount <= 30000 && !data.historicalProject) {
         toast.error("Ce modèle de présentation concerne les crédits supérieurs à 30 000 TND. Vous pouvez conserver le dossier en JSON ou en PDF modifiable.");
         return;
@@ -283,7 +296,7 @@ export function BusinessPlanForm({ onExport, isExporting, initialValues, initial
       if ((field === "loanAmount" || field === "bankLoan") && typeof value === "number") {
         return { ...prev, bankLoan: value, loanAmount: value };
       }
-      if (field === "workingCapital") return { ...prev, [field]: value, workingCapitalConfirmed: true };
+      if (field === "workingCapital") return { ...prev, [field]: value, workingCapitalConfirmed: false };
       if (field === "cruiseYear") return { ...prev, [field]: value, cruiseYearMode: "manual" };
       return { ...prev, [field]: value };
     });
@@ -711,7 +724,9 @@ export function BusinessPlanForm({ onExport, isExporting, initialValues, initial
   };
 
   const renderStep = () => {
-    const formatCurrency = (n: number) => new Intl.NumberFormat('fr-TN', { style: 'currency', currency: 'TND' }).format(n);
+    const formatCurrency = (n: number) => Number.isFinite(n)
+      ? new Intl.NumberFormat('fr-TN', { style: 'currency', currency: 'TND' }).format(n)
+      : "Non calculable";
     switch (currentStep) {
       case 1: // Promoter
         return (
@@ -1322,13 +1337,15 @@ export function BusinessPlanForm({ onExport, isExporting, initialValues, initial
             <Card>
               <CardHeader><CardTitle>Plan de Financement</CardTitle></CardHeader>
               <CardContent className="space-y-6">
-                <div className="grid md:grid-cols-2 gap-8">
+                <div className="bpg-financing-grid grid md:grid-cols-2 gap-8">
                   <div className="space-y-4">
                     <h4 className="font-semibold text-primary border-b pb-2">EMPLOIS (Besoins)</h4>
                     <div className="flex justify-between items-center text-sm"><span>Investissements TTC :</span><span className="font-medium">{formatCurrency(investmentResults?.totalTTC || 0)}</span></div>
                     <div className="space-y-2 border p-3 rounded bg-muted/20"><Label>Frais d'établissement</Label><MonetaryInput value={data.startupCosts} onChange={(v) => updateField('startupCosts', v)} /></div>
                     <div className="space-y-2 border p-3 rounded bg-muted/20"><Label>Aménagements</Label><MonetaryInput value={data.amenagements ?? 0} onChange={(v) => updateField('amenagements', v)} /></div>
-                    <div className="space-y-2 border p-3 rounded bg-muted/20"><Label>Fonds de Roulement</Label><MonetaryInput value={data.workingCapital} onChange={(v) => updateField('workingCapital', v)} /></div>
+                    <div className="space-y-2 border p-3 rounded bg-muted/20"><Label>Fonds de Roulement</Label><MonetaryInput value={data.workingCapital} onChange={(v) => updateField('workingCapital', v)} />
+                      {!data.workingCapitalConfirmed && <p className="text-sm text-muted-foreground">Montant à confirmer dans la rubrique Crédit.</p>}
+                    </div>
                     <div className="flex justify-between items-center font-bold pt-2 border-t text-lg"><span>TOTAL EMPLOIS :</span><span>{formatCurrency(financialPlan.uses)}</span></div>
                   </div>
                   <div className="space-y-4">
@@ -1463,7 +1480,7 @@ export function BusinessPlanForm({ onExport, isExporting, initialValues, initial
               <CardHeader><CardTitle>1. Chiffre d'Affaires Prévisionnel ({data.projectionYears} Ans)</CardTitle></CardHeader>
               <CardContent className="space-y-4">
                 <div className="w-full overflow-x-auto rounded-lg border">
-                  <Table className="w-full min-w-[900px] text-xs">
+                  <Table className="bpg-mobile-lines w-full min-w-[900px] text-xs" role="table" aria-label="Ventes prévisionnelles">
                     <TableHeader>
                       <TableRow className="bg-muted/50">
                         <TableHead className="w-[250px] sticky left-0 bg-background z-10 border-r">Désignation Produit/Service</TableHead>
@@ -1478,14 +1495,14 @@ export function BusinessPlanForm({ onExport, isExporting, initialValues, initial
                     <TableBody>
                       {data.products?.map((item, index) => (
                         <TableRow key={index}>
-                          <TableCell className="sticky left-0 bg-background z-10 border-r"><ExpandableTableInput value={item.name} onChange={(v) => updateProduct(index, 'name', v)} placeholder="Produit X" /></TableCell>
-                          <TableCell><ExpandableTableInput type="monetary" value={item.priceUnit} onChange={(v) => updateProduct(index, 'priceUnit', v)} /></TableCell>
-                          <TableCell><ExpandableTableInput type="number" value={item.quantityAnnual} onChange={(v) => updateProduct(index, 'quantityAnnual', v)} /></TableCell>
+                          <TableCell data-label="Produit ou service" className="sticky left-0 bg-background z-10 border-r"><ExpandableTableInput value={item.name} onChange={(v) => updateProduct(index, 'name', v)} placeholder="Produit X" /></TableCell>
+                          <TableCell data-label="Prix unitaire"><ExpandableTableInput type="monetary" value={item.priceUnit} onChange={(v) => updateProduct(index, 'priceUnit', v)} /></TableCell>
+                          <TableCell data-label="Quantité en An 1"><ExpandableTableInput type="number" value={item.quantityAnnual} onChange={(v) => updateProduct(index, 'quantityAnnual', v)} /></TableCell>
                           {operatingYears.map((y, i) => {
                             const growth = Math.pow(1 + (data.turnoverGrowthRate || 0) / 100, i);
-                            return <TableCell key={i} className="text-right text-xs font-medium border-r last:border-r-0">{formatCurrency(item.priceUnit * item.quantityAnnual * growth)}</TableCell>
+                            return <TableCell key={i} data-label={`Ventes An ${i + 1}`} className="text-right text-xs font-medium border-r last:border-r-0">{formatCurrency(item.priceUnit * item.quantityAnnual * growth)}</TableCell>
                           })}
-                          <TableCell><Button variant="ghost" size="icon" className="h-8 w-8" onClick={() => removeProduct(index)}><Trash2 className="h-4 w-4 text-destructive" /></Button></TableCell>
+                          <TableCell><Button aria-label="Supprimer cette vente" variant="ghost" size="icon" className="h-8 w-8" onClick={() => removeProduct(index)}><Trash2 className="h-4 w-4 text-destructive" /></Button></TableCell>
                         </TableRow>
                       ))}
                     </TableBody>
@@ -1735,7 +1752,7 @@ export function BusinessPlanForm({ onExport, isExporting, initialValues, initial
                       </div>
                     </div>
                     <div className="w-full overflow-x-auto rounded-lg border">
-                      <Table className="w-full min-w-[1050px] text-xs">
+                      <Table className="bpg-mobile-lines w-full min-w-[1050px] text-xs" role="table" aria-label="Personnel prévisionnel">
                         <TableHeader>
                           <TableRow className="bg-muted/50">
                             <TableHead className="min-w-[200px] sticky left-0 bg-background z-10 border-r">Poste</TableHead>
@@ -1779,7 +1796,7 @@ export function BusinessPlanForm({ onExport, isExporting, initialValues, initial
 
                             return (
                               <TableRow key={index}>
-                                <TableCell className="sticky left-0 bg-background z-10 border-r">
+                                <TableCell data-label="Poste" className="sticky left-0 bg-background z-10 border-r">
                                   <div className="flex items-center gap-2">
                                     <div className="flex-1 min-w-[120px]">
                                       <ExpandableTableInput
@@ -1793,7 +1810,7 @@ export function BusinessPlanForm({ onExport, isExporting, initialValues, initial
                                     )}
                                   </div>
                                 </TableCell>
-                                <TableCell>
+                                <TableCell data-label="Salaire brut mensuel">
                                   <ExpandableTableInput
                                     type="number"
                                     value={p.salaryBrut}
@@ -1801,7 +1818,7 @@ export function BusinessPlanForm({ onExport, isExporting, initialValues, initial
                                     placeholder="Salaire"
                                   />
                                 </TableCell>
-                                <TableCell><ExpandableTableInput type="number" value={p.startYear || (data.legalStructure === 'Auto entrepreneur' ? 8 : 1)} min={data.legalStructure === 'Auto entrepreneur' ? 8 : 1} max={data.projectionYears} onChange={(v) => updatePersonnel(index, 'startYear', v)} /></TableCell>
+                                <TableCell data-label="Année de début"><ExpandableTableInput type="number" value={p.startYear || (data.legalStructure === 'Auto entrepreneur' ? 8 : 1)} min={data.legalStructure === 'Auto entrepreneur' ? 8 : 1} max={data.projectionYears} onChange={(v) => updatePersonnel(index, 'startYear', v)} /></TableCell>
                                 {operatingYears.map((y, i) => {
                                   const currentYear = i + 1;
                                   const startYear = data.legalStructure === 'Auto entrepreneur'
@@ -1810,7 +1827,7 @@ export function BusinessPlanForm({ onExport, isExporting, initialValues, initial
 
                                   if (currentYear < startYear) {
                                     return (
-                                      <TableCell key={i} className="text-center text-xs border-r last:border-r-0">
+                                      <TableCell key={i} data-label={`Effectif et coût An ${i + 1}`} className="text-center text-xs border-r last:border-r-0">
                                         <div className="text-muted-foreground">-</div>
                                       </TableCell>
                                     );
@@ -1823,7 +1840,7 @@ export function BusinessPlanForm({ onExport, isExporting, initialValues, initial
                                   const totalWithCharges = baseBrut * growthFactorCharges * (1 + (data.socialChargesRate + data.tfpRate + data.foprolosRate) / 100);
 
                                   return (
-                                    <TableCell key={i} className="border-r last:border-r-0 p-1">
+                                    <TableCell key={i} data-label={`Effectif et coût An ${i + 1}`} className="border-r last:border-r-0 p-1">
                                       <div className="flex flex-col gap-1">
                                         <Input
                                           className="h-7 text-xs text-center"
@@ -1837,7 +1854,7 @@ export function BusinessPlanForm({ onExport, isExporting, initialValues, initial
                                     </TableCell>
                                   );
                                 })}
-                                <TableCell><Button variant="ghost" size="icon" className="h-8 w-8" onClick={() => removePersonnel(index)}><Trash2 className="h-4 w-4 text-destructive" /></Button></TableCell>
+                                <TableCell><Button aria-label="Supprimer ce poste" variant="ghost" size="icon" className="h-8 w-8" onClick={() => removePersonnel(index)}><Trash2 className="h-4 w-4 text-destructive" /></Button></TableCell>
                               </TableRow>
                             );
                           })}
@@ -2014,7 +2031,7 @@ export function BusinessPlanForm({ onExport, isExporting, initialValues, initial
                         <TableHead>Année</TableHead>
                         <TableHead className="text-right">Amort. Principal</TableHead>
                         <TableHead className="text-right">Intérêts</TableHead>
-                        <TableHead className="text-right">Annuité</TableHead>
+                        <TableHead className="text-right">Paiements de l’année</TableHead>
                         <TableHead className="text-right">Capital Restant</TableHead>
                       </TableRow>
                     </TableHeader>
@@ -2191,7 +2208,7 @@ export function BusinessPlanForm({ onExport, isExporting, initialValues, initial
                       </TableRow>
                       <TableRow>
                         <TableCell className="sticky left-0 bg-background z-20 border-r shadow-[2px_0_5px_rgba(0,0,0,0.05)]">Taux d'actualisation</TableCell>
-                        {results.years.map((y, i) => <TableCell key={i} className="text-right border-r last:border-r-0">{data.discountRate || 12}%</TableCell>)}
+                        {results.years.map((y, i) => <TableCell key={i} className="text-right border-r last:border-r-0">{data.discountRate ?? 12}%</TableCell>)}
                       </TableRow>
                       <TableRow className="font-bold bg-green-500/10 dark:bg-green-500/15">
                         <TableCell className="text-green-700 dark:text-green-300 underline decoration-double sticky left-0 bg-green-500/10 dark:bg-green-500/15 z-20 border-r shadow-[2px_0_5px_rgba(0,0,0,0.05)]">CASH FLOW ACTUALISÉ</TableCell>
@@ -2312,7 +2329,7 @@ export function BusinessPlanForm({ onExport, isExporting, initialValues, initial
                       formule="Charges Fixes / Taux de Marge sur Coût Variable"
                       className="font-bold text-blue-900 dark:text-blue-200 not-italic"
                     />{" "}
-                    {formatCurrency(results.summary.breakEvenPoint)}
+                    {breakEvenText(results.summary, formatCurrency)}
                     <p className="mt-1">Niveau de ventes minimum en période de croisière pour couvrir toutes les charges.</p>
                   </div>
                 </CardContent>
@@ -2332,7 +2349,7 @@ export function BusinessPlanForm({ onExport, isExporting, initialValues, initial
                         className="text-xs text-muted-foreground"
                       />
                       <p className={`text-lg font-bold ${results.summary.van > 0 ? 'text-green-600 dark:text-green-400' : 'text-red-600 dark:text-red-400'}`}>
-                        {formatCurrency(results.summary.van)}
+                        {loanInputsComplete(data) ? formatCurrency(results.summary.van) : "Échéancier à vérifier"}
                       </p>
                     </div>
                     <div className="text-right">
@@ -2344,7 +2361,7 @@ export function BusinessPlanForm({ onExport, isExporting, initialValues, initial
                         align="right"
                       />
                       <p className={`text-lg font-bold ${results.summary.roi > 0 ? 'text-green-600 dark:text-green-400' : 'text-red-600 dark:text-red-400'}`}>
-                        {results.summary.roi.toFixed(2)}%
+                        {!loanInputsComplete(data) ? "Échéancier à vérifier" : Number.isFinite(results.summary.roi) ? results.summary.roi.toFixed(2) + "%" : "TRI non calculable"}
                       </p>
                     </div>
                   </div>
@@ -2505,6 +2522,15 @@ export function BusinessPlanForm({ onExport, isExporting, initialValues, initial
             {renderSection("conclusion", "Conclusion Générale", "Synthèse globale du projet...", "Une synthèse professionnelle des points clés du projet.")}
             {renderSection("editorAdvice", "Avis du Rédacteur", "Recommandations et avis technique...", "L'avis critique et les recommandations stratégiques du rédacteur.")}
 
+            {data.importedNumberReview?.length > 0 && <section id="imported-number-review" tabIndex={-1} className="space-y-2 rounded-lg border p-4">
+              <h3 className="font-semibold">Montants historiques à vérifier</h3>
+              <p className="text-sm">Vérifiez la valeur dans son document d’origine. Corrigez le champ dans le formulaire, puis confirmez votre vérification. La valeur d’origine reste dans la sauvegarde.</p>
+              {data.importedNumberReview.map((issue, index) => <label key={index} className="flex items-start gap-2 break-all text-sm">
+                <input type="checkbox" checked={Boolean(issue.reviewed)} onChange={event => updateField("importedNumberReview",
+                  data.importedNumberReview.map((entry, row) => row === index ? { ...entry, reviewed: event.target.checked } : entry))} />
+                <span>{issue.source} · {issue.field} · {issue.reason} · {JSON.stringify(issue.value)}</span>
+              </label>)}
+            </section>}
             <div className="rounded-lg border p-4"><h3 className="font-semibold">Avant la remise à la banque</h3>
               {reviewProject(data).length ? <ul className="mt-2 space-y-1 text-sm">{reviewProject(data).map(issue =>
                 <li key={issue.text}><button className="text-left underline underline-offset-2" type="button" onClick={() => setCurrentStep(issue.step)}>Étape {issue.step} · {issue.text}</button></li>
@@ -2587,7 +2613,10 @@ export function BusinessPlanForm({ onExport, isExporting, initialValues, initial
             <div className="flex flex-wrap items-center gap-2">
               <div className="flex items-center gap-2 text-xs text-muted-foreground bg-secondary/50 p-2 rounded w-fit">
                 <ShieldCheck className="h-3 w-3 text-green-600" />
-                <span role="status">{isDemoActive ? "Démonstration" : saveStatus === "saved" ? "Brouillon enregistré sur cet appareil" : saveStatus === "error" ? "Sauvegarde locale indisponible · téléchargez le JSON" : "Enregistrement…"}</span>
+                <span role="status">{isDemoActive ? "Démonstration" : saveStatus === "saved" ? "Brouillon enregistré sur cet appareil" :
+                  saveStatus === "error" ? "Sauvegarde locale indisponible · téléchargez le JSON" :
+                  saveStatus === "conflict" ? "Copie séparée enregistrée · retrouvez-la à l’accueil ou téléchargez le JSON" :
+                  saveStatus === "paused" ? "Aucune modification à enregistrer" : "Enregistrement…"}</span>
               </div>
               <Button type="button" variant="outline" size="sm" className="gap-2" onClick={exportProject}>
                 <Save className="h-4 w-4" />

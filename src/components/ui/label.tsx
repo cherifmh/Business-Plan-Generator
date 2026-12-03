@@ -26,15 +26,21 @@ const Label = React.forwardRef<
 
   if (typeof text === 'string' && translation) {
       return (
-        <LabelPrimitive.Root ref={ref} className={cn(labelVariants(), "flex items-center gap-2", className)} {...props}>
-            {text}
-            <span className="group relative flex items-center cursor-help">
-                <span className="flex h-4 w-4 items-center justify-center rounded-full bg-primary/10 text-primary text-[10px] font-bold border border-primary/20 hover:bg-primary/20 transition-colors">ع</span>
-                <span className="invisible opacity-0 group-hover:visible group-hover:opacity-100 absolute bottom-full mb-1 left-0 w-max max-w-[250px] whitespace-normal bg-slate-800 text-white text-xs rounded py-1 px-2 shadow-lg transition-all z-50 pointer-events-none" dir="rtl">
-                    {translation}
-                </span>
-            </span>
-        </LabelPrimitive.Root>
+        <span className="flex flex-wrap items-center gap-x-2">
+          <LabelPrimitive.Root ref={ref} className={cn(labelVariants(), className)} {...props}>{text}</LabelPrimitive.Root>
+          <details className="relative" onKeyDown={event => {
+            if (event.key === "Escape" && event.currentTarget.open) {
+              event.preventDefault();
+              event.stopPropagation();
+              event.currentTarget.open = false;
+            }
+          }}>
+            <summary aria-label={`Traduction arabe : ${text}`} className="flex min-h-6 min-w-6 cursor-pointer list-none items-center justify-center rounded-full border border-primary/20 bg-primary/10 text-xs font-bold text-primary focus-visible:outline focus-visible:outline-2">
+              <span lang="ar" aria-hidden="true">ع</span>
+            </summary>
+            <span lang="ar" dir="rtl" className="absolute start-0 top-full z-30 mt-1 w-max max-w-40 whitespace-normal rounded bg-slate-800 p-2 text-xs text-white shadow-lg">{translation}</span>
+          </details>
+        </span>
       );
   }
   

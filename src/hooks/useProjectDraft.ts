@@ -3,21 +3,20 @@ import { initialData } from "@/data/initialData";
 import type { BusinessPlanData } from "@/types/businessPlan";
 
 import { prepareStructuredProject } from "@/utils/projectImport";
+import { draftKey, readDraftRecord, saveDraftSnapshot, type DraftSnapshot } from "@/data/projectDraftStorage";
 
 export function readProjectDraft() {
   try {
-    const raw = localStorage.getItem("bpg_draft_data");
-    const audit = localStorage.getItem("bpg_draft_audit") || null;
-    if (!raw) return { data: initialData, audit: null };
-    const parsed = JSON.parse(raw);
-    const project = parsed?.data ?? parsed;
+    const record = readDraftRecord(localStorage);
+    if (!record) return { data: initialData, audit: null };
+    const project = record.data;
     if (!project || typeof project !== "object" || Array.isArray(project)) throw new Error();
     const review = prepareStructuredProject({
-      data: project, auditReport: parsed.auditReport ?? audit, version: parsed.version || "", exportedAt: parsed.exportedAt || "",
+      data: project, auditReport: record.auditReport, version: record.version, exportedAt: record.exportedAt,
     });
     if (!review.report.supplied.length) throw new Error();
     if (review.creditConflict || review.report.annualSalaries.length) {
-      const envelope = { data: project, auditReport: review.auditReport, version: parsed.version, exportedAt: parsed.exportedAt };
+      const envelope = { ...record, auditReport: review.auditReport };
       return { data: initialData, audit: null, pending: new File([JSON.stringify(envelope)], "Brouillon historique.json", { type: "application/json" }) };
     }
     return { data: review.data, audit: review.auditReport };
@@ -26,37 +25,55 @@ export function readProjectDraft() {
   }
 }
 
-type SaveState = "pending" | "saved" | "error" | "paused";
+type SaveState = "pending" | "saved" | "error" | "paused" | "conflict";
 
-export function useProjectAutosave(data: BusinessPlanData, audit: string | null, paused: boolean) {
+export function useProjectAutosave(data: BusinessPlanData, audit: string | null, step: number, paused: boolean, saveOnOpen: boolean) {
   const [status, setStatus] = useState<SaveState>("pending");
-  const pending = useRef<{ data: BusinessPlanData; audit: string | null }>();
+  const [editor] = useState(() => globalThis.crypto?.randomUUID?.() ?? `${Date.now()}-${Math.random()}`);
+  const [opened] = useState(() => {
+    try { return localStorage.getItem(draftKey); } catch { return null; }
+  });
+  const base = useRef(opened);
+  const previous = useRef(saveOnOpen ? undefined : { data, audit, step });
+  const pending = useRef<DraftSnapshot>();
   const mounted = useRef(true);
-  const flush = useRef(() => {
+  const flush = useRef((recoverOnly = false) => {
     const snapshot = pending.current;
-    if (!snapshot) return;
+    if (!snapshot) return true;
     try {
-      localStorage.setItem("bpg_draft_data", JSON.stringify(snapshot.data));
-      if (snapshot.audit) localStorage.setItem("bpg_draft_audit", snapshot.audit);
-      else localStorage.removeItem("bpg_draft_audit");
-      localStorage.setItem("bpg_draft_saved_at", new Date().toISOString());
-      pending.current = undefined;
-      if (mounted.current) setStatus("saved");
+      const result = saveDraftSnapshot(localStorage, base.current, snapshot, editor, recoverOnly);
+      base.current = result.nextBase;
+      if (result.saved || !recoverOnly) pending.current = undefined;
+      if (mounted.current) setStatus(result.saved ? "saved" : "conflict");
+      window.dispatchEvent(new Event("bpg-draft-changed"));
+      return true;
     } catch {
       if (mounted.current) setStatus("error");
+      return false;
     }
   });
   useEffect(() => {
     mounted.current = true;
-    const save = () => flush.current();
-    const whenHidden = () => { if (document.hidden) save(); };
-    window.addEventListener("pagehide", save);
+    const save = flush.current;
+    const cleanupSave = () => save(true);
+    const whenHidden = () => { if (document.hidden) cleanupSave(); };
+    const beforeUnload = (event: BeforeUnloadEvent) => {
+      if (cleanupSave()) return;
+      event.preventDefault();
+      event.returnValue = true;
+    };
+    window.addEventListener("pagehide", cleanupSave);
+    window.addEventListener("beforeunload", beforeUnload);
     document.addEventListener("visibilitychange", whenHidden);
     return () => {
       mounted.current = false;
-      window.removeEventListener("pagehide", save);
+      window.removeEventListener("pagehide", cleanupSave);
+      window.removeEventListener("beforeunload", beforeUnload);
       document.removeEventListener("visibilitychange", whenHidden);
-      save();
+      cleanupSave();
+      if (pending.current && navigator.locks) {
+        void navigator.locks.request(draftKey, () => save()).catch(() => undefined);
+      }
     };
   }, []);
   useEffect(() => {
@@ -65,10 +82,21 @@ export function useProjectAutosave(data: BusinessPlanData, audit: string | null,
       setStatus("paused");
       return;
     }
-    pending.current = { data, audit };
+    if (previous.current?.data === data && previous.current.audit === audit && previous.current.step === step) {
+      if (!pending.current) setStatus(base.current ? "saved" : "paused");
+      return;
+    }
+    previous.current = { data, audit, step };
+    pending.current = { data, auditReport: audit, step, exportedAt: new Date().toISOString(), revision: editor };
     setStatus("pending");
-    const timer = setTimeout(() => flush.current(), 240);
+    const timer = setTimeout(() => {
+      if (!navigator.locks) {
+        flush.current(true);
+        return;
+      }
+      void navigator.locks.request(draftKey, () => flush.current()).catch(() => flush.current(true));
+    }, 240);
     return () => clearTimeout(timer);
-  }, [data, audit, paused]);
+  }, [data, audit, step, paused, editor]);
   return status;
 }

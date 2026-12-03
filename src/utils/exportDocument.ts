@@ -7,6 +7,10 @@ import {
   calculateInvestment,
   calculateFinancialPlan,
   calculateOperatingResults,
+  breakEvenText,
+  historicalFlowNote,
+  loanInputsComplete,
+  manualCostReconciliation,
   equipmentLineTotalTTC,
   existingEquipmentAnnualAmortization,
   rawMaterialLineCost,
@@ -34,15 +38,19 @@ interface jsPDFWithAutoTable extends jsPDF {
 // Formats amounts with a professional business-plan style: grouped thousands and 3 millimes.
 const formatAmount = (value: number | undefined): string => {
   if (value === undefined) return "0.000";
-  const rounded = Number(value) || 0;
+  if (!Number.isFinite(value)) return "Non calculable";
+  const rounded = value;
   const sign = rounded < 0 ? "-" : "";
   const [integerPart, decimalPart] = Math.abs(rounded).toFixed(3).split(".");
   return `${sign}${integerPart.replace(/\B(?=(\d{3})+(?!\d))/g, " ")}.${decimalPart}`;
 };
 
 const formatCurrency = (value: number | undefined): string => {
-  return formatAmount(value) + " TND";
+  return value !== undefined && !Number.isFinite(value) ? "Non calculable" : formatAmount(value) + " TND";
 };
+
+const reconciliationText = (row: ReturnType<typeof manualCostReconciliation>[number]) =>
+  `An ${row.year} · ${row.label} · Base ${formatAmount(row.baseline)} · Ajustement ${formatAmount(row.difference)} · Retenu ${formatAmount(row.retained)} TND`;
 
 const formatLegalStructure = (value: string | undefined): string => {
   if (!value) return "Non spécifié";
@@ -609,7 +617,7 @@ export const exportToPDF = async (data: BusinessPlanData, payload?: SavedProject
     yPosition += 5;
     autoTable(pdf, {
       startY: yPosition,
-      head: [['Année', 'Principal', 'Intérêts', 'Mensualité', 'Restant Dû']],
+      head: [['Année', 'Principal', 'Intérêts', 'Paiements de l’année', 'Restant Dû']],
       body: results.loanRepayment.map(l => [
         `An ${l.year}`,
         formatAmount(l.principal),
@@ -630,6 +638,10 @@ export const exportToPDF = async (data: BusinessPlanData, payload?: SavedProject
   pdf.setFont("helvetica", "bold");
   pdf.text("8.8 Tableau d'Exploitation Prévisionnel (en TND) :", margin, yPosition);
   yPosition += 5;
+  const flowNote = historicalFlowNote(data);
+  if (flowNote) addLongText("Lecture de l’année 0", flowNote);
+  const reconciliation = manualCostReconciliation(data, results);
+  if (reconciliation.length) addLongText("Rapprochement des ajustements manuels", reconciliation.map(reconciliationText).join("\n"));
   autoTable(pdf, {
     startY: yPosition,
     head: [['Désignation', ...results.years.map((y, i) => data.includeYearZero ? (i === 0 ? 'Année 0' : `Année ${i}`) : `Année ${i + 1}`)]],
@@ -648,7 +660,7 @@ export const exportToPDF = async (data: BusinessPlanData, payload?: SavedProject
       [' Variation du BFR', ...results.years.map(y => formatAmount(y.variationBFR))],
       [' Investissement Initial (Flux)', ...results.years.map(y => formatAmount(y.initialInvestment))],
       [' Cash Flow Net', ...results.years.map(y => formatAmount(y.netCashFlow))],
-      [' Taux d\'actualisation', ...results.years.map(y => (data.discountRate || 12) + "%")],
+      [' Taux d\'actualisation', ...results.years.map(() => (data.discountRate ?? 12) + "%")],
       [' Cash Flow Actualisé', ...results.years.map(y => formatAmount(y.discountedCashFlow))],
       [' Cumul Cash Flow Actualisé', ...results.years.map(y => formatAmount(y.cumulativeDiscountedCashFlow))],
       ['Capacité d\'Autofinancement (CAF)', ...results.years.map(y => formatAmount(y.cashFlow))]
@@ -709,7 +721,7 @@ export const exportToPDF = async (data: BusinessPlanData, payload?: SavedProject
       ['Frais Fixes', formatAmount(results.summary.fixedCostsCruise)],
       ['Frais Variables', formatAmount(results.summary.variableCostsCruise)],
       ['Marge sur Coût Variable', formatAmount(results.summary.contributionMarginCruise)],
-      ['Point Mort (Chiffre d\'Affaires Critique)', formatAmount(results.summary.breakEvenPoint)]
+      ['Point Mort (Chiffre d\'Affaires Critique)', breakEvenText(results.summary, formatAmount)]
     ],
     theme: 'striped',
     headStyles: { fillColor: [0, 51, 102] },
@@ -723,8 +735,8 @@ export const exportToPDF = async (data: BusinessPlanData, payload?: SavedProject
   autoTable(pdf, {
     startY: yPosition,
     body: [
-      ['VAN (Valeur Actuelle Nette)', formatAmount(results.summary.van)],
-      ['TRI (Taux de Rentabilité Interne)', results.summary.roi.toFixed(2) + " %"],
+      ['VAN (Valeur Actuelle Nette)', loanInputsComplete(data) ? formatAmount(results.summary.van) : "Échéancier à vérifier"],
+      ['TRI (Taux de Rentabilité Interne)', !loanInputsComplete(data) ? "Échéancier à vérifier" : Number.isFinite(results.summary.roi) ? results.summary.roi.toFixed(2) + " %" : "TRI non calculable"],
       ['Délai de Récupération du Capital', results.summary.payback ? `${results.summary.payback.years} Ans et ${results.summary.payback.months} Mois` : "Non récupéré"]
     ],
     theme: 'striped',
@@ -1268,7 +1280,7 @@ export const exportToDocx = async (data: BusinessPlanData): Promise<void> => {
           new Table({
             width: { size: 100, type: WidthType.PERCENTAGE },
             rows: [
-              new TableRow({ children: [createTableHeaderCell("Année"), createTableHeaderCell("Principal"), createTableHeaderCell("Intérêts"), createTableHeaderCell("Mensualité"), createTableHeaderCell("Restant Dû")] }),
+              new TableRow({ children: [createTableHeaderCell("Année"), createTableHeaderCell("Principal"), createTableHeaderCell("Intérêts"), createTableHeaderCell("Paiements de l’année"), createTableHeaderCell("Restant Dû")] }),
               ...results.loanRepayment.map(l => new TableRow({
                 children: [createTableCell(`An ${l.year}`), createTableCell(formatAmount(l.principal), AlignmentType.RIGHT), createTableCell(formatAmount(l.interest), AlignmentType.RIGHT), createTableCell(formatAmount(l.total), AlignmentType.RIGHT), createTableCell(formatAmount(l.remainingBalance), AlignmentType.RIGHT)]
               }))
@@ -1278,6 +1290,8 @@ export const exportToDocx = async (data: BusinessPlanData): Promise<void> => {
 
 
         new Paragraph({ children: [new TextRun({ text: `8.8 Tableau d'Exploitation Prévisionnel (en TND) :`, bold: true })], spacing: { before: 200, after: 100 } }),
+        ...(historicalFlowNote(data) ? [new Paragraph({ text: historicalFlowNote(data) })] : []),
+        ...manualCostReconciliation(data, results).map(row => new Paragraph({ text: reconciliationText(row) })),
         new Table({
           width: { size: 100, type: WidthType.PERCENTAGE },
           rows: [
@@ -1295,7 +1309,7 @@ export const exportToDocx = async (data: BusinessPlanData): Promise<void> => {
             new TableRow({ children: [createTableCell("Variation du BFR"), ...results.years.map(y => createTableCell(formatAmount(y.variationBFR), AlignmentType.RIGHT))] }),
             new TableRow({ children: [createTableCell("Investissement Initial (Flux)"), ...results.years.map(y => createTableCell(formatAmount(y.initialInvestment), AlignmentType.RIGHT))] }),
             new TableRow({ children: [createTableCell("Cash Flow Net"), ...results.years.map(y => createTableCell(formatAmount(y.netCashFlow), AlignmentType.RIGHT))] }),
-            new TableRow({ children: [createTableCell("Taux d'actualisation"), ...results.years.map(y => createTableCell((data.discountRate || 12) + "%", AlignmentType.RIGHT))] }),
+            new TableRow({ children: [createTableCell("Taux d'actualisation"), ...results.years.map(() => createTableCell((data.discountRate ?? 12) + "%", AlignmentType.RIGHT))] }),
             new TableRow({ children: [createTableCell("Cash Flow Actualisé"), ...results.years.map(y => createTableCell(formatAmount(y.discountedCashFlow), AlignmentType.RIGHT))] }),
             new TableRow({ children: [createTableCell("Cumul Cash Flow Actualisé"), ...results.years.map(y => createTableCell(formatAmount(y.cumulativeDiscountedCashFlow), AlignmentType.RIGHT))] }),
             new TableRow({ children: [createTableCell("CAF"), ...results.years.map(y => createTableCell(formatAmount(y.cashFlow), AlignmentType.RIGHT))] }),
@@ -1331,7 +1345,7 @@ export const exportToDocx = async (data: BusinessPlanData): Promise<void> => {
             new TableRow({ children: [createTableCell("Frais Fixes"), createTableCell(formatAmount(results.summary.fixedCostsCruise), AlignmentType.RIGHT)] }),
             new TableRow({ children: [createTableCell("Frais Variables"), createTableCell(formatAmount(results.summary.variableCostsCruise), AlignmentType.RIGHT)] }),
             new TableRow({ children: [createTableCell("Marge sur Coût Variable"), createTableCell(formatAmount(results.summary.contributionMarginCruise), AlignmentType.RIGHT)] }),
-            new TableRow({ children: [createTableCell("Point Mort (Chiffre d'Affaires Critique)"), createTableCell(formatAmount(results.summary.breakEvenPoint), AlignmentType.RIGHT)] }),
+            new TableRow({ children: [createTableCell("Point Mort (Chiffre d'Affaires Critique)"), createTableCell(breakEvenText(results.summary, formatAmount), AlignmentType.RIGHT)] }),
           ]
         }),
 
@@ -1339,8 +1353,8 @@ export const exportToDocx = async (data: BusinessPlanData): Promise<void> => {
         new Table({
           width: { size: 100, type: WidthType.PERCENTAGE },
           rows: [
-            new TableRow({ children: [createTableCell("VAN (Valeur Actuelle Nette)"), createTableCell(formatCurrency(results.summary.van), AlignmentType.RIGHT)] }),
-            new TableRow({ children: [createTableCell("TRI (Taux de Rentabilité Interne)"), createTableCell(results.summary.roi.toFixed(2) + "%", AlignmentType.RIGHT)] }),
+            new TableRow({ children: [createTableCell("VAN (Valeur Actuelle Nette)"), createTableCell(loanInputsComplete(data) ? formatCurrency(results.summary.van) : "Échéancier à vérifier", AlignmentType.RIGHT)] }),
+            new TableRow({ children: [createTableCell("TRI (Taux de Rentabilité Interne)"), createTableCell(!loanInputsComplete(data) ? "Échéancier à vérifier" : Number.isFinite(results.summary.roi) ? results.summary.roi.toFixed(2) + "%" : "TRI non calculable", AlignmentType.RIGHT)] }),
             new TableRow({ children: [createTableCell("Délai de Récupération"), createTableCell(results.summary.payback ? `${results.summary.payback.years} Ans et ${results.summary.payback.months} Mois` : "Non récupéré", AlignmentType.RIGHT)] }),
           ]
         }),

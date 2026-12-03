@@ -121,6 +121,7 @@ export interface BusinessPlanData {
   workingCapitalReceivables?: number;
   workingCapitalPayables?: number;
   workingCapitalConfirmed?: boolean;
+  importedNumberReview?: { source: string; field: string; value: unknown; reason: "invalide" | "ambigu" | "BFR à qualifier"; reviewed?: boolean }[];
   riskBtsAnswered?: boolean;
   riskBankAnswered?: boolean;
   guaranteesAnswered?: boolean;
@@ -358,7 +359,7 @@ export interface OperatingResults {
     van: number;
     payback: { years: number, months: number } | null;
     roi: number;
-    breakEvenPoint: number;
+    breakEvenPoint: number | null;
     totalInvestment: number;
     fixedCostsCruise: number;
     variableCostsCruise: number;
@@ -367,7 +368,7 @@ export interface OperatingResults {
     cruiseYearData: YearlyResults;
   };
   cumulativeCFSeries: Array<{ year: number, cumulative: number }>;
-  breakEvenEvolution: Array<{ year: number, turnover: number, breakEvenPoint: number }>;
+  breakEvenEvolution: Array<{ year: number, turnover: number, breakEvenPoint: number | null }>;
   cvpData: Array<{ percentage: number, revenue: number, fixedCosts: number, totalCosts: number }>;
 }
 

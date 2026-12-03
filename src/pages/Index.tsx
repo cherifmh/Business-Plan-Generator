@@ -9,6 +9,7 @@ import { Features } from "@/components/Features";
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { Button } from "@/components/ui/button";
 import { readProjectStep, saveProjectStep } from "@/data/projectSteps";
+import { draftKey, getDraftRecoveries, readDraftRecord } from "@/data/projectDraftStorage";
 import type { BusinessPlanData, ExportFormat } from "@/types/businessPlan";
 import { calculateFinancialPlan } from "@/utils/financialCalculations";
 import "./workspace.css";
@@ -20,13 +21,14 @@ type ImportedProject = { data: BusinessPlanData; auditReport: string | null };
 
 function readDraft(): DraftOverview | null {
   try {
-    const raw = localStorage.getItem("bpg_draft_data");
+    const raw = localStorage.getItem(draftKey);
     if (!raw) return null;
     try {
-      const data = JSON.parse(raw);
+      const record = readDraftRecord(localStorage);
+      const data = record.data;
       if (!data || Array.isArray(data) || typeof data !== "object") throw new Error("Format du brouillon");
-      const step = readProjectStep();
-      const savedAt = new Date(localStorage.getItem("bpg_draft_saved_at") ?? "");
+      const step = record.step ?? readProjectStep();
+      const savedAt = new Date(record.exportedAt);
       const title = typeof data.projectTitle === "string" && data.projectTitle.trim() ? data.projectTitle : "Dossier sans titre";
       const cost = data.investmentCost || calculateFinancialPlan(data).uses;
       return { title, step, cost, loan: data.loanAmount || data.bankLoan,
@@ -57,6 +59,7 @@ export default function Index() {
   const [demo, setDemo] = useState(() => sessionFlag("bpg_demo_mode"));
   const [imported, setImported] = useState<ImportedProject>();
   const [draft, setDraft] = useState(readDraft);
+  const [recoveries, setRecoveries] = useState(() => getDraftRecoveries(localStorage));
   const [panel, setPanel] = useState<Panel | null>(null);
   const [file, setFile] = useState<File | null>(null);
   const [formKey, setFormKey] = useState(0);
@@ -72,10 +75,14 @@ export default function Index() {
 
   useEffect(() => {
     if (showForm) return;
-    const refresh = () => setDraft(readDraft());
+    const refresh = () => { setDraft(readDraft()); setRecoveries(getDraftRecoveries(localStorage)); };
     refresh();
     window.addEventListener("storage", refresh);
-    return () => window.removeEventListener("storage", refresh);
+    window.addEventListener("bpg-draft-changed", refresh);
+    return () => {
+      window.removeEventListener("storage", refresh);
+      window.removeEventListener("bpg-draft-changed", refresh);
+    };
   }, [showForm]);
 
   const home = () => {
@@ -83,6 +90,7 @@ export default function Index() {
     setDemo(false);
     setImported(undefined);
     setDraft(readDraft());
+    setRecoveries(getDraftRecoveries(localStorage));
     window.scrollTo(0, 0);
   };
 
@@ -106,7 +114,7 @@ export default function Index() {
 
   const keepRawDraft = () => {
     try {
-      const raw = localStorage.getItem("bpg_draft_data");
+      const raw = localStorage.getItem(draftKey);
       if (!raw) return;
       let backup = raw;
       try {
@@ -153,6 +161,13 @@ export default function Index() {
       <Hero draft={draft} onStart={() => draft?.damaged ? setPanel("recovery") : draft ? openForm("resume") : startNew()} />
       <Features hasDraft={Boolean(draft)} onOpen={openFile} onCreate={startNew} onDemo={() => openForm("demo")}
         onPrivacy={() => setPanel("privacy")} onHelp={() => setPanel("help")} />
+      {recoveries.length > 0 && <section className="my-5 rounded-lg border p-4">
+        <h2 className="font-semibold">Versions de brouillon à récupérer</h2>
+        <p className="text-sm">Ces copies ont été mises de côté lors d’une fermeture rapide ou d’une modification concurrente. Vérifiez la copie avant de remplacer le brouillon actif.</p>
+        {recoveries.map(({ raw, savedAt, id }, index) => <Button key={id} variant="outline" className="m-1" onClick={() =>
+          setFile(new File([raw], `Copie de brouillon ${index + 1}.json`, { type: "application/json" }))
+        }>Vérifier la copie {index + 1} · {new Date(savedAt).toLocaleString("fr-TN")}</Button>)}
+      </section>}
     </main>}
     {file && <Suspense fallback={<Loading />}><ProjectImportDialog file={file} onClose={() => setFile(null)} onConfirm={project => openForm("import", project)} /></Suspense>}
     <Dialog open={panel !== null} onOpenChange={open => { if (!open) setPanel(null); }}>

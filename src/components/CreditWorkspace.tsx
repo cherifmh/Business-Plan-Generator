@@ -1,7 +1,7 @@
 import { useRef, useState, type ReactNode } from "react";
 import type { BusinessPlanData } from "@/types/businessPlan";
 import { calculateFinancialPlan } from "@/utils/financialCalculations";
-import { tnd, workingCapitalEstimate } from "@/utils/projectReview";
+import { tnd, workingCapitalDisplay, workingCapitalEstimate } from "@/utils/projectReview";
 import { MonetaryInput } from "@/components/ui/monetary-input";
 import { Textarea } from "@/components/ui/textarea";
 import { Button } from "@/components/ui/button";
@@ -113,7 +113,7 @@ export function CreditWorkspace({ data, updateField, purpose, justification }: C
       <section className="bpg-credit-summary"><h3>Fonds de roulement</h3><dl>
         {hypotheses.map(([key, label]) => <div key={key}><dt>{label}</dt><dd>{data[key] != null && key === "workingCapitalPayables" ? "− " : ""}{amountText(data[key])}</dd></div>)}
         <div><dt>Besoin calculé</dt><dd>{estimate == null ? "À calculer" : tnd(estimate)}</dd></div>
-      </dl><p className="bpg-credit-note">Fonds retenu · {data.workingCapitalConfirmed || data.workingCapital ? tnd(data.workingCapital) : "À confirmer"}</p>
+      </dl><p className="bpg-credit-note">Fonds de roulement · {workingCapitalDisplay(data, tnd)}</p>
         <button type="button" onClick={openHypotheses}>Modifier les hypothèses</button>
       </section>
     </aside>

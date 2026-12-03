@@ -4,6 +4,10 @@ const fs = require("node:fs");
 const { PDFDocument } = require("pdf-lib");
 const dir = process.env.BTS_QA_OUTPUT || ".tmp-bts-recette";
 const origin = process.env.BTS_TEST_URL || "http://127.0.0.1:4186";
+const readDraft = page => page.evaluate(() => {
+  const record = JSON.parse(localStorage.getItem("bpg_draft_data"));
+  return record?.data ?? record;
+});
 fs.mkdirSync(dir, {recursive:true});
 (async () => {
   const browser = await chromium.launch({executablePath:process.env.BTS_CHROMIUM});
@@ -74,7 +78,7 @@ fs.mkdirSync(dir, {recursive:true});
     await page.getByText(/contient du texte/).waitFor();
     await page.screenshot({path:dir+"/import-pdf-mobile.png"});
     await page.getByRole("button",{name:"Annuler",exact:true}).click();
-    assert.equal(JSON.parse(await page.evaluate(()=>localStorage.getItem("bpg_draft_data"))).bankLoan,61000);
+    assert.equal((await readDraft(page)).bankLoan,61000);
     await page.locator("input[type=file]").setInputFiles(dir+"/presentation.pdf");
     await page.getByText(/contient du texte/).waitFor();
     await page.getByRole("textbox",{name:"Titre du projet",exact:true}).fill("Atelier Atlas repris du PDF");
@@ -82,7 +86,7 @@ fs.mkdirSync(dir, {recursive:true});
     await page.getByRole("button",{name:"Confirmer le remplacement"}).click();
     await page.getByRole("button",{name:"Retour à l’accueil",exact:true}).first().click();
     await page.getByText("Atelier Atlas repris du PDF",{exact:true}).waitFor();
-    assert.equal(JSON.parse(await page.evaluate(()=>localStorage.getItem("bpg_draft_data"))).loanAmount,62000);
+    assert.equal((await readDraft(page)).loanAmount,62000);
     const scan = await PDFDocument.create();
     scan.addPage();
     await page.locator("input[type=file]").setInputFiles({name:"scan.pdf",mimeType:"application/pdf",buffer:Buffer.from(await scan.save())});

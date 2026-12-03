@@ -353,6 +353,8 @@ export function BankingAnalysisDialog({ data, savedReport, onSave }: BankingAnal
   const [confirmAi, setConfirmAi] = useState(false);
   const [busy, setBusy] = useState(false);
   const current = open ? generateBankingAnalysis(data) : "";
+  const savedDate = /^Analyse enregistrée le ([^\n]+)\n\n/.exec(savedReport ?? "");
+  const sameReport = savedReport?.replace(/^Analyse enregistrée le [^\n]+\n\n/, "") === current;
   const aiInput = confirmAi && open ? generateBankingAnalysis({ ...data, projectSector: undefined }) : "";
   const report = view === "saved" ? savedReport || current : current;
   const provider = aiManager.getProviderId();
@@ -388,6 +390,9 @@ export function BankingAnalysisDialog({ data, savedReport, onSave }: BankingAnal
           <DialogTitle>Analyse bancaire · Évaluation du Business Plan</DialogTitle>
           <DialogDescription>Ratios, score indicatif et points à vérifier avant la remise du dossier.</DialogDescription>
         </DialogHeader>
+        {view === "saved" && <p className="text-sm text-muted-foreground">{savedDate
+          ? `Version enregistrée le ${savedDate[1]}`
+          : "Rapport historique · date d’enregistrement non renseignée"}</p>}
         {savedReport && savedReport !== current && <div className="flex flex-wrap gap-2">
           <Button variant={view === "current" ? "default" : "outline"} onClick={() => setView("current")}>Analyse actuelle</Button>
           <Button variant={view === "saved" ? "default" : "outline"} onClick={() => setView("saved")}>Rapport enregistré</Button>
@@ -395,7 +400,9 @@ export function BankingAnalysisDialog({ data, savedReport, onSave }: BankingAnal
         {open && <AuditReport text={report} />}
         <div className="flex flex-wrap gap-2">
           <Button variant="outline" onClick={() => void generateProfessionalPDF(report, data.projectTitle).catch(() => toast.error("Le téléchargement du rapport a échoué."))}>Télécharger le rapport PDF</Button>
-          {view === "current" && <Button disabled={savedReport === current} onClick={() => onSave(current)}>{savedReport === current ? "Analyse enregistrée" : savedReport ? "Remplacer le rapport enregistré" : "Enregistrer l’analyse"}</Button>}
+          {view === "current" && <Button disabled={sameReport} onClick={() =>
+            onSave(`Analyse enregistrée le ${new Date().toISOString().slice(0, 10)}\n\n${current}`)
+          }>{sameReport ? "Analyse enregistrée" : savedReport ? "Remplacer le rapport enregistré" : "Enregistrer l’analyse"}</Button>}
           {view === "current" && import.meta.env.VITE_BTS_WRITING_ASSISTANT !== "off" && <Button variant="outline" onClick={() => setConfirmAi(true)}>Demander une explication à l’IA</Button>}
         </div>
         {view === "current" && confirmAi && <div className="space-y-2 rounded-lg border p-3 text-sm">

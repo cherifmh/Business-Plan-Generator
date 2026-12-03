@@ -26,9 +26,12 @@ export function reviewProject(data: BusinessPlanData) {
   if ((data.loanForWorkingCapital ?? 0) > data.workingCapital + 0.0005) add(4, "La part du crédit affectée au fonds dépasse le montant retenu.");
   if (!data.loanPurpose.trim()) add(4, "Décrire l’utilisation du crédit.");
   if (!data.creditRationale?.trim()) add(10, "Valider le motif du recours au crédit pour la rubrique 4.");
-  if (!data.workingCapitalConfirmed && !data.workingCapital) add(4, "Renseigner le fonds de roulement ou confirmer un montant nul.");
+  if (!data.workingCapitalConfirmed) add(4, data.workingCapital
+    ? "Confirmer le montant de fonds de roulement proposé."
+    : "Renseigner le fonds de roulement ou confirmer un montant nul.");
   if (data.workingCapital > 0 && !data.workingCapitalJustification?.trim()) add(4, "Expliquer le besoin en fonds de roulement.");
-  if (estimate != null && Math.abs(estimate - data.workingCapital) >= 0.001) add(4, "Expliquer l’écart entre le besoin estimé et le fonds retenu.");
+  if (data.workingCapitalConfirmed && estimate != null && Math.abs(estimate - data.workingCapital) >= 0.001) add(4, "Expliquer l’écart entre le besoin estimé et le fonds retenu.");
+  if (data.importedNumberReview?.some(issue => !issue.reviewed)) add(10, "Qualifier les montants historiques à vérifier.");
   if (!data.riskBtsAnswered || !data.riskBankAnswered || !data.guaranteesAnswered) add(5, "Confirmer les déclarations de crédits en cours et de garanties.");
   if (!plan.uses || Math.abs(plan.gap) >= 0.001) add(6, "Équilibrer les besoins et les ressources du plan de financement.");
   if (!data.marketStudy.trim()) add(7, "Renseigner l’étude de marché.");
@@ -50,12 +53,13 @@ export function creditDocumentFields(data: BusinessPlanData): [string, string][]
 }
 
 export function workingCapitalDisplay(data: BusinessPlanData, format: (amount: number) => string) {
-  return data.workingCapitalConfirmed || data.workingCapital ? format(data.workingCapital) : "À renseigner";
+  if (data.workingCapitalConfirmed) return format(data.workingCapital);
+  return data.workingCapital ? format(data.workingCapital) + " · à confirmer" : "À renseigner";
 }
 
 export function workingCapitalDocumentFields(data: BusinessPlanData): [string, string][] {
   const rows: [string, string][] = [
-    ["Fonds de roulement retenu", workingCapitalDisplay(data, tnd)],
+    [data.workingCapitalConfirmed ? "Fonds de roulement retenu" : "Fonds de roulement à confirmer", workingCapitalDisplay(data, tnd)],
     ["Justification du fonds de roulement", data.workingCapitalJustification || "À compléter"],
   ];
   for (const [label, amount] of [
