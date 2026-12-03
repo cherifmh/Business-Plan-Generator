@@ -56,6 +56,49 @@ const projectDocumentFields = (data: BusinessPlanData): [string, string | undefi
   ["Structure juridique", formatLegalStructure(data.legalStructure)],
 ];
 
+const chartDefinitions = [
+  { key: "breakEven", group: "threshold", title: "Seuil de rentabilité" },
+  { key: "breakEvenEvolution", group: "threshold", title: "Évolution du point mort" },
+  { key: "profitability", group: "cash", title: "Chiffre d’affaires et résultat net" },
+  { key: "cashFlow", group: "cash", title: "Flux de trésorerie cumulés" },
+] as const;
+
+function chartFigures(data: BusinessPlanData) {
+  return chartDefinitions.flatMap(definition => {
+    const image = data.chartImages?.[definition.key];
+    if (!image) return [];
+    const bytes = Uint8Array.from(atob(image.split(",")[1]), character => character.charCodeAt(0));
+    const view = new DataView(bytes.buffer);
+    return [{ ...definition, image, bytes, width: view.getUint32(16), height: view.getUint32(20) }];
+  });
+}
+
+function fitChart(figure: { width: number; height: number }, maxWidth: number, maxHeight: number) {
+  const scale = Math.min(maxWidth / figure.width, maxHeight / figure.height);
+  return { width: figure.width * scale, height: figure.height * scale };
+}
+
+async function pdfChartImage(source: string) {
+  const image = new Image();
+  image.src = source;
+  await image.decode();
+  const canvas = document.createElement("canvas");
+  canvas.width = image.naturalWidth;
+  canvas.height = image.naturalHeight;
+  const context = canvas.getContext("2d");
+  if (!context) throw new Error("Rendu du graphique indisponible.");
+  context.fillStyle = "#ffffff";
+  context.fillRect(0, 0, canvas.width, canvas.height);
+  context.drawImage(image, 0, 0);
+  return canvas.toDataURL("image/jpeg", 0.9);
+}
+
+const coverDetails = (data: BusinessPlanData) => [
+  ["Présenté par", data.promoterName],
+  ["Structure juridique", data.legalStructure ? formatLegalStructure(data.legalStructure) : undefined],
+  ["Localisation", data.projectLocation],
+].filter((entry): entry is [string, string] => Boolean(entry[1]?.trim()));
+
 const formatText = (text: string | undefined): string => {
   if (!text) return "";
   return text.replace(/[ \t]*:[ \t]+/g, " : ");
@@ -111,13 +154,15 @@ export const exportToPDF = async (data: BusinessPlanData, payload?: SavedProject
     }
   };
 
-  const addTextLines = (value: string, height = 4.7, left = margin) => {
+  const addTextLines = (value: string, height = 4.7, left = margin, centered = false) => {
     for (const paragraph of value.split(/\r?\n/u)) {
       const rtl = startsRightToLeft(paragraph);
       const lines: string[] = pdf.splitTextToSize(paragraph, pageWidth - margin - left);
       for (const line of lines) {
         if (yPosition + height > 276) { pdf.addPage(); yPosition = 20; }
-        pdf.text(line, rtl ? pageWidth - margin : left, yPosition, { align: rtl ? "right" : "left", isInputRtl: rtl });
+        pdf.text(line, centered ? pageWidth / 2 : rtl ? pageWidth - margin : left, yPosition, {
+          align: centered ? "center" : rtl ? "right" : "left", isInputRtl: rtl,
+        });
         yPosition += height;
       }
     }
@@ -173,18 +218,34 @@ export const exportToPDF = async (data: BusinessPlanData, payload?: SavedProject
     yPosition = (pdf as jsPDFWithAutoTable).lastAutoTable.finalY + 8;
   };
 
+  pdf.setFillColor("#" + documentPalette.primary);
+  pdf.rect(margin, 33, pageWidth - 2 * margin, 2, "F");
+  yPosition = 69;
   pdf.setFont("helvetica", "bold");
-  pdf.setFontSize(24);
+  pdf.setFontSize(28);
   pdf.setTextColor("#" + documentPalette.primary);
-  pdf.text("Plan d’affaires", margin, yPosition);
-  yPosition += 11;
-  pdf.setFontSize(17);
-  addTextLines(data.projectTitle || "Sans titre", 7);
+  addTextLines("Plan d’affaires", 11, margin, true);
+  yPosition += 8;
+  pdf.setFontSize(19);
+  pdf.setTextColor("#" + documentPalette.ink);
+  addTextLines(data.projectTitle?.trim() || "Sans titre", 8, margin, true);
+  yPosition += 6;
   pdf.setFont("helvetica", "normal");
-  pdf.setFontSize(9);
+  pdf.setFontSize(10);
   pdf.setTextColor("#" + documentPalette.muted);
-  addTextLines(MODEL_REFERENCE + "  ·  " + new Date().toLocaleDateString("fr-FR"), 5);
-  yPosition += 5;
+  addTextLines(MODEL_REFERENCE + "  ·  " + new Date().toLocaleDateString("fr-FR"), 5, margin, true);
+  yPosition += 13;
+  for (const [label, value] of coverDetails(data)) {
+    pdf.setFontSize(9);
+    addTextLines(label, 5, margin, true);
+    pdf.setFontSize(13);
+    pdf.setTextColor("#" + documentPalette.ink);
+    addTextLines(value, 6, margin, true);
+    pdf.setTextColor("#" + documentPalette.muted);
+    yPosition += 6;
+  }
+  pdf.addPage();
+  yPosition = 20;
 
   addHeader("1. INFORMATIONS SUR LE PROMOTEUR");
   for (const [label, value] of promoterDocumentFields(data)) addField(label, value);
@@ -468,44 +529,28 @@ export const exportToPDF = async (data: BusinessPlanData, payload?: SavedProject
   });
   yPosition = (pdf as jsPDFWithAutoTable).lastAutoTable.finalY + 10;
 
-  // Charts Integration (Part of 8.10)
-  if (data.chartImages) {
-    if (yPosition > 220) {
-      pdf.addPage();
-      yPosition = 20;
-    } else {
-      yPosition += 10;
+  const pdfCharts = chartFigures(data);
+  if (pdfCharts.length) {
+    const heading = "GRAPHIQUES DE RENTABILITÉ ET DE TRÉSORERIE";
+    const width = pageWidth - 2 * margin;
+    const first = fitChart(pdfCharts[0], width, 86);
+    if (yPosition + first.height + 27 > 276) { pdf.addPage(); yPosition = 20; }
+    addHeader(heading);
+    for (const figure of pdfCharts) {
+      const size = fitChart(figure, width, 86);
+      if (yPosition + size.height + 12 > 276) {
+        pdf.addPage();
+        yPosition = 20;
+        addHeader(heading);
+      }
+      pdf.setFont("helvetica", "bold");
+      pdf.setFontSize(10);
+      pdf.setTextColor("#" + documentPalette.ink);
+      pdf.text(figure.title, margin, yPosition);
+      // Opaque JPEG avoids the PNG alpha-mask incompatibilities of some PDF viewers.
+      pdf.addImage(await pdfChartImage(figure.image), "JPEG", margin, yPosition + 4, size.width, size.height);
+      yPosition += size.height + 12;
     }
-
-    pdf.setFont("helvetica", "bold");
-    pdf.setFontSize(11);
-    pdf.text("Illustrations Graphiques :", margin, yPosition);
-    yPosition += 10;
-
-    const chartHeight = 50;
-    const chartWidth = 80;
-
-    // Row 1: BreakEven & Evolution
-    if (yPosition + chartHeight > 280) { pdf.addPage(); yPosition = 20; }
-
-    if (data.chartImages.breakEven) {
-      pdf.addImage(data.chartImages.breakEven, 'PNG', margin, yPosition, chartWidth, chartHeight);
-    }
-    if (data.chartImages.breakEvenEvolution) {
-      pdf.addImage(data.chartImages.breakEvenEvolution, 'PNG', margin + 90, yPosition, chartWidth, chartHeight);
-    }
-    yPosition += chartHeight + 10;
-
-    // Row 2: Profitability & CashFlow
-    if (yPosition + chartHeight > 280) { pdf.addPage(); yPosition = 20; }
-
-    if (data.chartImages.profitability) {
-      pdf.addImage(data.chartImages.profitability, 'PNG', margin, yPosition, chartWidth, chartHeight);
-    }
-    if (data.chartImages.cashFlow) {
-      pdf.addImage(data.chartImages.cashFlow, 'PNG', margin + 90, yPosition, chartWidth, chartHeight);
-    }
-    yPosition += chartHeight + 10;
   }
 
   // --- SECTION 9: SWOT ---
@@ -564,6 +609,7 @@ export const exportToDocx = async (data: BusinessPlanData): Promise<void> => {
   const operatingYears = data.includeYearZero ? results.years.slice(1) : results.years;
   const cruise = results.summary.cruiseYearData;
   const annual = documentAnnualTables(data, operatingYears);
+  const charts = chartFigures(data);
   const reconciliation = manualCostReconciliation(data, results);
 
   const createHeading = (text: string, level: (typeof HeadingLevel)[keyof typeof HeadingLevel]) => {
@@ -673,12 +719,31 @@ export const exportToDocx = async (data: BusinessPlanData): Promise<void> => {
         })],
       }) },
       children: [
-        new Paragraph({ children: [new TextRun({ text: "PLAN D’AFFAIRES", size: 44, bold: true, color: documentPalette.primary })], keepNext: true, spacing: { after: 150 } }),
         new Paragraph({
-          children: wordRuns(data.projectTitle || "Sans titre", { size: 32, bold: true, color: documentPalette.ink }),
-          bidirectional: startsRightToLeft(data.projectTitle || ""), keepNext: true, spacing: { after: 125 },
+          children: [new TextRun({ text: "PLAN D’AFFAIRES", size: 54, bold: true, color: documentPalette.primary })],
+          alignment: AlignmentType.CENTER, keepNext: true, spacing: { before: 2500, after: 380 },
         }),
-        new Paragraph({ children: [new TextRun({ text: MODEL_REFERENCE + "  ·  " + new Date().toLocaleDateString("fr-FR"), size: 18, color: documentPalette.muted })], keepNext: true }),
+        new Paragraph({
+          children: wordRuns(data.projectTitle?.trim() || "Sans titre", { size: 38, bold: true, color: documentPalette.ink }),
+          alignment: AlignmentType.CENTER, bidirectional: startsRightToLeft(data.projectTitle || ""),
+          spacing: { after: 230 },
+        }),
+        new Paragraph({
+          children: [new TextRun({ text: MODEL_REFERENCE + "  ·  " + new Date().toLocaleDateString("fr-FR"), size: 20, color: documentPalette.muted })],
+          alignment: AlignmentType.CENTER, spacing: { after: 510 },
+        }),
+        ...coverDetails(data).flatMap(([label, value]) => [
+          new Paragraph({
+            children: [new TextRun({ text: label, size: 19, color: documentPalette.muted })],
+            alignment: AlignmentType.CENTER, keepNext: true, spacing: { after: 45 },
+          }),
+          new Paragraph({
+            children: wordRuns(value, { size: 26, color: documentPalette.ink }),
+            alignment: AlignmentType.CENTER, bidirectional: startsRightToLeft(value), spacing: { after: 280 },
+          }),
+        ]),
+        new Paragraph({ children: [new PageBreak()] }),
+
         createHeading("1. INFORMATIONS SUR LE PROMOTEUR", HeadingLevel.HEADING_1),
         ...promoterDocumentFields(data).map(([label, value]) => createLabelValue(label, value)),
 
@@ -946,59 +1011,24 @@ export const exportToDocx = async (data: BusinessPlanData): Promise<void> => {
           ]
         }),
 
-        // Charts 8.11
-        ...(data.chartImages?.breakEven || data.chartImages?.breakEvenEvolution ? [
-          new Paragraph({ children: [new PageBreak()] }),
-          createHeading("8.11 GRAPHIQUES - SEUIL DE RENTABILITÉ", HeadingLevel.HEADING_2),
-        ] : []),
-
-        ...(data.chartImages?.breakEven ? [
-          new Paragraph({
-            children: [new ImageRun({
-              type: "png",
-              data: Uint8Array.from(atob(data.chartImages.breakEven.split(',')[1]), c => c.charCodeAt(0)),
-              transformation: { width: 500, height: 250 }
-            })
-            ]
-          })
-        ] : []),
-        ...(data.chartImages?.breakEvenEvolution ? [
-          new Paragraph({
-            children: [new ImageRun({
-              type: "png",
-              data: Uint8Array.from(atob(data.chartImages.breakEvenEvolution.split(',')[1]), c => c.charCodeAt(0)),
-              transformation: { width: 500, height: 250 }
-            })
-            ]
-          })
-        ] : []),
-
-        // Charts 8.12
-        ...(data.chartImages?.profitability || data.chartImages?.cashFlow ? [
-          new Paragraph({ children: [new PageBreak()] }),
-          createHeading("8.12 GRAPHIQUES - RENTABILITÉ ET TRÉSORERIE", HeadingLevel.HEADING_2),
-        ] : []),
-
-        ...(data.chartImages?.profitability ? [
-          new Paragraph({
-            children: [new ImageRun({
-              type: "png",
-              data: Uint8Array.from(atob(data.chartImages.profitability.split(',')[1]), c => c.charCodeAt(0)),
-              transformation: { width: 500, height: 250 }
-            })
-            ]
-          })
-        ] : []),
-        ...(data.chartImages?.cashFlow ? [
-          new Paragraph({
-            children: [new ImageRun({
-              type: "png",
-              data: Uint8Array.from(atob(data.chartImages.cashFlow.split(',')[1]), c => c.charCodeAt(0)),
-              transformation: { width: 500, height: 250 }
-            })
-            ]
-          })
-        ] : []),
+        ...[charts.filter(figure => figure.group === "threshold"), charts.filter(figure => figure.group === "cash")]
+          .flatMap((figures, index) => figures.length ? [
+            new Paragraph({ children: [new PageBreak()] }),
+            createHeading(index === 0 ? "8.11 Graphiques du seuil de rentabilité" : "8.12 Rentabilité et trésorerie", HeadingLevel.HEADING_2),
+            ...figures.flatMap(figure => [
+              new Paragraph({
+                children: [new TextRun({ text: figure.title, bold: true })],
+                keepNext: true, spacing: { before: 130, after: 55 },
+              }),
+              new Paragraph({
+                alignment: AlignmentType.CENTER,
+                children: [new ImageRun({
+                  type: "png", data: figure.bytes, transformation: fitChart(figure, 560, 330),
+                  altText: { title: figure.title, description: figure.title, name: figure.title },
+                })],
+              }),
+            ]),
+          ] : []),
 
         createHeading("9. ANALYSE FFOM (SWOT)", HeadingLevel.HEADING_1),
         new Table({

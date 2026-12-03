@@ -2734,7 +2734,7 @@ export function BusinessPlanForm({ onExport, isExporting, initialValues, initial
                 <>
                   <div id="chart-breakeven" className="w-[800px] h-[400px] bg-white p-4">
                     <h3 className="text-center font-bold mb-2">Seuil de Rentabilité</h3>
-                    <ResponsiveContainer width="100%" height="100%">
+                    <ResponsiveContainer width="100%" height={336}>
                       <AreaChart data={results.cvpData} margin={{ top: 10, right: 30, left: 20, bottom: 20 }}>
                         <CartesianGrid strokeDasharray="3 3" vertical={false} stroke="#E2E8F0" />
                         <XAxis dataKey="percentage" fontSize={12} unit="%" />
@@ -2749,7 +2749,7 @@ export function BusinessPlanForm({ onExport, isExporting, initialValues, initial
 
                   <div id="chart-evolution" className="w-[800px] h-[400px] bg-white p-4">
                     <h3 className="text-center font-bold mb-2">Évolution du Point Mort</h3>
-                    <ResponsiveContainer width="100%" height="100%">
+                    <ResponsiveContainer width="100%" height={336}>
                       <LineChart data={results.breakEvenEvolution} margin={{ top: 10, right: 30, left: 20, bottom: 20 }}>
                         <CartesianGrid strokeDasharray="3 3" vertical={false} stroke="#E2E8F0" />
                         <XAxis dataKey="year" />
@@ -2763,7 +2763,7 @@ export function BusinessPlanForm({ onExport, isExporting, initialValues, initial
 
                   <div id="chart-profitability" className="w-[800px] h-[400px] bg-white p-4">
                     <h3 className="text-center font-bold mb-2">Rentabilité</h3>
-                    <ResponsiveContainer width="100%" height="100%">
+                    <ResponsiveContainer width="100%" height={336}>
                       <BarChart data={data.includeYearZero ? results.years.slice(1).map((y, i) => ({ name: `An ${i + 1}`, CA: y.turnover, Net: y.netResult })) : results.years.map((y, i) => ({ name: `An ${i + 1}`, CA: y.turnover, Net: y.netResult }))} margin={{ top: 20, right: 30, left: 20, bottom: 5 }}>
                         <CartesianGrid strokeDasharray="3 3" vertical={false} stroke="#E2E8F0" />
                         <XAxis dataKey="name" />
@@ -2777,7 +2777,7 @@ export function BusinessPlanForm({ onExport, isExporting, initialValues, initial
 
                   <div id="chart-cashflow" className="w-[800px] h-[400px] bg-white p-4">
                     <h3 className="text-center font-bold mb-2">Cash Flow Cumulé</h3>
-                    <ResponsiveContainer width="100%" height="100%">
+                    <ResponsiveContainer width="100%" height={336}>
                       <AreaChart data={results.cumulativeCFSeries.map(s => ({ ...s, name: `An ${s.year}`, investment: results.summary.totalInvestment }))} margin={{ top: 20, right: 30, left: 20, bottom: 5 }}>
                         <CartesianGrid strokeDasharray="3 3" vertical={false} stroke="#E2E8F0" />
                         <XAxis dataKey="name" />
