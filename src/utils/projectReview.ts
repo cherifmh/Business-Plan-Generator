@@ -1,5 +1,5 @@
 import type { BusinessPlanData } from "@/types/businessPlan";
-import { calculateFinancialPlan } from "./financialCalculations";
+import { calculateFinancialPlan, equipmentInputsComplete } from "./financialCalculations";
 
 export const tnd = (value: number) => new Intl.NumberFormat("fr-TN", {
   maximumFractionDigits: 3,
@@ -33,7 +33,8 @@ export function reviewProject(data: BusinessPlanData) {
   if (data.workingCapitalConfirmed && estimate != null && Math.abs(estimate - data.workingCapital) >= 0.001) add(4, "Expliquer l’écart entre le besoin estimé et le fonds retenu.");
   if (data.importedNumberReview?.some(issue => !issue.reviewed)) add(10, "Qualifier les montants historiques à vérifier.");
   if (!data.riskBtsAnswered || !data.riskBankAnswered || !data.guaranteesAnswered) add(5, "Confirmer les déclarations de crédits en cours et de garanties.");
-  if (!plan.uses || Math.abs(plan.gap) >= 0.001) add(6, "Équilibrer les besoins et les ressources du plan de financement.");
+  if (!equipmentInputsComplete(data.equipments || [])) add(6, "Compléter le prix, la quantité et le taux de TVA des investissements signalés.");
+  else if (!plan.uses || Math.abs(plan.gap) >= 0.001) add(6, "Équilibrer les besoins et les ressources du plan de financement.");
   if (!data.marketStudy.trim()) add(7, "Renseigner l’étude de marché.");
   if (!data.products.length && !data.manualProjections?.[0]?.turnover) add(8, "Documenter l’hypothèse de ventes de la première année.");
   if (!data.conclusion.trim()) add(10, "Rédiger la conclusion du dossier.");

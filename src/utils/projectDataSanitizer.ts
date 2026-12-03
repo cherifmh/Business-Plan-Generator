@@ -1,4 +1,5 @@
-import type { BusinessPlanData } from "@/types/businessPlan";
+import type { BusinessPlanData, EquipmentItem } from "@/types/businessPlan";
+import { syncEquipmentLegacyPrice } from "./financialCalculations";
 import {
   durationFromRate,
   getAmortizationCategory,
@@ -18,9 +19,9 @@ import {
  *    (financialCalculations). Le normaliseur ne fait que remettre les donnees
  *    dans la forme que ce moteur attend, afin qu'il ne produise pas NaN.
  * 3. AUCUNE INVENTION SILENCIEUSE : lorsqu'un champ manque dans le fichier, on
- *    applique la valeur par defaut que l'application applique elle-meme quand
- *    l'utilisateur ajoute une ligne (tvaRate 19 %, 12 mois travailles…), et
- *    cette substitution est signalee dans le rapport d'import.
+ *    applique les valeurs par défaut du formulaire (par exemple 12 mois
+ *    travaillés) et on signale cette substitution. Un prix ou un taux de TVA
+ *    absent sur un équipement doit rester à renseigner.
  * 4. TRANSPARENCE : tout ce qui est renomme, complete, reclasse ou conserve
  *    tel quel est返回 dans `SanitizeReport`, affiche a l'utilisateur.
  *
@@ -400,6 +401,7 @@ const FIELD_ALIASES: Record<string, string> = {
   menaces: "threats",
   menace: "threats",
   "avis du redacteur": "editorAdvice",
+  "avis du conseiller": "editorAdvice",
   "avis redacteur": "editorAdvice",
   "commentaire redacteur": "editorAdvice",
   recommandation: "editorAdvice",
@@ -498,7 +500,7 @@ for (const [alias, field] of Object.entries(FIELD_ALIASES)) {
 
 interface ItemSpec {
   /** Valeurs par defaut d'un element (= valeurs d'une ligne neuve). */
-  template: Record<string, string | number>;
+  template: Record<string, string | number | null>;
   /** Alias normalises -> nom de champ canonique. */
   aliases: Record<string, string>;
 }
@@ -507,9 +509,11 @@ const ITEM_SPECS: Record<string, ItemSpec> = {
   equipments: {
     template: {
       name: "",
-      priceUnitHT: 0,
+      priceUnitHT: null,
+      priceUnitTTC: null,
+      priceInputMode: "",
       quantity: 1,
-      tvaRate: 19,
+      tvaRate: null,
       duration: 5,
       categoryId: "",
       amortizationRate: 0,
@@ -519,6 +523,8 @@ const ITEM_SPECS: Record<string, ItemSpec> = {
       designation: "name", libelle: "name", nom: "name", produit: "name", equipement: "name",
       "prix unitaire": "priceUnitHT", prixunitaire: "priceUnitHT", coutunitaire: "priceUnitHT",
       cout: "priceUnitHT", prix: "priceUnitHT", prixht: "priceUnitHT", purchaseprice: "priceUnitHT",
+      "prix unitaire ttc": "priceUnitTTC", prixttc: "priceUnitTTC",
+      "mode de saisie du prix": "priceInputMode",
       quantite: "quantity", qte: "quantity", nombre: "quantity", nb: "quantity",
       tva: "tvaRate", "taux tva": "tvaRate", tauxdetva: "tvaRate",
       duree: "duration", "duree amortissement": "duration", "duree utilisation": "duration",
@@ -621,6 +627,7 @@ const ITEM_SPECS: Record<string, ItemSpec> = {
  * canonique et les sauvegardes anciennes perdraient ces valeurs.
  */
 const ITEM_ALIAS_INDEXES: Record<string, Map<string, string>> = {};
+const EQUIPMENT_NUMERIC_FIELDS = new Set(["priceUnitHT", "priceUnitTTC", "quantity", "tvaRate"]);
 for (const [field, spec] of Object.entries(ITEM_SPECS)) {
   const map = new Map<string, string>();
   for (const [alias, canonical] of Object.entries(spec.aliases)) {
@@ -820,12 +827,20 @@ function sanitizeItems(field: string, value: unknown, report: SanitizeReport): u
     const provided = new Set<string>();
 
     for (const [key, raw] of Object.entries(source)) {
-      if (raw === undefined || raw === null) continue;
       const normalized = normalizeKey(key);
       const canonical = index.get(normalized) ?? ITEM_ALIAS_INDEXES[field]?.get(normalized);
       // Un alias ne peut viser qu'un champ du gabarit : sans type de reference,
       // la conversion serait impossible.
       if (!safeKey(key)) continue;
+      if (field === "equipments" && canonical && EQUIPMENT_NUMERIC_FIELDS.has(canonical)) {
+        const path = `equipments[${row}].${canonical}`;
+        const missing = raw == null || (typeof raw === "string" && !raw.trim());
+        const parsed = missing ? NaN : toNumber(raw, NaN, report, path, `equipments[${row}].${key}`);
+        clean[canonical] = Number.isFinite(parsed) ? parsed : null;
+        provided.add(canonical);
+        continue;
+      }
+      if (raw === undefined || raw === null) continue;
       if (field === "personnel" && ["salaireannuel", "salairebrutannuel", "annualsalary"].includes(normalized)) {
         const amount = toNumber(raw, NaN, report, `personnel[${row}].salaryBrut`, `personnel[${row}].${key}`);
         clean.legacyAnnualSalary = raw;
@@ -847,6 +862,15 @@ function sanitizeItems(field: string, value: unknown, report: SanitizeReport): u
           ? toNumber(raw, fallback, report, `${field}[${row}].${canonical}`, `${field}[${row}].${key}`)
           : toText(raw, String(fallback));
       provided.add(canonical);
+    }
+
+    if (field === "equipments") {
+      if (!provided.has("priceUnitTTC")) delete clean.priceUnitTTC;
+      const mode = normalizeKey(String(clean.priceInputMode ?? ""));
+      if (mode === "ttc") clean.priceInputMode = "TTC";
+      else if (mode === "htva" || mode === "ht") clean.priceInputMode = "HTVA";
+      else if (provided.has("priceUnitTTC")) clean.priceInputMode = "TTC";
+      else delete clean.priceInputMode;
     }
 
     // Catégorie du barème éventuellement fournie par le fichier. Calculée avant
@@ -939,7 +963,7 @@ function sanitizeItems(field: string, value: unknown, report: SanitizeReport): u
       }
     }
 
-    return clean;
+    return field === "equipments" ? syncEquipmentLegacyPrice(clean as unknown as EquipmentItem) : clean;
   });
 }
 

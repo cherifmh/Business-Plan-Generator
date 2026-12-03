@@ -268,12 +268,19 @@ export interface FormStep {
   icon: string;
 }
 
+export type EquipmentPriceMode = "HTVA" | "TTC";
+
 // Financial Simulator Interfaces
 export interface EquipmentItem {
   name: string;
-  priceUnitHT: number;
-  quantity: number;
-  tvaRate: number;
+  /** Prix HTVA historique, aussi conservé pour les anciens lecteurs. */
+  priceUnitHT: number | null;
+  /** Présent lorsque le prix de référence a été saisi en TTC. */
+  priceUnitTTC?: number | null;
+  /** Nature du prix actuellement éditable. Les anciens dossiers sont en HTVA. */
+  priceInputMode?: EquipmentPriceMode;
+  quantity: number | null;
+  tvaRate: number | null;
   duration: number;
   /** Catégorie du barème — Décret n° 2008-492 du 25 février 2008. */
   categoryId?: string;
@@ -380,6 +387,7 @@ export interface InvestmentResults {
 
 export interface YearlyResults {
   turnover: number;
+  chargeTurnoverBasis?: number;
   materialsCost: number;
   personnelCost: number;
   totalGrossSalary: number;

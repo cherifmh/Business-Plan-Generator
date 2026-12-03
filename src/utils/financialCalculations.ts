@@ -1,4 +1,4 @@
-import { BusinessPlanData, EquipmentItem, ExistingEquipmentItem, PersonnelItem, RawMaterialItem, ExternalCharges, YearlyResults, OperatingResults } from "@/types/businessPlan";
+import { BusinessPlanData, EquipmentItem, EquipmentPriceMode, ExistingEquipmentItem, PersonnelItem, RawMaterialItem, ExternalCharges, YearlyResults, OperatingResults } from "@/types/businessPlan";
 import {
     annualAmortizationAmount,
     effectiveAmortizationDuration,
@@ -33,15 +33,69 @@ const normalizeLegalStructure = (value?: string) => {
    dans le document remis a la banque.
    ═══════════════════════════════════════════════════════════════════════════ */
 
-/**
- * Prix TTC d'une ligne d'equipement.
- * Expression volontairement identique a celle de `calculateInvestment`
- * (meme ordre d'operations, donc meme resultat en virgule flottante).
- */
-export const equipmentLineTotalTTC = (item: EquipmentItem): number => {
-    const ht = item.priceUnitHT * item.quantity;
-    return ht + ht * (item.tvaRate / 100);
-};
+const finiteAmount = (value: number): number | null => Number.isFinite(value) ? value : null;
+
+/** Conserve la précision du devis et laisse l'arrondi au millime à l'affichage. */
+export function equipmentLineAmounts(item: EquipmentItem) {
+    const inputMode = item.priceInputMode ?? "HTVA";
+    const referenceIsTTC = item.priceUnitTTC !== undefined;
+    const reference = (referenceIsTTC ? item.priceUnitTTC : item.priceUnitHT) ?? null;
+    const price = reference != null && Number.isFinite(reference) && reference >= 0 ? reference : null;
+    const rate = item.tvaRate != null && Number.isFinite(item.tvaRate) && item.tvaRate >= 0
+        ? item.tvaRate / 100 : null;
+    const quantity = item.quantity != null && Number.isFinite(item.quantity) && item.quantity > 0
+        ? item.quantity : null;
+
+    const unitHT = referenceIsTTC ? (price == null || rate == null ? null : finiteAmount(price / (1 + rate))) : price;
+    const unitTTC = referenceIsTTC ? price : (price == null || rate == null ? null : finiteAmount(price * (1 + rate)));
+    const totalHT = quantity == null || unitHT == null ? null : finiteAmount(unitHT * quantity);
+    // Pour une saisie historique HTVA, conserve l'ordre des opérations du moteur.
+    const totalTTC = referenceIsTTC
+        ? (quantity == null || unitTTC == null ? null : finiteAmount(unitTTC * quantity))
+        : (totalHT == null || rate == null ? null : finiteAmount(totalHT + totalHT * rate));
+    const totalTVA = totalHT == null || totalTTC == null ? null : totalTTC - totalHT;
+    const inputPrice = (inputMode === "TTC") === referenceIsTTC
+        ? reference
+        : inputMode === "TTC" ? unitTTC : unitHT;
+    const problem = reference == null ? "prix-absent"
+        : price == null ? "prix-invalide"
+        : item.tvaRate == null ? "tva-absente"
+        : rate == null ? "tva-invalide"
+        : quantity == null ? "quantite-invalide"
+        : totalTVA == null || unitHT == null || unitTTC == null ? "montant-invalide"
+        : null;
+    const canChangeMode = reference == null || (unitHT != null && unitTTC != null);
+    return { inputMode, inputPrice, unitHT, unitTTC, totalHT, totalTVA, totalTTC, problem, canChangeMode };
+}
+
+export const equipmentInputsComplete = (items: EquipmentItem[]) =>
+    items.every(item => equipmentLineAmounts(item).problem === null);
+
+/** Reprend le prix HTVA dérivé dans les sauvegardes destinées aux anciens lecteurs. */
+export function syncEquipmentLegacyPrice(item: EquipmentItem): EquipmentItem {
+    if (item.priceUnitTTC === undefined) return item;
+    return { ...item, priceUnitHT: equipmentLineAmounts(item).unitHT };
+}
+
+export function changeEquipmentPriceMode(item: EquipmentItem, mode: EquipmentPriceMode): EquipmentItem {
+    const amounts = equipmentLineAmounts(item);
+    if (mode === amounts.inputMode || !amounts.canChangeMode) return item;
+    // Le devis d'origine reste la référence tant que le prix ou le taux ne change pas.
+    return { ...item, priceInputMode: mode };
+}
+
+export function setEquipmentUnitPrice(item: EquipmentItem, price: number | null): EquipmentItem {
+    if (item.priceInputMode === "TTC") return syncEquipmentLegacyPrice({ ...item, priceUnitTTC: price });
+    return { ...item, priceUnitHT: price, priceUnitTTC: undefined };
+}
+
+export function setEquipmentTVARate(item: EquipmentItem, tvaRate: number | null): EquipmentItem {
+    if (item.tvaRate === tvaRate) return item;
+    const { inputPrice } = equipmentLineAmounts(item);
+    return setEquipmentUnitPrice({ ...item, tvaRate }, inputPrice);
+}
+
+export const equipmentLineTotalTTC = (item: EquipmentItem): number => equipmentLineAmounts(item).totalTTC ?? 0;
 
 /** Dotation annuelle d'equipement existant (amortissement lineaire). */
 export const existingEquipmentAnnualAmortization = (item: ExistingEquipmentItem): number =>
@@ -126,13 +180,10 @@ export const calculateInvestment = (equipments: EquipmentItem[]) => {
     let totalTTC = 0;
 
     equipments.forEach(item => {
-        const ht = item.priceUnitHT * item.quantity;
-        const tva = ht * (item.tvaRate / 100);
-        const ttc = ht + tva;
-
-        totalHT += ht;
-        totalTVA += tva;
-        totalTTC += ttc;
+        const amounts = equipmentLineAmounts(item);
+        totalHT += amounts.totalHT ?? 0;
+        totalTVA += amounts.totalTVA ?? 0;
+        totalTTC += amounts.totalTTC ?? 0;
     });
 
     return { totalHT, totalTVA, totalTTC };
@@ -148,7 +199,7 @@ export const calculateAmortization = (
 
     // Nouveaux équipements (investissement)
     equipments.forEach(item => {
-        const ht = item.priceUnitHT * item.quantity;
+        const ht = equipmentLineAmounts(item).totalHT ?? 0;
         totalAmortization += amortizationForYear(ht, item, yearOffset);
     });
 
@@ -335,7 +386,7 @@ export const calculateDetailedAmortization = (
 
     // Nouvelles lignes (équipements achetés dans le cadre de ce projet)
     const newRows = (equipments || []).map((item, sourceIndex) => {
-        const ht = item.priceUnitHT * item.quantity;
+        const ht = equipmentLineAmounts(item).totalHT ?? 0;
         const annual = annualAmortizationAmount(ht, item);
         const duration = effectiveAmortizationDuration(item) || item.duration;
         const category = getAmortizationCategory(item.categoryId);
@@ -790,6 +841,7 @@ const calculateYearlyResults = (data: BusinessPlanData, yearOffset: number, loan
     let turnover = (data.products || []).reduce((sum, item) => sum + (item.priceUnit * item.quantityAnnual), 0) * growthFactorVentes;
 
     if (data.financialRulesVersion === "2") turnover = data.manualProjections?.[yearOffset]?.turnover ?? turnover;
+    const chargeTurnoverBasis = turnover;
 
     // Materials: Detailed or Percentage
     // Bug fix : `&& data.rawMaterialsCostPercentage` est falsy quand la valeur est 0,
@@ -951,6 +1003,7 @@ const calculateYearlyResults = (data: BusinessPlanData, yearOffset: number, loan
 
     return {
         turnover,
+        chargeTurnoverBasis,
         materialsCost,
         personnelCost: yearlyPersonnelCost,
         totalGrossSalary: yearlyGrossSalary,
