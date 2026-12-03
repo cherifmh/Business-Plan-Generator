@@ -133,3 +133,61 @@ Commandes de vérification. `npm.cmd test`, `npm.cmd run typecheck`, `npm.cmd ru
 Retour arrière local. Télécharger d’abord le brouillon actif, les copies concurrentes à conserver et les rapports enregistrés au format JSON. Tester la référence `96b2d9c` dans une copie ou un worktree distinct, avec un profil de navigateur séparé. S’il faut annuler les commits sur la branche de développement, préférer des commits de réversion après sauvegarde. L’option legacy permet aussi de conserver les lecteurs actuels tout en produisant des sauvegardes avec l’enveloppe 1.0.0 et la rédaction désactivée.
 
 Point de reprise. Les cinq lots sont remis. La prochaine étape est une recette accompagnée sur téléphone physique, avec le protocole ci-dessus et un retour du conseiller sur la grille appliquée. En cas d’écart, reprendre le scénario ciblé avec Sol High avant de corriger. Les durées d’export relevées en boucle locale et les réponses du fournisseur simulé servent de repères pour reproduire les essais.
+
+## Optimisation responsive, thème et rédaction assistée
+
+Référence locale `905df9d` sur `codex/bts-local`. Les guides et captures non suivis étaient déjà présents. Les fiches des ventes et du personnel, les aides arabes et la sauvegarde protégée restent les bases de l’intervention.
+
+`BusinessPlanForm.tsx`, `workspace.css` et les composants partagés `table`, `button`, `dialog`, `alert-dialog` et `monetary-input` portent les adaptations. Rentabilité conserve les colonnes et les champs d’origine. Le tableau d’exploitation défile dans sa région, avec les années et les intitulés épinglés. Les charges, amortissements et échéances épinglent leurs intitulés. Investissement et matières réutilisent les fiches mobiles. La palette vert, papier et ocre s’applique aussi aux boutons des fenêtres rendues hors du formulaire.
+
+La référence de la recette post-audit a fourni les captures initiales. Les premiers builds ont rencontré un verrou du répertoire temporaire Windows. Le repli en mémoire d’esbuild a permis de produire le build de recette final.
+
+### Rédaction et mesure
+
+Le catalogue passe à la version 3. Le socle commun regroupe les contraintes de fidélité, de confidentialité, de format et de validation. La requête compacte les faits par identifiant. Le cache tient compte du fournisseur, du modèle, des paramètres et de la version du catalogue. Les deux rubriques prioritaires se reformulent au niveau du texte entier. La personne qui remplit le dossier confirme la comparaison avec les faits avant intégration.
+
+Les consignes finales figurent dans `sectionCatalogue.ts`, la sélection et les vérifications dans `sectionDraft.ts` et `sectionFinance.ts`. Le versionnement passe par `projectModel.ts`, la confirmation et la mise en cache par `SectionGenerator.tsx`. La couverture partagée est définie dans `bankingAnalysis.ts`. Les cas simulés sont couverts par `post-audit-ai.test.cjs` et `bts.test.cjs`.
+
+La conclusion reprend les éléments qualitatifs et la voix du promoteur. L’avis reçoit les données financières calculées et contextualisées, dont les exercices avec échéance et leur couverture minimale. La logique de couverture est partagée avec le rapport bancaire. Sur cinq dossiers fictifs, ce rapport est identique à celui de référence. Les cas adverses couvrent les chiffres, unités, exercices et accords inventés, la réponse tronquée et les avis incohérents avec les risques détectés.
+
+L’essai utilise les mêmes notes et le même dossier Atlas pour chaque mesure. En reformulation, les instructions cumulées des 24 rubriques passent de 50 833 à 28 531 caractères, le contexte de 12 412 à 12 536 et le total de 63 245 à 41 067, soit −35,1 %. Pour les 22 rubriques courantes, le total passe de 57 240 à 33 384. En mode Proposer, la conclusion passe de 2 878 à 2 701 caractères et l’avis de 2 831 à 4 506. Le contexte supplémentaire de l’avis documente les indicateurs et la couverture de dette. La métrologie par rubrique et les estimations approximatives sont enregistrées dans `.tmp-audit-post/responsive/volumes-ia.json`. Les plafonds de sortie sont des paramètres. L’usage fournisseur, la fidélité sémantique et la qualité rédactionnelle réelle restent à observer.
+
+### Recette et reprise
+
+La recette Chrome couvre les dix rubriques et l’accueil à 320, 360, 390, 430, 768, 1024 et 1440 px sur Atlas. Zéro débordement global sur le parcours et mêmes valeurs d’exploitation qu’avant, au millime. Les montants restent lisibles, les exercices et intitulés sont épinglés, et la dernière colonne demeure accessible. À 390 px, l’aide arabe, la navigation clavier du tableau, l’info-bulle tactile du graphique et la saisie d’un équipement ont été vérifiées. Les captures avant/après 360, 390, 768 et 1440 px et les relevés JSON se trouvent dans `.tmp-audit-post/responsive/`. La simulation du fournisseur a vérifié la prévisualisation, le consentement, l’état d’attente, la confirmation renforcée, le cache et le rejet d’un nombre écrit en lettres.
+
+Sur le build final, Chrome a téléchargé le rapport bancaire, le PDF modifiable, le PDF de présentation, le Word et le JSON. Le JSON inclut le rapport enregistré. Les rapports de test montrent 205 réussites sans échec ni test ignoré. Le typage, ESLint et le build ont abouti. Les rapports d’exécution sont dans `.tmp-audit-post/responsive/`.
+
+Commandes locales. `npm.cmd test` (205 réussis), `npm.cmd run typecheck` et `npm.cmd run lint` (trois avertissements préexistants). Construire avec `npm.cmd run build -- --outDir .tmp-audit-post/responsive-production-final`. En cas de verrou esbuild sur Windows, utiliser pour cette commande uniquement des variables `TEMP` et `TMP` pointant vers un chemin local inexistant pour activer le repli en mémoire d’esbuild. Pour rejouer la recette, lancer `node tests/responsive-browser.cjs` avec Puppeteer accessible via `BPG_PUPPETEER_MODULE`, Chrome via `BTS_CHROMIUM`, `BTS_TEST_URL` pour l’application et facultativement `BTS_BASELINE_URL` pour la référence. Le navigateur intercepte les demandes hors de l’origine locale. Les anciennes recettes Playwright demandent leur module local.
+
+Orchestration. Un sous-agent `gpt-6.2-sol` niveau High a implémenté la rédaction et les contrôles financiers ciblés. La recette, l’intégration et le thème ont été traités par l’orchestrateur. Le pilote déjà prévu permettra au conseiller de relire les formulations et de vérifier le parcours sur téléphone physique. L’intervention est remise dans la branche locale `codex/bts-local`.
+
+## Chantier documentaire, arabe et investissements
+
+Référence locale `codex/bts-local` à `905df9d`, avec les modifications de l’intervention responsive et IA dans le répertoire de travail. Les exports de référence du dossier fictif Atlas reproduisent les glyphes corrompus avec Helvetica et les lignes de personnel inactives en mode proportionnel.
+
+Le lot investissement ajoute le mode de saisie par ligne et une référence TTC optionnelle. Le montant HTVA historique reste le champ de compatibilité. La conversion garde la précision interne et l’arrondi reste réservé à l’affichage. Le moteur expose également le CA de référence des charges proportionnelles, avant les surcharges de CA appliquées tardivement par la convention v1.
+
+Les générateurs utilisent désormais des tableaux communs pour l’investissement, les charges et l’exploitation. Les éditions distinguent la base, l’ajustement et le montant retenu. Le rendu PDF compose et réordonne l’arabe ligne par ligne, embarque les glyphes utilisés de DejaVu Sans et conserve le texte logique dans ActualText. Word encode les segments arabes comme texte complexe et conserve les paragraphes éditables. Le libellé « Avis du conseiller » réutilise l’identifiant historique.
+
+La recette suivante porte sur les fichiers avant/après, le dossier long, les imports locaux et les cinq largeurs d’Investissement. Les preuves sont préparées sous `.tmp-documentaire/`. Le sous-agent `gpt-6.2-sol` High traite la conversion et sa recette métier. Aucune décision de convention financière n’est en attente.
+
+### Recette finale et remise documentaire
+
+Les conversions ont été vérifiées indépendamment pour 0, 7, 13 et 19 %, avec prix au millime, quantités multiples et conversions non terminantes. Le choix HTVA/TTC conserve le montant économique, l’amortissement HTVA et le financement TTC à données équivalentes. À dix exercices, les tableaux sont répartis en groupes lisibles avec répétition des désignations et en-têtes.
+
+Dans Atlas, le CA de référence de 120 000 TND produit 30 000 TND de matières et 18 000 TND de personnel. L’ajustement manuel de 1 000 TND porte le personnel retenu à 19 000 TND. Les désignations des lignes inactives sont absentes des tableaux proportionnels. La revue Terra a détecté les libellés et chiffres coupés dans Word et une coupure du libellé bilingue dans le PDF. Les rendus finaux ont été vérifiés après regroupement et maintien du montant avec son unité. La recette PDF bancaire a aussi vérifié les flèches et signes de comparaison dans les quatre pages.
+
+Mesures sur le même dossier fictif. PDF de présentation de 11 à 9 pages, Word natif de 13 à 8 pages. PDF modifiable de 28 382 à 89 628 octets, Word de 15 529 à 20 417 octets. L’export PDF modifiable réémis depuis Chrome avec graphiques atteint 204 350 octets. La durée observée en Chrome est de 11,2 s pour cette exécution en concurrence avec d’autres contrôles. Les mesures unitaires locales ne sont pas un benchmark de performance. Les rendus sont dans `.tmp-documentaire/edition-remise/` et `.tmp-documentaire/edition-longue-remise/`. Fichiers remis dans `.tmp-documentaire/livraison/`.
+
+Chrome a vérifié Investissement à 320, 360, 390, 768 et 1440 px au toucher émulé et au clavier. À 768 px, le défilement reste dans le tableau. La recette de réouverture du build final a modifié le TTC de 1 190 à 1 428,001 TND, réimporté le JSON, puis réexporté le PDF modifiable avec les sept champs Unicode et les modes de charges d’origine. La régression responsive complète couvre dix rubriques et sept largeurs. La recette de rendu Word utilise Microsoft Word sous Windows. Le comportement des autres lecteurs Word et les interactions sur téléphone physique restent à vérifier.
+
+La suite Node compte 217 réussites et zéro échec ou test ignoré. Le typage et le build réussissent. ESLint signale trois avertissements préexistants. Lancer `npm.cmd test`, `npm.cmd run typecheck`, `npm.cmd run lint -- --ignore-pattern "**/.tmp-*/**"` pour écarter les fichiers générés, et `npm.cmd run build`. La reprise du comparatif est possible avec les preuves locales. Aucun arbitrage ouvert.
+
+Trois commits locaux isolent les fichiers qui ne faisaient pas partie des modifications préexistantes. `3190fb6` couvre la référence des prix, `a3b3464` les moteurs documentaires et `3c5898c` la répartition des exercices. L’intégration du formulaire, des contrôles bancaires, du libellé IA et ce suivi sont dans le répertoire de travail car ces fichiers portaient déjà des changements. Les configurations attestées sont Sol High pour l’investissement et Terra Medium pour la revue documentaire.
+
+### Couverture et graphiques rétablis
+
+Le commit `fa88551` rétablit une page de garde dédiée dans le PDF de présentation, le PDF modifiable et Word. Les légendes entrent dans la zone de capture. Les graphiques conservent leurs proportions et utilisent une image opaque dans le PDF, ce qui corrige l’affichage déformé observé dans Poppler.
+
+Les fichiers Atlas, le dossier à dix exercices et le comparatif de `.tmp-documentaire/livraison/` ont été régénérés. Le contrôle des fichiers confirme quatre graphiques dans chacun des PDF et Word. Le PDF Atlas modifiable pèse 256 259 octets. Le PDF de présentation compte 12 pages et le Word rendu natif 11. Les pages de garde et les graphiques d’Atlas ont été relus dans les rendus finaux. Les preuves sont dans `Verification_couverture_graphiques.json`. Tests Node 217/217, typage et build de production réussis, ESLint avec trois avertissements préexistants.

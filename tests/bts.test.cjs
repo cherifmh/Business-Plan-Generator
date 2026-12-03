@@ -92,8 +92,13 @@ for (const field of Object.keys(sectionCatalogue)) {
       assert.ok(request);
       assert.ok(makePrompt(request).prompt.includes("1 250,125 TND"));
       assert.equal(request.faits.find(fact => fact.id === "brouillon").valeur, note);
-      const result = { statut: "proposition", texte: note.trim(), faitsUtilises: ["brouillon"], question: "" };
-      assert.equal(readDraft(JSON.stringify(result), request).texte, note.trim());
+      const text = field === "conclusion"
+        ? "Nous n’avons pas de garantie confirmée et prenons en compte cette réserve.\n\nNous devons vérifier le montant avant de nous engager."
+        : field === "editorAdvice"
+          ? "Aucune garantie n’est confirmée.\n\nLe montant de 1 250,125 TND reste à vérifier avant engagement.\n\nCompte tenu de cette réserve, l’avis est favorable sous réserve de cette vérification pour le financement sollicité."
+          : note.trim();
+      const result = { statut: "proposition", texte: text, faitsUtilises: ["brouillon"], question: "" };
+      assert.equal(readDraft(JSON.stringify(result), request).texte, text);
     });
     await t.test("incomplet : aucune reformulation sans texte", () => {
       const prepared = prepareDraft(field, "reformuler", "", initialData);

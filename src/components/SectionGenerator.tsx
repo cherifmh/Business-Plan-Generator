@@ -7,7 +7,7 @@ import { Textarea } from "@/components/ui/textarea";
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import type { BusinessPlanData } from "@/types/businessPlan";
 import { aiManager, grantAIConsent, hasAIConsent } from "@/lib/ai/manager";
-import { isSection, makePrompt, prepareDraft, readDraft, sectionUsesDraftNotes, type DraftRequest, type DraftResult, type Intent } from "@/lib/ai/sectionDraft";
+import { draftSettings, isSection, makePrompt, prepareDraft, readDraft, sectionUsesDraftNotes, type DraftRequest, type DraftResult, type Intent } from "@/lib/ai/sectionDraft";
 
 interface SectionGeneratorProps {
   id: string; label: string; value: string; onChange: (value: string) => void;
@@ -26,14 +26,29 @@ interface Review {
 }
 
 const proposals = new Map<string, DraftResult>();
+const runningRequests = new Map<string, Promise<{ model?: string; result: DraftResult }>>();
 const writingEnabled = import.meta.env.VITE_BTS_WRITING_ASSISTANT !== "off";
 
-function settings(item: Review) {
-  return { temperature: 0.15, maxTokens: Math.min(4200, Math.max(550, Math.ceil((item.end - item.start) / 2) + 160)) };
+function proposalKey(item: Review, model: string | undefined) {
+  return JSON.stringify([item.provider, model, PROMPT_CATALOGUE_VERSION, draftSettings(item.request), item.request]);
 }
 
-function proposalKey(item: Review, model: string) {
-  return JSON.stringify([item.provider, model, PROMPT_CATALOGUE_VERSION, settings(item), item.request]);
+async function generateProposal(item: Review, key: string) {
+  try {
+    const { prompt, systemInstruction } = makePrompt(item.request);
+    const raw = await aiManager.generateSection(prompt, {
+      provider: item.provider, purpose: "section", ...draftSettings(item.request), systemInstruction,
+    });
+    const result = readDraft(raw, item.request);
+    const model = aiManager.getProviderId() === item.provider ? aiManager.getDraftModel() : undefined;
+    if (model) {
+      if (proposals.size >= 24) proposals.delete(proposals.keys().next().value);
+      proposals.set(proposalKey(item, model), result);
+    }
+    return { model, result };
+  } finally {
+    runningRequests.delete(key);
+  }
 }
 
 export function SectionGenerator({ id, label, value = "", onChange, placeholder, description, disabled, businessPlanData }: SectionGeneratorProps) {
@@ -43,6 +58,8 @@ export function SectionGenerator({ id, label, value = "", onChange, placeholder,
   const [pending, setPending] = useState(false);
   const [notice, setNotice] = useState("");
   const [error, setError] = useState("");
+  const [checkedFacts, setCheckedFacts] = useState(false);
+  const requiresWholeText = id === "conclusion" || id === "editorAdvice";
 
   useEffect(() => () => { serial.current++; }, []);
 
@@ -51,11 +68,12 @@ export function SectionGenerator({ id, label, value = "", onChange, placeholder,
     setReview(undefined);
     setPending(false);
     setError("");
+    setCheckedFacts(false);
   }
 
   function begin(mode: Intent) {
     if (!isSection(id)) return;
-    const selected = mode === "reformuler" && field.current && field.current.selectionEnd > field.current.selectionStart;
+    const selected = mode === "reformuler" && !requiresWholeText && field.current && field.current.selectionEnd > field.current.selectionStart;
     const start = selected ? field.current.selectionStart : 0;
     const end = selected ? field.current.selectionEnd : value.length;
     const { request, question } = prepareDraft(id, mode, value.slice(start, end), businessPlanData || {});
@@ -64,7 +82,13 @@ export function SectionGenerator({ id, label, value = "", onChange, placeholder,
     if (request) {
       const item = { request, start, end, original: value, provider: aiManager.getProviderId() };
       const model = aiManager.getDraftModel();
-      setReview({ ...item, model, result: model ? proposals.get(proposalKey(item, model)) : undefined });
+      const result = model ? proposals.get(proposalKey(item, model)) : undefined;
+      setCheckedFacts(false);
+      if (result && result.statut !== "proposition") {
+        setNotice(result.question);
+        return;
+      }
+      setReview({ ...item, model, result });
     }
   }
 
@@ -84,20 +108,25 @@ export function SectionGenerator({ id, label, value = "", onChange, placeholder,
     setError("");
     try {
       grantAIConsent(item.provider, "section");
-      const { prompt, systemInstruction } = makePrompt(item.request);
-      await aiManager.init(undefined, "section", item.provider);
-      if (task !== serial.current) return;
-      const raw = await aiManager.generateSection(prompt, {
-        provider: item.provider, purpose: "section", ...settings(item), systemInstruction,
-      });
-      if (task !== serial.current) return;
-      const result = readDraft(raw, item.request);
-      if (result.statut !== "proposition") { setNotice(result.question); close(); return; }
-      const model = aiManager.getProviderId() === item.provider ? aiManager.getDraftModel() : undefined;
-      if (model) {
-        if (proposals.size >= 24) proposals.delete(proposals.keys().next().value);
-        proposals.set(proposalKey(item, model), result);
+      let currentModel = aiManager.getDraftModel();
+      let key = proposalKey(item, currentModel);
+      let cached = currentModel && proposals.get(key);
+      let generation = runningRequests.get(key);
+      if (!cached && !generation) {
+        await aiManager.init(undefined, "section", item.provider);
+        if (task !== serial.current) return;
+        currentModel = aiManager.getDraftModel();
+        key = proposalKey(item, currentModel);
+        cached = currentModel && proposals.get(key);
+        generation = runningRequests.get(key);
+        if (!cached && !generation) {
+          generation = generateProposal(item, key);
+          runningRequests.set(key, generation);
+        }
       }
+      const { model, result } = cached ? { model: currentModel, result: cached } : await generation;
+      if (task !== serial.current) return;
+      if (result.statut !== "proposition") { setNotice(result.question); close(); return; }
       setReview({ ...item, model, result });
     } catch (e) {
       if (task === serial.current) setError(e instanceof Error ? e.message : "Le service de rédaction est indisponible.");
@@ -105,7 +134,7 @@ export function SectionGenerator({ id, label, value = "", onChange, placeholder,
   }
 
   function accept() {
-    if (!review?.result) return;
+    if (!review?.result || review.result.pointsAVerifier?.length && !checkedFacts) return;
     if (!isCurrent(review)) { setError("Le dossier a changé. Relancez la demande pour comparer avec le texte actuel."); return; }
     const { original, start, end, result } = review;
     onChange(original.slice(0, start) + result.texte + original.slice(end));
@@ -131,7 +160,9 @@ export function SectionGenerator({ id, label, value = "", onChange, placeholder,
           Proposer un texte
         </Button>}
       </div>}
-      {value.length > 14000 && <p className="text-sm text-muted-foreground">Sélectionnez un passage dans le champ pour le reformuler en conservant le reste du texte.</p>}
+      {value.length > 14000 && <p className="text-sm text-muted-foreground">{requiresWholeText
+        ? "Réduisez le brouillon pour reformuler cette rubrique entière."
+        : "Sélectionnez un passage dans le champ pour le reformuler en conservant le reste du texte."}</p>}
       {notice && <div role="status" className="rounded-md border-l-2 border-primary bg-muted/50 p-3 text-sm"><strong>À préciser</strong><p>{notice}</p></div>}
 
       {review && <Dialog open onOpenChange={open => { if (!open) close(); }}>
@@ -150,6 +181,14 @@ export function SectionGenerator({ id, label, value = "", onChange, placeholder,
                 <p className="whitespace-pre-wrap break-words text-sm">{review.result.texte}</p></section>
             </div>
             <p className="text-xs text-muted-foreground">Sources citées · {review.request.faits.filter(f => review.result.faitsUtilises.includes(f.id)).map(f => f.source).join(", ")}</p>
+            {review.result.pointsAVerifier?.length > 0 && <div className="space-y-2 rounded-md border border-primary/30 p-3 text-sm">
+              <p className="font-semibold">Validation renforcée</p>
+              <ul className="list-disc space-y-1 pl-5">{review.result.pointsAVerifier.map(point => <li key={point}>{point}</li>)}</ul>
+              <label className="flex items-start gap-2">
+                <input type="checkbox" className="mt-1" checked={checkedFacts} onChange={event => setCheckedFacts(event.target.checked)} />
+                <span>J’ai comparé la proposition avec les faits du dossier.</span>
+              </label>
+            </div>}
             {review.result.question && <p className="rounded-md bg-muted p-3 text-sm"><strong>Question hors dossier</strong><br />{review.result.question}</p>}
           </> : <>
             <dl className="max-h-[42vh] space-y-3 overflow-y-auto rounded-md border p-3 text-sm">
@@ -160,8 +199,8 @@ export function SectionGenerator({ id, label, value = "", onChange, placeholder,
           {error && <p role="alert" className="text-sm text-destructive">{error}</p>}
           <DialogFooter className="gap-2">
             <Button type="button" variant="outline" onClick={close}>{review.result ? "Garder mon texte" : "Fermer"}</Button>
-            {review.result ? <Button type="button" onClick={accept}><Check className="mr-2 h-4 w-4" />Utiliser ce texte</Button> :
-              <Button type="button" onClick={generate} disabled={pending}>
+            {review.result ? <Button type="button" onClick={accept} disabled={Boolean(review.result.pointsAVerifier?.length && !checkedFacts)}><Check className="mr-2 h-4 w-4" />Utiliser ce texte</Button> :
+              <Button type="button" onClick={generate} disabled={pending} aria-busy={pending}>
                 {pending && <Loader2 className="mr-2 h-4 w-4 animate-spin" />}
                 {pending ? "Rédaction en cours…" : review.provider === "local" ? "Lancer la rédaction locale" :
                   hasAIConsent(review.provider, "section") ? "Confirmer et envoyer" : "Autoriser et envoyer"}

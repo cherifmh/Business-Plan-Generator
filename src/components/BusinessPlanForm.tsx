@@ -1,11 +1,12 @@
 
 import { ChangeEvent, lazy, Suspense, useState, useEffect, useRef } from "react";
 import { reviewProject, tnd } from "@/utils/projectReview";
-import { cn } from "@/lib/utils";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Textarea } from "@/components/ui/textarea";
 import { Button } from "@/components/ui/button";
+import { useIsMobile } from "@/hooks/use-mobile";
+import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { projectSteps as STEPS, readProjectStep, saveProjectStep } from "@/data/projectSteps";
 import { CreditWorkspace } from "./CreditWorkspace";
@@ -23,7 +24,7 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@
 import { Checkbox } from "@/components/ui/checkbox";
 import { Switch } from "@/components/ui/switch";
 import { calculateInvestment, calculateFinancialPlan, calculateOperatingResults, checkEconomicRatios, calculateCNSS_TNS, getDefaultSMIGForYear, existingEquipmentAnnualAmortization } from "@/utils/financialCalculations";
-import { breakEvenText, loanInputsComplete } from "@/utils/financialCalculations";
+import { breakEvenText, changeEquipmentPriceMode, equipmentInputsComplete, equipmentLineAmounts, loanInputsComplete, setEquipmentTVARate, setEquipmentUnitPrice } from "@/utils/financialCalculations";
 import {
   AMORTIZATION_DECREE,
   durationFromRate,
@@ -60,6 +61,14 @@ const chargeLabels: Record<string, string> = {
 /** Ligne d'équipement éditée : nouveau projet ou équipement existant. */
 type EquipmentKind = "new" | "existing";
 
+const equipmentInputMessages = {
+  "prix-absent": "Renseignez le prix unitaire.",
+  "prix-invalide": "Le prix unitaire doit être positif ou nul.",
+  "tva-absente": "Renseignez le taux de TVA. Saisissez 0 uniquement si le taux est nul.",
+  "tva-invalide": "Le taux de TVA doit être positif ou nul.",
+  "quantite-invalide": "Renseignez une quantité strictement positive.",
+  "montant-invalide": "Le montant dépasse la capacité de calcul. Vérifiez le prix, le taux ou la quantité.",
+};
 
 
 
@@ -107,29 +116,26 @@ function RatioTooltipLabel({
 }: {
   label: string;
   signification: string;
-  formule: string;
+  formule?: string;
   className?: string;
   align?: "left" | "right";
 }) {
-  const [openByClick, setOpenByClick] = useState(false);
-
   return (
-    <span className={`relative group inline-flex items-center gap-1 overflow-visible ${className}`}>
+    <span className={`inline-flex items-center gap-1 ${className}`}>
       <span>{label}</span>
-      <button
-        type="button"
-        className="inline-flex h-4 w-4 items-center justify-center rounded-full border border-slate-300 text-slate-600 hover:text-slate-800 hover:border-slate-400"
-        onClick={() => setOpenByClick(prev => !prev)}
-        aria-label={`Aide pour ${label}`}
-      >
-        <CircleHelp className="h-3 w-3" />
-      </button>
-      <span
-        className={`absolute ${align === "right" ? "right-0" : "left-0"} bottom-full mb-2 w-[320px] max-w-[90vw] bg-slate-800 text-white text-xs rounded p-2 shadow-lg leading-relaxed z-50 invisible group-hover:visible opacity-0 group-hover:opacity-100 transition-opacity ${openByClick ? "visible opacity-100" : ""}`}
-      >
-        <span className="block"><strong>Signification :</strong> {signification}</span>
-        <span className="block mt-1"><strong>Formule :</strong> {formule}</span>
-      </span>
+      <Popover>
+        <PopoverTrigger asChild>
+          <button type="button" aria-label={`Aide pour ${label}`}
+            className="grid size-7 shrink-0 place-items-center rounded-full text-muted-foreground hover:bg-muted hover:text-foreground">
+            <CircleHelp className="size-4" />
+          </button>
+        </PopoverTrigger>
+        <PopoverContent side="top" align={align === "right" ? "end" : "start"} collisionPadding={8}
+          className="w-80 max-w-[calc(100vw-1rem)] space-y-1 text-sm">
+          <p><strong>Signification</strong> {signification}</p>
+          {formule && <p><strong>Formule</strong> {formule}</p>}
+        </PopoverContent>
+      </Popover>
     </span>
   );
 }
@@ -162,6 +168,7 @@ export function BusinessPlanForm({ onExport, isExporting, initialValues, initial
   const importInputRef = useRef<HTMLInputElement>(null);
 
   const { theme } = useTheme();
+  const isMobile = useIsMobile();
   const isDarkTheme = theme === "dark";
   // Theme-aware colors for on-screen charts (the off-screen export charts stay light for PDF)
   const chartGridColor = isDarkTheme ? "#334155" : "#E2E8F0";
@@ -245,6 +252,11 @@ export function BusinessPlanForm({ onExport, isExporting, initialValues, initial
   const handleExportClick = async (format: ExportFormat) => {
     if (capturingFor || isExporting) return;
     if (format === "pdf-share" || format === "docx") {
+      if (!equipmentInputsComplete(data.equipments || [])) {
+        toast.error("Complétez les investissements avant de préparer le dossier à remettre.");
+        setCurrentStep(6);
+        return;
+      }
       if (data.importedNumberReview?.some(issue => !issue.reviewed)) {
         toast.error("Vérifiez les montants historiques signalés dans la relecture avant de préparer le dossier à remettre.");
         document.getElementById("imported-number-review")?.focus();
@@ -660,13 +672,11 @@ export function BusinessPlanForm({ onExport, isExporting, initialValues, initial
     updateField('existingEquipments', n);
   };
 
-  const addEquipment = () => setData(prev => ({ ...prev, equipments: [...(prev.equipments || []), { name: "", priceUnitHT: 0, quantity: 1, tvaRate: 19, duration: 5 }] }));
-  const updateEquipment = (index: number, f: keyof EquipmentItem, v: string | number) => {
-    const n = [...(data.equipments || [])];
-    n[index] = { ...n[index], [f]: v };
-    updateField('equipments', n);
-  };
-  const removeEquipment = (index: number) => { const n = [...(data.equipments || [])]; n.splice(index, 1); updateField('equipments', n); };
+  const addEquipment = () => setData(prev => ({ ...prev, equipments: [...(prev.equipments || []), { name: "", priceUnitHT: null, quantity: 1, tvaRate: 19, duration: 5 }] }));
+  const updateEquipment = (index: number, update: (item: EquipmentItem) => EquipmentItem) =>
+    setData(prev => ({ ...prev, equipments: (prev.equipments || []).map((item, i) => i === index ? update(item) : item) }));
+  const removeEquipment = (index: number) =>
+    setData(prev => ({ ...prev, equipments: (prev.equipments || []).filter((_, i) => i !== index) }));
 
   const addScientificDiploma = () => setData(prev => ({ ...prev, scientificDiplomas: [...prev.scientificDiplomas, { diplomaName: "", institution: "", yearObtained: "" }] }));
   const removeScientificDiploma = (index: number) => setData(prev => ({ ...prev, scientificDiplomas: prev.scientificDiplomas.filter((_, i) => i !== index) }));
@@ -724,7 +734,7 @@ export function BusinessPlanForm({ onExport, isExporting, initialValues, initial
   };
 
   const renderStep = () => {
-    const formatCurrency = (n: number) => Number.isFinite(n)
+    const formatCurrency = (n: number | null) => n !== null && Number.isFinite(n)
       ? new Intl.NumberFormat('fr-TN', { style: 'currency', currency: 'TND' }).format(n)
       : "Non calculable";
     switch (currentStep) {
@@ -815,7 +825,7 @@ export function BusinessPlanForm({ onExport, isExporting, initialValues, initial
                         <div><Label className="text-xs">Organisme</Label><Input value={diploma.institution} onChange={(e) => updateScientificDiploma(index, 'institution', e.target.value)} /></div>
                         <div><Label className="text-xs">Année</Label><Input value={diploma.yearObtained} onChange={(e) => updateScientificDiploma(index, 'yearObtained', e.target.value)} /></div>
                       </div>
-                      <Button variant="ghost" size="icon" onClick={() => removeScientificDiploma(index)}><Trash2 className="h-4 w-4" /></Button>
+                      <Button aria-label="Supprimer ce diplôme" variant="dangerGhost" size="icon" onClick={() => removeScientificDiploma(index)}><Trash2 className="h-4 w-4" /></Button>
                     </div>
                   ))}
                   <Button variant="outline" size="sm" onClick={addScientificDiploma}><Plus className="h-4 w-4 mr-2" /> Ajouter</Button>
@@ -837,7 +847,7 @@ export function BusinessPlanForm({ onExport, isExporting, initialValues, initial
                         <div><Label className="text-xs">Organisme</Label><Input value={diploma.institution} onChange={(e) => updateProfessionalDiploma(index, 'institution', e.target.value)} /></div>
                         <div><Label className="text-xs">Année</Label><Input value={diploma.yearObtained} onChange={(e) => updateProfessionalDiploma(index, 'yearObtained', e.target.value)} /></div>
                       </div>
-                      <Button variant="ghost" size="icon" onClick={() => removeProfessionalDiploma(index)}><Trash2 className="h-4 w-4" /></Button>
+                      <Button aria-label="Supprimer ce diplôme" variant="dangerGhost" size="icon" onClick={() => removeProfessionalDiploma(index)}><Trash2 className="h-4 w-4" /></Button>
                     </div>
                   ))}
                   <Button variant="outline" size="sm" onClick={addProfessionalDiploma}><Plus className="h-4 w-4 mr-2" /> Ajouter</Button>
@@ -857,7 +867,7 @@ export function BusinessPlanForm({ onExport, isExporting, initialValues, initial
                     {(data.otherTrainings || []).map((other, index) => (
                       <div key={index} className="flex gap-2 items-center">
                         <Input value={other} onChange={(e) => updateOtherTraining(index, e.target.value)} className="max-w-md" />
-                        <Button variant="ghost" size="icon" onClick={() => removeOtherTraining(index)}><Trash2 className="h-4 w-4" /></Button>
+                        <Button aria-label="Supprimer cette formation" variant="dangerGhost" size="icon" onClick={() => removeOtherTraining(index)}><Trash2 className="h-4 w-4" /></Button>
                       </div>
                     ))}
                     <Button variant="outline" size="sm" onClick={addOtherTraining}><Plus className="h-4 w-4 mr-2" /> Ajouter Autre</Button>
@@ -885,7 +895,7 @@ export function BusinessPlanForm({ onExport, isExporting, initialValues, initial
                             <div className="flex-1"><Label className="text-xs">Année</Label><Input value={item.startDate} onChange={(e) => updateExperienceItem(index, 'startDate', e.target.value)} /></div>
                           </div>
                         </div>
-                        <Button variant="ghost" size="icon" onClick={() => removeExperienceItem(index)}><Trash2 className="h-4 w-4" /></Button>
+                        <Button aria-label="Supprimer cette expérience" variant="dangerGhost" size="icon" onClick={() => removeExperienceItem(index)}><Trash2 className="h-4 w-4" /></Button>
                       </div>
                     ))}
                     <Button variant="outline" size="sm" onClick={addExperienceItem}><Plus className="h-4 w-4 mr-2" /> Ajouter Expérience</Button>
@@ -1025,6 +1035,7 @@ export function BusinessPlanForm({ onExport, isExporting, initialValues, initial
       case 6: { // Investissement (New Logic)
         const financialPlan = calculateFinancialPlan(data);
         const investmentResults = calculateInvestment(data.equipments || []);
+        const investmentComplete = equipmentInputsComplete(data.equipments || []);
         const currentYear = data.referenceYear ?? new Date().getFullYear();
 
         return (
@@ -1081,7 +1092,6 @@ export function BusinessPlanForm({ onExport, isExporting, initialValues, initial
                     <Button
                       size="sm"
                       variant="outline"
-                      className="border-amber-300 text-amber-800 hover:bg-amber-100 dark:border-amber-700 dark:text-amber-300 dark:hover:bg-amber-900/40"
                       onClick={() => void detectAllEquipmentCategories('existing')}
                       disabled={isBulkDetecting}
                       title="Détecter automatiquement la catégorie et le taux de chaque équipement existant"
@@ -1096,8 +1106,8 @@ export function BusinessPlanForm({ onExport, isExporting, initialValues, initial
                   </div>
                 </CardHeader>
                 <CardContent className="space-y-4">
-                  <div className="w-full overflow-x-auto rounded-lg border border-amber-200 dark:border-amber-800">
-                    <Table className="w-full min-w-[1100px] text-xs">
+                  <div className="min-w-0">
+                    <Table role="table" aria-label="Équipements existants" className="bpg-mobile-lines w-full min-w-[1100px] text-xs">
                       <TableHeader>
                         <TableRow className="bg-amber-100/60 dark:bg-amber-900/40">
                           <TableHead className="w-[220px]">Désignation</TableHead>
@@ -1129,14 +1139,14 @@ export function BusinessPlanForm({ onExport, isExporting, initialValues, initial
                           const rateExceedsDecree = !!category && rate > category.rate + 0.005;
                           return (
                             <TableRow key={index} className={`${isFullyAmortized ? 'opacity-50' : ''} hover:bg-muted/50 dark:hover:bg-muted/800/40 transition-colors duration-150`}>
-                              <TableCell>
+                              <TableCell data-label="Désignation">
                                 <Input
                                   value={item.name}
                                   onChange={(e) => updateExistingEquipment(index, 'name', e.target.value)}
                                   placeholder="Ex: Machine de production"
                                 />
                               </TableCell>
-                              <TableCell>
+                              <TableCell data-label="Catégorie">
                                 <div className="flex items-center gap-1">
                                   <AmortizationCategorySelect
                                     value={item.categoryId}
@@ -1146,7 +1156,7 @@ export function BusinessPlanForm({ onExport, isExporting, initialValues, initial
                                   {renderCategoryBadge(item, 'existing', index)}
                                 </div>
                               </TableCell>
-                              <TableCell>
+                              <TableCell data-label="Taux (%)">
                                 <div className="flex flex-col items-end gap-0.5">
                                   <MonetaryInput
                                     value={Number(rate.toFixed(2))}
@@ -1164,7 +1174,7 @@ export function BusinessPlanForm({ onExport, isExporting, initialValues, initial
                                   )}
                                 </div>
                               </TableCell>
-                              <TableCell>
+                              <TableCell data-label="Durée (ans)">
                                 <MonetaryInput
                                   value={Number(duration.toFixed(2))}
                                   onChange={(v) => setEquipmentDuration('existing', index, v)}
@@ -1172,14 +1182,14 @@ export function BusinessPlanForm({ onExport, isExporting, initialValues, initial
                                   className="h-8 w-20"
                                 />
                               </TableCell>
-                              <TableCell>
+                              <TableCell data-label="Prix HT (TND)">
                                 <MonetaryInput
                                   value={item.purchasePrice}
                                    className="w-[150px]"
                                   onChange={(v) => updateExistingEquipment(index, 'purchasePrice', v)}
                                 />
                               </TableCell>
-                              <TableCell>
+                              <TableCell data-label="Année d’acquisition">
                                 <MonetaryInput
                                   value={item.acquisitionYear}
                                   onChange={(v) => updateExistingEquipment(index, 'acquisitionYear', v)}
@@ -1187,7 +1197,7 @@ export function BusinessPlanForm({ onExport, isExporting, initialValues, initial
                                   className="w-20"
                                 />
                               </TableCell>
-                              <TableCell>
+                              <TableCell data-label="Durée restante / annuité">
                                 {isFullyAmortized ? (
                                   <span className="text-xs text-muted-foreground italic">Amorti</span>
                                 ) : (
@@ -1197,8 +1207,8 @@ export function BusinessPlanForm({ onExport, isExporting, initialValues, initial
                                 )}
                               </TableCell>
                               <TableCell>
-                                <Button variant="ghost" size="icon" onClick={() => removeExistingEquipment(index)}>
-                                  <Trash2 className="h-4 w-4 text-destructive" />
+                                <Button aria-label="Supprimer cet équipement existant" variant="dangerGhost" size="icon" onClick={() => removeExistingEquipment(index)}>
+                                  <Trash2 className="h-4 w-4" />
                                 </Button>
                               </TableCell>
                             </TableRow>
@@ -1207,7 +1217,7 @@ export function BusinessPlanForm({ onExport, isExporting, initialValues, initial
                       </TableBody>
                     </Table>
                   </div>
-                  <Button onClick={addExistingEquipment} size="sm" variant="outline" className="border-amber-300 text-amber-800 hover:bg-amber-100 dark:border-amber-700 dark:text-amber-300 dark:hover:bg-amber-900/40">
+                  <Button onClick={addExistingEquipment} size="sm" variant="outline">
                     <Plus className="mr-2 h-4 w-4" /> Ajouter Équipement Existant
                   </Button>
                   {(data.existingEquipments || []).some(e => Math.max(0, effectiveAmortizationDuration(e) - (currentYear - e.acquisitionYear)) > 0) && (
@@ -1246,17 +1256,19 @@ export function BusinessPlanForm({ onExport, isExporting, initialValues, initial
                 </div>
               </CardHeader>
               <CardContent className="space-y-4">
-                <div className="w-full overflow-x-auto rounded-lg border">
-                  <Table className="w-full min-w-[1100px] text-xs">
+                <div className="min-w-0">
+                  <Table role="table" aria-label="Équipements à acquérir" scrollLabel="Détail des équipements à acquérir"
+                    className="bpg-mobile-lines w-full min-w-[990px] text-xs [&_td]:px-2 [&_th]:px-2">
                     <TableHeader>
                       <TableRow>
-                        <TableHead className="w-[240px]">Désignation</TableHead>
-                        <TableHead className="w-[260px]">Catégorie (Décret 2008-492)</TableHead>
-                        <TableHead className="w-[90px]">Taux (%)</TableHead>
-                        <TableHead className="w-[100px]">Durée (ans)</TableHead>
-                        <TableHead>Prix HT</TableHead>
+                        <TableHead className="w-[170px]">Désignation</TableHead>
+                        <TableHead className="w-[220px]">Catégorie (Décret 2008-492)</TableHead>
+                        <TableHead className="w-[80px]">Taux (%)</TableHead>
+                        <TableHead className="w-[80px]">Durée (ans)</TableHead>
+                        <TableHead>Prix unitaire saisi</TableHead>
                         <TableHead>Qté</TableHead>
                         <TableHead>TVA (%)</TableHead>
+                        <TableHead>Montants calculés</TableHead>
                         <TableHead></TableHead>
                       </TableRow>
                     </TableHeader>
@@ -1266,32 +1278,39 @@ export function BusinessPlanForm({ onExport, isExporting, initialValues, initial
                         const duration = effectiveAmortizationDuration(item);
                         const category = getAmortizationCategory(item.categoryId);
                         const rateExceedsDecree = !!category && rate > category.rate + 0.005;
+                        const amounts = equipmentLineAmounts(item);
+                        const inputLabel = `Prix unitaire ${amounts.inputMode} (TND)`;
+                        const validationId = `equipment-${index}-validation`;
                         return (
                           <TableRow key={index} className="hover:bg-muted/50 dark:hover:bg-muted/800/40 transition-colors duration-150">
-                            <TableCell>
+                            <TableCell data-label="Désignation">
                               <Input
                                 value={item.name}
-                                onChange={(e) => updateEquipment(index, 'name', e.target.value)}
+                                aria-label={`Désignation, équipement ${index + 1}`}
+                                onChange={(e) => {
+                                  const name = e.target.value;
+                                  updateEquipment(index, current => ({ ...current, name }));
+                                }}
                                 placeholder="Machine X"
                               />
                             </TableCell>
-                            <TableCell>
+                            <TableCell data-label="Catégorie">
                               <div className="flex items-center gap-1">
                                 <AmortizationCategorySelect
                                   value={item.categoryId}
                                   onChange={(categoryId) => applyEquipmentCategory('new', index, categoryId)}
-                                  className="h-8 w-[230px] text-xs"
+                                  className="h-8 w-[188px] text-xs"
                                 />
                                 {renderCategoryBadge(item, 'new', index)}
                               </div>
                             </TableCell>
-                            <TableCell>
+                            <TableCell data-label="Taux (%)">
                               <div className="flex flex-col items-end gap-0.5">
                                 <MonetaryInput
                                   value={Number(rate.toFixed(2))}
                                   onChange={(v) => setEquipmentRate('new', index, v)}
                                   decimals={2}
-                                  className="h-8 w-20"
+                                  className="h-8 w-16"
                                 />
                                 {rateExceedsDecree && (
                                   <span
@@ -1303,18 +1322,68 @@ export function BusinessPlanForm({ onExport, isExporting, initialValues, initial
                                 )}
                               </div>
                             </TableCell>
-                            <TableCell>
+                            <TableCell data-label="Durée (ans)">
                               <MonetaryInput
                                 value={Number(duration.toFixed(2))}
                                 onChange={(v) => setEquipmentDuration('new', index, v)}
                                 decimals={2}
-                                className="h-8 w-20"
+                                className="h-8 w-16"
                               />
                             </TableCell>
-                            <TableCell><MonetaryInput value={item.priceUnitHT} onChange={(v) => updateEquipment(index, 'priceUnitHT', v)} className="w-[150px]" /></TableCell>
-                            <TableCell><MonetaryInput value={item.quantity} onChange={(v) => updateEquipment(index, 'quantity', v)} monetary={false} className="w-16" /></TableCell>
-                            <TableCell><MonetaryInput value={item.tvaRate} onChange={(v) => updateEquipment(index, 'tvaRate', v)} monetary={false} className="w-16" /></TableCell>
-                            <TableCell><Button variant="ghost" size="icon" onClick={() => removeEquipment(index)}><Trash2 className="h-4 w-4 text-destructive" /></Button></TableCell>
+                            <TableCell data-label="Prix unitaire saisi">
+                              <div className="grid gap-1">
+                                <Select value={amounts.inputMode}
+                                  onValueChange={(mode) => updateEquipment(index, current => changeEquipmentPriceMode(current, mode === "TTC" ? "TTC" : "HTVA"))}>
+                                  <SelectTrigger aria-label={`Mode de saisie du prix, équipement ${index + 1}`} className="h-9 min-w-0">
+                                    <SelectValue />
+                                  </SelectTrigger>
+                                  <SelectContent>
+                                    <SelectItem value="HTVA" disabled={!amounts.canChangeMode && amounts.inputMode !== "HTVA"}>HTVA</SelectItem>
+                                    <SelectItem value="TTC" disabled={!amounts.canChangeMode && amounts.inputMode !== "TTC"}>TTC</SelectItem>
+                                  </SelectContent>
+                                </Select>
+                                <Label htmlFor={`equipment-${index}-price`} className="text-xs">{inputLabel}</Label>
+                                <MonetaryInput allowEmpty id={`equipment-${index}-price`} value={amounts.inputPrice}
+                                  onChange={(v) => updateEquipment(index, current => setEquipmentUnitPrice(current, v))}
+                                  aria-invalid={amounts.problem === "prix-invalide"}
+                                  aria-describedby={amounts.problem ? validationId : undefined}
+                                  className="w-32" />
+                              </div>
+                            </TableCell>
+                            <TableCell data-label="Quantité">
+                              <MonetaryInput allowEmpty value={item.quantity} aria-label={`Quantité, équipement ${index + 1}`}
+                                onChange={(v) => updateEquipment(index, current => ({ ...current, quantity: v }))}
+                                aria-invalid={amounts.problem === "quantite-invalide"}
+                                aria-describedby={amounts.problem ? validationId : undefined}
+                                monetary={false} decimals={3} className="w-16" />
+                            </TableCell>
+                            <TableCell data-label="TVA (%)">
+                              <MonetaryInput allowEmpty value={item.tvaRate} aria-label={`Taux de TVA (%), équipement ${index + 1}`}
+                                onChange={(v) => updateEquipment(index, current => setEquipmentTVARate(current, v))}
+                                aria-invalid={amounts.problem === "tva-invalide"}
+                                aria-describedby={amounts.problem ? validationId : undefined}
+                                monetary={false} decimals={3} className="w-16" />
+                            </TableCell>
+                            <TableCell data-label="Montants calculés" className="max-[540px]:!grid-cols-1">
+                              <div className="min-w-0">
+                                <dl className="grid gap-x-2 gap-y-0.5 text-xs tabular-nums max-[540px]:grid-cols-2 max-[540px]:text-left" aria-live="polite">
+                                  {([
+                                    ["Unité HTVA", amounts.unitHT],
+                                    ["Unité TTC", amounts.unitTTC],
+                                    ["Total HTVA", amounts.totalHT],
+                                    ["Total TVA", amounts.totalTVA],
+                                    ["Total TTC", amounts.totalTTC],
+                                  ] as const).map(([label, amount]) => (
+                                    <div key={label} className="flex flex-wrap items-baseline gap-x-2">
+                                      <dt className="text-muted-foreground">{label}</dt>
+                                      <dd className="font-medium">{amount == null ? "—" : formatCurrency(amount)}</dd>
+                                    </div>
+                                  ))}
+                                </dl>
+                                {amounts.problem && <p id={validationId} className="mt-1 text-left text-xs text-destructive" role="status">{equipmentInputMessages[amounts.problem]}</p>}
+                              </div>
+                            </TableCell>
+                            <TableCell><Button aria-label="Supprimer cet équipement" variant="dangerGhost" size="icon" onClick={() => removeEquipment(index)}><Trash2 className="h-4 w-4" /></Button></TableCell>
                           </TableRow>
                         );
                       })}
@@ -1326,10 +1395,12 @@ export function BusinessPlanForm({ onExport, isExporting, initialValues, initial
                   Taux et durée sont liés : durée = 100 / taux. Un taux inférieur au maximum du décret est autorisé (durée plus longue) ;
                   un taux supérieur est signalé comme non conforme.
                 </p>
-                <div className="flex justify-end gap-4 mt-4 font-bold text-sm bg-muted p-4 rounded">
-                  <div>Total HT: {formatCurrency(investmentResults?.totalHT || 0)}</div>
-                  <div>Total TVA: {formatCurrency(investmentResults?.totalTVA || 0)}</div>
-                  <div>Total TTC: {formatCurrency(investmentResults?.totalTTC || 0)}</div>
+                <div className="flex flex-wrap justify-end gap-x-4 gap-y-2 mt-4 font-bold text-sm bg-muted p-4 rounded">
+                  {investmentComplete ? <>
+                    <div>Total HTVA {formatCurrency(investmentResults.totalHT)}</div>
+                    <div>Total TVA {formatCurrency(investmentResults.totalTVA)}</div>
+                    <div>Total TTC {formatCurrency(investmentResults.totalTTC)}</div>
+                  </> : <p>Complétez les lignes signalées pour calculer les totaux.</p>}
                 </div>
               </CardContent>
             </Card>
@@ -1340,13 +1411,13 @@ export function BusinessPlanForm({ onExport, isExporting, initialValues, initial
                 <div className="bpg-financing-grid grid md:grid-cols-2 gap-8">
                   <div className="space-y-4">
                     <h4 className="font-semibold text-primary border-b pb-2">EMPLOIS (Besoins)</h4>
-                    <div className="flex justify-between items-center text-sm"><span>Investissements TTC :</span><span className="font-medium">{formatCurrency(investmentResults?.totalTTC || 0)}</span></div>
+                    <div className="flex justify-between items-center text-sm"><span>Investissements TTC :</span><span className="font-medium">{formatCurrency(investmentComplete ? investmentResults.totalTTC : null)}</span></div>
                     <div className="space-y-2 border p-3 rounded bg-muted/20"><Label>Frais d'établissement</Label><MonetaryInput value={data.startupCosts} onChange={(v) => updateField('startupCosts', v)} /></div>
                     <div className="space-y-2 border p-3 rounded bg-muted/20"><Label>Aménagements</Label><MonetaryInput value={data.amenagements ?? 0} onChange={(v) => updateField('amenagements', v)} /></div>
                     <div className="space-y-2 border p-3 rounded bg-muted/20"><Label>Fonds de Roulement</Label><MonetaryInput value={data.workingCapital} onChange={(v) => updateField('workingCapital', v)} />
                       {!data.workingCapitalConfirmed && <p className="text-sm text-muted-foreground">Montant à confirmer dans la rubrique Crédit.</p>}
                     </div>
-                    <div className="flex justify-between items-center font-bold pt-2 border-t text-lg"><span>TOTAL EMPLOIS :</span><span>{formatCurrency(financialPlan.uses)}</span></div>
+                    <div className="flex justify-between items-center font-bold pt-2 border-t text-lg"><span>TOTAL EMPLOIS :</span><span>{formatCurrency(investmentComplete ? financialPlan.uses : null)}</span></div>
                   </div>
                   <div className="space-y-4">
                     <h4 className="font-semibold text-primary border-b pb-2">RESSOURCES (Financement)</h4>
@@ -1358,8 +1429,8 @@ export function BusinessPlanForm({ onExport, isExporting, initialValues, initial
                     <div className="flex justify-between items-center font-bold pt-2 border-t text-lg"><span>TOTAL RESSOURCES :</span><span>{formatCurrency(financialPlan.resources)}</span></div>
                   </div>
                 </div>
-                <div className={`p-4 rounded-md text-center font-bold text-lg ${Math.abs(financialPlan.gap) < 1 ? 'bg-green-500/15 text-green-800 dark:bg-green-500/20 dark:text-green-200' : 'bg-red-500/15 text-red-800 dark:bg-red-500/20 dark:text-red-200'}`}>
-                  {Math.abs(financialPlan.gap) < 1 ? "✅ Plan équilibré." : `⚠️ Écart : ${formatCurrency(financialPlan.gap)}`}
+                <div className={`p-4 rounded-md text-center font-bold text-lg ${investmentComplete && Math.abs(financialPlan.gap) < 1 ? 'bg-green-500/15 text-green-800 dark:bg-green-500/20 dark:text-green-200' : 'bg-red-500/15 text-red-800 dark:bg-red-500/20 dark:text-red-200'}`}>
+                  {!investmentComplete ? "Plan de financement à compléter." : Math.abs(financialPlan.gap) < 1 ? "✅ Plan équilibré." : `⚠️ Écart : ${formatCurrency(financialPlan.gap)}`}
                 </div>
               </CardContent>
             </Card>
@@ -1415,7 +1486,13 @@ export function BusinessPlanForm({ onExport, isExporting, initialValues, initial
         const tnsMonthly = Number((tnsQuarterly / (data.cnssTnsNbMois || 3)).toFixed(3));
 
         return (
-          <div className="space-y-8 w-full">
+          <div className="bpg-profitability space-y-8 w-full">
+            {!equipmentInputsComplete(data.equipments || []) && (
+              <div className="flex flex-wrap items-center justify-between gap-2 rounded-md border p-3 text-sm">
+                <p>Prévisions provisoires. Complétez les investissements pour finaliser les calculs.</p>
+                <Button variant="outline" size="sm" onClick={() => setCurrentStep(6)}>Voir les investissements</Button>
+              </div>
+            )}
             <details className="rounded-lg border p-3 text-sm">
               <summary className="cursor-pointer font-medium">Hypothèses de calcul · version {data.financialRulesVersion || "1"}</summary>
               <label className="mt-3 block">Année de référence des projections
@@ -1502,7 +1579,7 @@ export function BusinessPlanForm({ onExport, isExporting, initialValues, initial
                             const growth = Math.pow(1 + (data.turnoverGrowthRate || 0) / 100, i);
                             return <TableCell key={i} data-label={`Ventes An ${i + 1}`} className="text-right text-xs font-medium border-r last:border-r-0">{formatCurrency(item.priceUnit * item.quantityAnnual * growth)}</TableCell>
                           })}
-                          <TableCell><Button aria-label="Supprimer cette vente" variant="ghost" size="icon" className="h-8 w-8" onClick={() => removeProduct(index)}><Trash2 className="h-4 w-4 text-destructive" /></Button></TableCell>
+                          <TableCell><Button aria-label="Supprimer cette vente" variant="dangerGhost" size="icon" onClick={() => removeProduct(index)}><Trash2 className="h-4 w-4" /></Button></TableCell>
                         </TableRow>
                       ))}
                     </TableBody>
@@ -1518,9 +1595,9 @@ export function BusinessPlanForm({ onExport, isExporting, initialValues, initial
             {/* 8.1 Matières Premières */}
             <Card>
               <CardHeader>
-                <div className="flex items-center justify-between">
+                <div className="flex flex-wrap items-center justify-between gap-3">
                   <CardTitle>2. Achats de Matières Premières & Consommations</CardTitle>
-                  <div className="flex items-center gap-2">
+                  <div className="flex flex-wrap items-center gap-2">
                     <Label className="text-xs">Mode Calcul:</Label>
                     <div className="flex items-center gap-1 border p-1 rounded">
                       <span className={`text-xs ${data.rawMaterialsCostMode !== 'percentage' ? 'font-bold' : 'text-muted-foreground'}`}>Détaillé</span>
@@ -1535,7 +1612,7 @@ export function BusinessPlanForm({ onExport, isExporting, initialValues, initial
               </CardHeader>
               <CardContent className="space-y-4">
                 {data.rawMaterialsCostMode === 'percentage' ? (
-                  <div className="p-4 bg-muted/30 rounded-lg border flex items-center gap-4">
+                  <div className="p-4 bg-muted/30 rounded-lg border flex flex-wrap items-center gap-3">
                     <Label>Pourcentage du Chiffre d'Affaires (%):</Label>
                     <Input
                       type="number"
@@ -1549,8 +1626,8 @@ export function BusinessPlanForm({ onExport, isExporting, initialValues, initial
                   </div>
                 ) : (
                   <>
-                    <div className="w-full overflow-x-auto rounded-lg border">
-                      <Table className="w-full min-w-[900px] text-xs">
+                    <div className="min-w-0">
+                      <Table role="table" aria-label="Matières premières" className="bpg-mobile-lines w-full min-w-[900px] text-xs">
                         <TableHeader>
                           <TableRow className="bg-muted/50">
                             <TableHead className="w-[250px] sticky left-0 bg-background z-10 border-r">Désignation</TableHead>
@@ -1565,14 +1642,14 @@ export function BusinessPlanForm({ onExport, isExporting, initialValues, initial
                         <TableBody>
                           {data.rawMaterials?.map((item, index) => (
                             <TableRow key={index}>
-                              <TableCell className="sticky left-0 bg-background z-10 border-r"><ExpandableTableInput value={item.name} onChange={(v) => updateRawMaterial(index, 'name', v)} placeholder="Matière X" /></TableCell>
-                              <TableCell><ExpandableTableInput type="monetary" value={item.costUnit} onChange={(v) => updateRawMaterial(index, 'costUnit', v)} /></TableCell>
-                              <TableCell><ExpandableTableInput type="number" value={item.quantityAnnual} onChange={(v) => updateRawMaterial(index, 'quantityAnnual', v)} /></TableCell>
+                              <TableCell data-label="Désignation" className="sticky left-0 bg-background z-10 border-r"><ExpandableTableInput value={item.name} onChange={(v) => updateRawMaterial(index, 'name', v)} placeholder="Matière X" /></TableCell>
+                              <TableCell data-label="Coût unitaire (TND)"><ExpandableTableInput type="monetary" value={item.costUnit} onChange={(v) => updateRawMaterial(index, 'costUnit', v)} /></TableCell>
+                              <TableCell data-label="Quantité An 1"><ExpandableTableInput type="number" value={item.quantityAnnual} onChange={(v) => updateRawMaterial(index, 'quantityAnnual', v)} /></TableCell>
                               {operatingYears.map((y, i) => {
                                 const growth = Math.pow(1 + (data.expensesGrowthRate || 0) / 100, i);
-                                return <TableCell key={i} className="text-right text-xs font-medium border-r last:border-r-0">{formatCurrency(item.costUnit * item.quantityAnnual * growth)}</TableCell>
+                                return <TableCell key={i} data-label={`Matières An ${i + 1}`} className="text-right text-xs font-medium border-r last:border-r-0">{formatCurrency(item.costUnit * item.quantityAnnual * growth)}</TableCell>
                               })}
-                              <TableCell><Button variant="ghost" size="icon" className="h-8 w-8" onClick={() => removeRawMaterial(index)}><Trash2 className="h-4 w-4 text-destructive" /></Button></TableCell>
+                              <TableCell><Button aria-label="Supprimer cette matière" variant="dangerGhost" size="icon" onClick={() => removeRawMaterial(index)}><Trash2 className="h-4 w-4" /></Button></TableCell>
                             </TableRow>
                           ))}
                         </TableBody>
@@ -1589,7 +1666,7 @@ export function BusinessPlanForm({ onExport, isExporting, initialValues, initial
               <CardHeader>
                 <div className="flex items-center justify-between">
                   <CardTitle>3. Charges de Personnel</CardTitle>
-                  <div className="flex items-center gap-2">
+                  <div className="flex flex-wrap items-center gap-2">
                     <Label className="text-xs">Mode Calcul:</Label>
                     <div className="flex items-center gap-1 border p-1 rounded">
                       <span className={`text-xs ${data.personnelCostMode !== 'percentage' ? 'font-bold' : 'text-muted-foreground'}`}>Détaillé</span>
@@ -1611,7 +1688,7 @@ export function BusinessPlanForm({ onExport, isExporting, initialValues, initial
               <CardContent className="space-y-4">
                 {data.personnelCostMode === 'percentage' ? (
                   <div className="space-y-4">
-                    <div className="p-4 bg-muted/30 rounded-lg border flex items-center gap-4">
+                    <div className="p-4 bg-muted/30 rounded-lg border flex flex-wrap items-center gap-3">
                       <Label>Pourcentage du Chiffre d'Affaires (%):</Label>
                       <Input
                         type="number"
@@ -1632,15 +1709,7 @@ export function BusinessPlanForm({ onExport, isExporting, initialValues, initial
                     </div>
                     <div className={`grid md:grid-cols-4 gap-4 mb-4 border p-3 rounded ${applyTns ? "bg-blue-50/70 border-blue-200 dark:bg-blue-500/10 dark:border-blue-500/30" : "bg-muted/30 border-muted"}`}>
                       <div className="space-y-1">
-                        <Label className="text-[10px] uppercase font-bold flex items-center gap-1">
-                          Classe CNSS TNS
-                          <span className="relative group inline-flex items-center">
-                            <CircleHelp className="h-3 w-3 text-slate-500" />
-                            <span className="absolute left-0 bottom-full mb-2 w-[300px] max-w-[80vw] bg-slate-800 text-white text-xs rounded p-2 shadow-lg z-50 invisible group-hover:visible opacity-0 group-hover:opacity-100 transition-opacity normal-case font-normal">
-                              La classe 1 correspond au régime de base (1 SMIG) et la classe 10 aux revenus les plus élevés (18 SMIG).
-                            </span>
-                          </span>
-                        </Label>
+                        <RatioTooltipLabel label="Classe CNSS TNS" signification="La classe 1 correspond au régime de base (1 SMIG) et la classe 10 aux revenus les plus élevés (18 SMIG)." className="text-xs font-semibold" />
                         <Select disabled={!applyTns} value={String(data.cnssTnsClass || 1)} onValueChange={(v) => updateField('cnssTnsClass', Number(v))}>
                           <SelectTrigger className="h-8"><SelectValue placeholder="Classe" /></SelectTrigger>
                           <SelectContent>
@@ -1656,15 +1725,7 @@ export function BusinessPlanForm({ onExport, isExporting, initialValues, initial
                         )}
                       </div>
                       <div className="space-y-1">
-                        <Label className="text-[10px] uppercase font-bold flex items-center gap-1">
-                          SMIG de Référence
-                          <span className="relative group inline-flex items-center">
-                            <CircleHelp className="h-3 w-3 text-slate-500" />
-                            <span className="absolute left-0 bottom-full mb-2 w-[280px] max-w-[80vw] bg-slate-800 text-white text-xs rounded p-2 shadow-lg z-50 invisible group-hover:visible opacity-0 group-hover:opacity-100 transition-opacity normal-case font-normal">
-                              Valeur auto: 2026=554.793 | 2027=582.400 | 2028+=611.520. Modifiable pour forcer une valeur sur toutes les années.
-                            </span>
-                          </span>
-                        </Label>
+                        <RatioTooltipLabel label="SMIG de Référence" signification="Valeur auto: 2026=554.793 | 2027=582.400 | 2028+=611.520. Modifiable pour forcer une valeur sur toutes les années." className="text-xs font-semibold" />
                         <MonetaryInput
                           className="h-8"
                           value={data.cnssTnsSmig ?? getDefaultSMIGForYear(data.referenceYear ?? new Date().getFullYear())}
@@ -1700,15 +1761,7 @@ export function BusinessPlanForm({ onExport, isExporting, initialValues, initial
                     </div>
                     <div className={`grid md:grid-cols-4 gap-4 mb-4 border p-3 rounded ${applyTns ? "bg-blue-50/70 border-blue-200 dark:bg-blue-500/10 dark:border-blue-500/30" : "bg-muted/30 border-muted"}`}>
                       <div className="space-y-1">
-                        <Label className="text-[10px] uppercase font-bold flex items-center gap-1">
-                          Classe CNSS TNS
-                          <span className="relative group inline-flex items-center">
-                            <CircleHelp className="h-3 w-3 text-slate-500" />
-                            <span className="absolute left-0 bottom-full mb-2 w-[300px] max-w-[80vw] bg-slate-800 text-white text-xs rounded p-2 shadow-lg z-50 invisible group-hover:visible opacity-0 group-hover:opacity-100 transition-opacity normal-case font-normal">
-                              La classe 1 correspond au régime de base (1 SMIG) et la classe 10 aux revenus les plus élevés (18 SMIG).
-                            </span>
-                          </span>
-                        </Label>
+                        <RatioTooltipLabel label="Classe CNSS TNS" signification="La classe 1 correspond au régime de base (1 SMIG) et la classe 10 aux revenus les plus élevés (18 SMIG)." className="text-xs font-semibold" />
                         <Select disabled={!applyTns} value={String(data.cnssTnsClass || 1)} onValueChange={(v) => updateField('cnssTnsClass', Number(v))}>
                           <SelectTrigger className="h-8"><SelectValue placeholder="Classe" /></SelectTrigger>
                           <SelectContent>
@@ -1724,15 +1777,7 @@ export function BusinessPlanForm({ onExport, isExporting, initialValues, initial
                         )}
                       </div>
                       <div className="space-y-1">
-                        <Label className="text-[10px] uppercase font-bold flex items-center gap-1">
-                          SMIG de Référence
-                          <span className="relative group inline-flex items-center">
-                            <CircleHelp className="h-3 w-3 text-slate-500" />
-                            <span className="absolute left-0 bottom-full mb-2 w-[280px] max-w-[80vw] bg-slate-800 text-white text-xs rounded p-2 shadow-lg z-50 invisible group-hover:visible opacity-0 group-hover:opacity-100 transition-opacity normal-case font-normal">
-                              Valeur auto: 2026=554.793 | 2027=582.400 | 2028+=611.520. Modifiable pour forcer une valeur sur toutes les années.
-                            </span>
-                          </span>
-                        </Label>
+                        <RatioTooltipLabel label="SMIG de Référence" signification="Valeur auto: 2026=554.793 | 2027=582.400 | 2028+=611.520. Modifiable pour forcer une valeur sur toutes les années." className="text-xs font-semibold" />
                         <Input
                           type="number"
                           step="0.001"
@@ -1854,7 +1899,7 @@ export function BusinessPlanForm({ onExport, isExporting, initialValues, initial
                                     </TableCell>
                                   );
                                 })}
-                                <TableCell><Button aria-label="Supprimer ce poste" variant="ghost" size="icon" className="h-8 w-8" onClick={() => removePersonnel(index)}><Trash2 className="h-4 w-4 text-destructive" /></Button></TableCell>
+                                <TableCell><Button aria-label="Supprimer ce poste" variant="dangerGhost" size="icon" onClick={() => removePersonnel(index)}><Trash2 className="h-4 w-4" /></Button></TableCell>
                               </TableRow>
                             );
                           })}
@@ -1865,7 +1910,7 @@ export function BusinessPlanForm({ onExport, isExporting, initialValues, initial
                   </>
                 )}
 
-                <div className="mt-4 p-4 rounded bg-muted grid grid-cols-2 gap-x-8 gap-y-2">
+                <div className="mt-4 rounded bg-muted p-3 grid sm:grid-cols-2 gap-x-8 gap-y-2">
                   <div className="flex justify-between text-sm"><span>Salaires Bruts :</span><span className="font-medium">{formatCurrency(y1.totalGrossSalary)}</span></div>
                   <div className="flex justify-between text-sm text-muted-foreground"><span>CNSS ({data.socialChargesRate}%) :</span><span>{formatCurrency(y1.cnss)}</span></div>
                   {applyTns && (
@@ -1873,7 +1918,7 @@ export function BusinessPlanForm({ onExport, isExporting, initialValues, initial
                   )}
                   <div className="flex justify-between text-sm text-muted-foreground"><span>TFP ({data.tfpRate}%) :</span><span>{formatCurrency(y1.tfp)}</span></div>
                   <div className="flex justify-between text-sm text-muted-foreground"><span>FOPROLOS ({data.foprolosRate}%) :</span><span>{formatCurrency(y1.foprolos)}</span></div>
-                  <div className="flex justify-between font-bold border-t mt-2 pt-2 col-span-2"><span>COÛT TOTAL PERSONNEL ANNUEL :</span><span>{formatCurrency(y1.personnelCost)}</span></div>
+                  <div className="flex justify-between font-bold border-t mt-2 pt-2 sm:col-span-2"><span>COÛT TOTAL PERSONNEL ANNUEL :</span><span>{formatCurrency(y1.personnelCost)}</span></div>
                 </div>
               </CardContent>
             </Card>
@@ -1883,21 +1928,21 @@ export function BusinessPlanForm({ onExport, isExporting, initialValues, initial
               <Card>
                 <CardHeader><CardTitle>4. Charges Extérieures (Projections)</CardTitle></CardHeader>
                 <CardContent>
-                  <div className="overflow-x-auto rounded-lg border">
-                    <Table className="min-w-[720px] text-xs">
+                  <div className="min-w-0">
+                    <Table scrollLabel="Charges extérieures par exercice, en TND" comparison="annual" className="text-sm">
                       <TableHeader>
-                        <TableRow className="bg-muted/50">
-                          <TableHead className="w-[200px] sticky left-0 bg-background z-10 border-r">Services & Autres</TableHead>
+                        <TableRow className="">
+                          <TableHead className=" border-r">Services & Autres</TableHead>
                           <TableHead className="w-[100px]">Base Annuelle Y1</TableHead>
                           {operatingYears.map((_, i) => (
-                            <TableHead key={i} className="text-right whitespace-nowrap px-2 border-r last:border-r-0 text-[10px]">An {i + 1}</TableHead>
+                            <TableHead key={i} className="text-right whitespace-nowrap px-2 border-r last:border-r-0 text-xs">An {i + 1}</TableHead>
                           ))}
                         </TableRow>
                       </TableHeader>
                       <TableBody>
                         {(Object.keys(chargeLabels) as Array<keyof typeof data.externalCharges>).map((key) => (
                           <TableRow key={key}>
-                            <TableCell className="sticky left-0 bg-background z-10 border-r font-medium text-[10px]">{chargeLabels[key]}</TableCell>
+                            <TableCell className=" border-r font-medium text-xs">{chargeLabels[key]}</TableCell>
                             <TableCell>
                               <MonetaryInput
                                 value={data.externalCharges[key]}
@@ -1905,12 +1950,12 @@ export function BusinessPlanForm({ onExport, isExporting, initialValues, initial
                                   const newCharges: ExternalCharges = { ...data.externalCharges, [key]: v };
                                   updateField('externalCharges', newCharges);
                                 }}
-                                className="h-7 text-[10px] w-20"
+                                className="h-10 w-full text-sm"
                               />
                             </TableCell>
                             {operatingYears.map((y, i) => {
                               const growth = Math.pow(1 + (data.expensesGrowthRate || 0) / 100, i);
-                              return <TableCell key={i} className="text-right text-[10px] border-r last:border-r-0">{formatCurrency(data.externalCharges[key] * growth)}</TableCell>
+                              return <TableCell key={i} className="text-right text-xs border-r last:border-r-0">{formatCurrency(data.externalCharges[key] * growth)}</TableCell>
                             })}
                           </TableRow>
                         ))}
@@ -1979,11 +2024,11 @@ export function BusinessPlanForm({ onExport, isExporting, initialValues, initial
                 </CardDescription>
               </CardHeader>
               <CardContent>
-                <div className="overflow-x-auto rounded-lg border">
-                  <Table className="min-w-[1100px] text-xs">
+                <div className="min-w-0">
+                  <Table scrollLabel="Amortissements par exercice, en TND" comparison="annual" className="text-sm">
                     <TableHeader>
-                      <TableRow className="bg-muted/50">
-                        <TableHead className="w-[240px] sticky left-0 bg-background z-10 border-r">Équipement</TableHead>
+                      <TableRow className="">
+                        <TableHead className=" border-r">Équipement</TableHead>
                         <TableHead className="text-right w-[140px]">Valeur HT</TableHead>
                         {operatingYears.map((_, i) => (
                           <TableHead key={i} className="text-right whitespace-nowrap px-4 border-r last:border-r-0">Amort. An {i + 1}</TableHead>
@@ -1994,7 +2039,7 @@ export function BusinessPlanForm({ onExport, isExporting, initialValues, initial
                       {results.detailedAmortization.map((item, i) => {
                         return (
                           <TableRow key={i}>
-                            <TableCell className="font-medium text-xs sticky left-0 bg-background z-10 border-r">{item.name}</TableCell>
+                            <TableCell className="font-medium text-xs border-r">{item.name}</TableCell>
                             <TableCell className="text-right text-xs">{formatCurrency(item.ht)}</TableCell>
                             {item.yearlyValues.map((val, idx) => (
                               <TableCell key={idx} className="text-right text-xs text-primary font-medium border-r last:border-r-0">{formatCurrency(val)}</TableCell>
@@ -2002,8 +2047,8 @@ export function BusinessPlanForm({ onExport, isExporting, initialValues, initial
                           </TableRow>
                         );
                       })}
-                      <TableRow className="bg-muted/50 font-bold">
-                        <TableCell className="sticky left-0 bg-muted/50 z-10 border-r">TOTAL</TableCell>
+                      <TableRow className=" font-bold">
+                        <TableCell className=" border-r">TOTAL</TableCell>
                         <TableCell className="text-right text-xs">{formatCurrency(results.detailedAmortization.reduce((sum, i) => sum + i.ht, 0))}</TableCell>
                         {operatingYears.map((y, idx) => (
                           <TableCell key={idx} className="text-right text-xs text-primary border-r last:border-r-0">{formatCurrency(y.amortization)}</TableCell>
@@ -2024,10 +2069,10 @@ export function BusinessPlanForm({ onExport, isExporting, initialValues, initial
             <Card>
               <CardHeader><CardTitle>7. Tableau des Charges Financières (Crédit)</CardTitle></CardHeader>
               <CardContent>
-                <div className="w-full overflow-x-auto rounded-lg border">
-                  <Table className="min-w-[640px] text-xs">
+                <div className="min-w-0">
+                  <Table scrollLabel="Échéancier du crédit, en TND" comparison="schedule" className="text-sm">
                     <TableHeader>
-                      <TableRow className="bg-muted/50">
+                      <TableRow className="">
                         <TableHead>Année</TableHead>
                         <TableHead className="text-right">Amort. Principal</TableHead>
                         <TableHead className="text-right">Intérêts</TableHead>
@@ -2064,7 +2109,7 @@ export function BusinessPlanForm({ onExport, isExporting, initialValues, initial
                             <span className="text-xl">⚠️</span>
                             <span>{w.message}</span>
                           </div>
-                          <Button size="sm" variant="ghost" className="h-6 text-xs hover:bg-yellow-200 dark:hover:bg-yellow-500/20" onClick={() => dismissWarning(w.id)}>Ignorer</Button>
+                          <Button size="sm" variant="ghost" className="text-xs" onClick={() => dismissWarning(w.id)}>Ignorer</Button>
                         </div>
                       ))}
                     </div>
@@ -2072,11 +2117,12 @@ export function BusinessPlanForm({ onExport, isExporting, initialValues, initial
                 </div>
               </CardHeader>
               <CardContent className="pt-6">
-                <div className="w-full overflow-x-auto rounded-lg border">
-                  <Table className="w-full min-w-[1050px] text-xs">
+                <p className="mb-2 text-xs text-muted-foreground xl:hidden">Faites défiler le tableau pour comparer les exercices.</p>
+                <div className="min-w-0">
+                  <Table scrollLabel="Exploitation prévisionnelle par exercice" comparison="annual" className="bpg-operating-table text-sm">
                     <TableHeader>
-                      <TableRow className="bg-muted/50">
-                        <TableHead className="font-bold min-w-[250px] sticky left-0 bg-background z-10 border-r shadow-[2px_0_5px_rgba(0,0,0,0.05)]">Désignation (en TND)</TableHead>
+                      <TableRow className="">
+                        <TableHead className="font-bold border-r">Désignation (en TND)</TableHead>
                         {results.years.map((_, i) => (
                           <TableHead key={i} className="text-right font-bold whitespace-nowrap px-4 border-r last:border-r-0">
                             {data.includeYearZero ? (i === 0 ? "Année 0" : `Année ${i}`) : `Année ${i + 1}`}
@@ -2085,83 +2131,90 @@ export function BusinessPlanForm({ onExport, isExporting, initialValues, initial
                       </TableRow>
                     </TableHeader>
                     <TableBody>
-                      <TableRow className="font-bold text-primary bg-primary/5">
-                        <TableCell className="sticky left-0 bg-primary/5 z-20 border-r shadow-[2px_0_5px_rgba(0,0,0,0.05)]">CHIFFRE D'AFFAIRES (Ventes)</TableCell>
+                      <TableRow className="font-bold text-primary">
+                        <TableCell className=" border-r">CHIFFRE D'AFFAIRES (Ventes)</TableCell>
                         {results.years.map((y, i) => <TableCell key={i} className="text-right border-r last:border-r-0 p-0">
                           <MonetaryInput
                             className="h-full w-full border-0 bg-transparent text-right font-bold focus:ring-0"
+                            aria-label={`Chiffre d’affaires · An ${data.includeYearZero ? i : i + 1} (TND)`}
                             value={y.turnover}
                             onChange={(v) => updateYearlyProjection(i, 'turnover', v)}
                           />
                         </TableCell>)}
                       </TableRow>
                       <TableRow>
-                        <TableCell className="sticky left-0 bg-background z-20 border-r shadow-[2px_0_5px_rgba(0,0,0,0.05)]">Achats Matières Premières</TableCell>
+                        <TableCell className=" border-r">Achats Matières Premières</TableCell>
                         {results.years.map((y, i) => <TableCell key={i} className="text-right border-r last:border-r-0 p-0">
                           <div className="flex items-center justify-end px-2 h-full text-muted-foreground">
                             ( <MonetaryInput
                               className="h-full w-full max-w-[100px] border-0 bg-transparent text-right text-foreground p-0 focus:ring-0"
-                              value={y.materialsCost}
+                              aria-label={`Matières premières · An ${data.includeYearZero ? i : i + 1} (TND)`}
+                            value={y.materialsCost}
                               onChange={(v) => updateYearlyProjection(i, 'materialsCost', v)}
                             /> )
                           </div>
                         </TableCell>)}
                       </TableRow>
                       <TableRow>
-                        <TableCell className="sticky left-0 bg-background z-20 border-r shadow-[2px_0_5px_rgba(0,0,0,0.05)]">Charges de Personnel (Salaires + Charges Sociales)</TableCell>
+                        <TableCell className=" border-r">Charges de Personnel (Salaires + Charges Sociales)</TableCell>
                         {results.years.map((y, i) => <TableCell key={i} className="text-right border-r last:border-r-0 p-0">
                           <div className="flex items-center justify-end px-2 h-full text-muted-foreground">
                             ( <MonetaryInput
                               className="h-full w-full max-w-[100px] border-0 bg-transparent text-right text-foreground p-0 focus:ring-0"
-                              value={y.personnelCost}
+                              aria-label={`Charges de personnel · An ${data.includeYearZero ? i : i + 1} (TND)`}
+                            value={y.personnelCost}
                               onChange={(v) => updateYearlyProjection(i, 'personnelCost', v)}
                             /> )
                           </div>
                         </TableCell>)}
                       </TableRow>
                       <TableRow>
-                        <TableCell className="sticky left-0 bg-background z-20 border-r shadow-[2px_0_5px_rgba(0,0,0,0.05)]">Services Extérieurs</TableCell>
+                        <TableCell className=" border-r">Services Extérieurs</TableCell>
                         {results.years.map((y, i) => <TableCell key={i} className="text-right border-r last:border-r-0 p-0">
                           <div className="flex items-center justify-end px-2 h-full text-muted-foreground">
                             ( <MonetaryInput
                               className="h-full w-full max-w-[100px] border-0 bg-transparent text-right text-foreground p-0 focus:ring-0"
-                              value={y.servicesExterieursTotal}
+                              aria-label={`Services extérieurs · An ${data.includeYearZero ? i : i + 1} (TND)`}
+                            value={y.servicesExterieursTotal}
                               onChange={(v) => updateYearlyProjection(i, 'servicesExterieursTotal', v)}
                             /> )
                           </div>
                         </TableCell>)}
                       </TableRow>
                       <TableRow>
-                        <TableCell className="sticky left-0 bg-background z-20 border-r shadow-[2px_0_5px_rgba(0,0,0,0.05)]">Autres Services Extérieurs</TableCell>
+                        <TableCell className=" border-r">Autres Services Extérieurs</TableCell>
                         {results.years.map((y, i) => <TableCell key={i} className="text-right border-r last:border-r-0 p-0">
                           <div className="flex items-center justify-end px-2 h-full text-muted-foreground">
                             ( <MonetaryInput
                               className="h-full w-full max-w-[100px] border-0 bg-transparent text-right text-foreground p-0 focus:ring-0"
-                              value={y.autresServicesExterieursTotal}
+                              aria-label={`Autres services extérieurs · An ${data.includeYearZero ? i : i + 1} (TND)`}
+                            value={y.autresServicesExterieursTotal}
                               onChange={(v) => updateYearlyProjection(i, 'autresServicesExterieursTotal', v)}
                             /> )
                           </div>
                         </TableCell>)}
                       </TableRow>
                       <TableRow>
-                        <TableCell className="sticky left-0 bg-background z-20 border-r shadow-[2px_0_5px_rgba(0,0,0,0.05)]">Charges Financières</TableCell>
+                        <TableCell className=" border-r">Charges Financières</TableCell>
                         {results.years.map((y, i) => <TableCell key={i} className="text-right border-r last:border-r-0 p-0">
                           <div className="flex items-center justify-end px-2 h-full text-muted-foreground">
                             ( <MonetaryInput
                               className="h-full w-full max-w-[100px] border-0 bg-transparent text-right text-foreground p-0 focus:ring-0"
-                              value={y.financialCharges}
+                              aria-label={`Charges financières · An ${data.includeYearZero ? i : i + 1} (TND)`}
+                            value={y.financialCharges}
                               onChange={(v) => updateYearlyProjection(i, 'financialCharges', v)}
                             /> )
                           </div>
                         </TableCell>)}
                       </TableRow>
                       <TableRow>
-                        <TableCell className="sticky left-0 bg-background z-20 border-r shadow-[2px_0_5px_rgba(0,0,0,0.05)]">Amortissements</TableCell>
+                        <TableCell className=" border-r">Amortissements</TableCell>
                         {results.years.map((y, i) => <TableCell key={i} className="text-right border-r last:border-r-0 p-0">
                           <div className="flex items-center justify-end px-2 h-full text-muted-foreground">
                             ( <MonetaryInput
                               className="h-full w-full max-w-[100px] border-0 bg-transparent text-right text-foreground p-0 focus:ring-0"
-                              value={y.amortization}
+                              aria-label={`Amortissements · An ${data.includeYearZero ? i : i + 1} (TND)`}
+                            value={y.amortization}
                               onChange={(v) => updateYearlyProjection(i, 'amortization', v)}
                             /> )
                           </div>
@@ -2170,20 +2223,20 @@ export function BusinessPlanForm({ onExport, isExporting, initialValues, initial
 
 
                       <TableRow className="font-semibold bg-red-500/10 dark:bg-red-500/15">
-                        <TableCell className="sticky left-0 bg-red-500/10 dark:bg-red-500/15 z-20 border-r shadow-[2px_0_5px_rgba(0,0,0,0.05)]">TOTAL DES CHARGES</TableCell>
+                        <TableCell className=" bg-red-500/10 dark:bg-red-500/15 border-r">TOTAL DES CHARGES</TableCell>
                         {results.years.map((y, i) => <TableCell key={i} className="text-right border-r last:border-r-0 text-red-700 dark:text-red-300">({formatCurrency(y.totalExpenses)})</TableCell>)}
                       </TableRow>
                       <TableRow className="font-semibold border-t">
-                        <TableCell className="sticky left-0 bg-background z-20 border-r shadow-[2px_0_5px_rgba(0,0,0,0.05)]">RÉSULTAT AVANT IMPÔT</TableCell>
+                        <TableCell className=" border-r">RÉSULTAT AVANT IMPÔT</TableCell>
                         {results.years.map((y, i) => <TableCell key={i} className="text-right border-r last:border-r-0">{formatCurrency(y.preTaxIncome)}</TableCell>)}
                       </TableRow>
                       <TableRow className="text-muted-foreground text-xs italic">
-                        <TableCell className="sticky left-0 bg-background z-20 border-r shadow-[2px_0_5px_rgba(0,0,0,0.05)]">Impôt sur le bénéfice</TableCell>
+                        <TableCell className=" border-r">Impôt sur le bénéfice</TableCell>
                         {results.years.map((y, i) => <TableCell key={i} className="text-right border-r last:border-r-0">({formatCurrency(y.totalTaxes)})</TableCell>)}
                       </TableRow>
                       <TableRow className="h-4"></TableRow>
                       <TableRow className="border-t">
-                        <TableCell className="italic text-muted-foreground sticky left-0 bg-background z-20 border-r shadow-[2px_0_5px_rgba(0,0,0,0.05)]">RÉSULTAT NET (Bénéfice)</TableCell>
+                        <TableCell className="italic text-muted-foreground border-r">RÉSULTAT NET (Bénéfice)</TableCell>
                         {results.years.map((y, i) => (
                           <TableCell key={i} className={`text-right text-base font-bold border-r last:border-r-0 ${y.netResult > 0 ? 'text-green-700 dark:text-green-400' : 'text-red-700 dark:text-red-400'}`}>
                             {formatCurrency(y.netResult)}
@@ -2191,31 +2244,31 @@ export function BusinessPlanForm({ onExport, isExporting, initialValues, initial
                         ))}
                       </TableRow>
                       <TableRow>
-                        <TableCell className="sticky left-0 bg-background z-20 border-r shadow-[2px_0_5px_rgba(0,0,0,0.05)]">Variation du BFR</TableCell>
+                        <TableCell className=" border-r">Variation du BFR</TableCell>
                         {results.years.map((y, i) => <TableCell key={i} className="text-right border-r last:border-r-0">{formatCurrency(y.variationBFR)}</TableCell>)}
                       </TableRow>
                       <TableRow>
-                        <TableCell className="sticky left-0 bg-background z-20 border-r shadow-[2px_0_5px_rgba(0,0,0,0.05)]">Investissement Initial (Flux)</TableCell>
+                        <TableCell className=" border-r">Investissement Initial (Flux)</TableCell>
                         {results.years.map((y, i) => <TableCell key={i} className="text-right border-r last:border-r-0">{formatCurrency(y.initialInvestment)}</TableCell>)}
                       </TableRow>
                       <TableRow>
-                        <TableCell className="font-bold sticky left-0 bg-background z-20 border-r shadow-[2px_0_5px_rgba(0,0,0,0.05)]">CASH FLOW NET</TableCell>
+                        <TableCell className="font-bold border-r">CASH FLOW NET</TableCell>
                         {results.years.map((y, i) => <TableCell key={i} className="text-right font-bold border-r last:border-r-0">{formatCurrency(y.netCashFlow)}</TableCell>)}
                       </TableRow>
                       <TableRow>
-                        <TableCell className="sticky left-0 bg-background z-20 border-r shadow-[2px_0_5px_rgba(0,0,0,0.05)]">Capacité d'Autofinancement (CAF)</TableCell>
+                        <TableCell className=" border-r">Capacité d'Autofinancement (CAF)</TableCell>
                         {results.years.map((y, i) => <TableCell key={i} className="text-right border-r last:border-r-0">{formatCurrency(y.cashFlow)}</TableCell>)}
                       </TableRow>
                       <TableRow>
-                        <TableCell className="sticky left-0 bg-background z-20 border-r shadow-[2px_0_5px_rgba(0,0,0,0.05)]">Taux d'actualisation</TableCell>
+                        <TableCell className=" border-r">Taux d'actualisation</TableCell>
                         {results.years.map((y, i) => <TableCell key={i} className="text-right border-r last:border-r-0">{data.discountRate ?? 12}%</TableCell>)}
                       </TableRow>
-                      <TableRow className="font-bold bg-green-500/10 dark:bg-green-500/15">
-                        <TableCell className="text-green-700 dark:text-green-300 underline decoration-double sticky left-0 bg-green-500/10 dark:bg-green-500/15 z-20 border-r shadow-[2px_0_5px_rgba(0,0,0,0.05)]">CASH FLOW ACTUALISÉ</TableCell>
+                      <TableRow className="font-bold">
+                        <TableCell className="text-green-700 dark:text-green-300 underline decoration-double border-r">CASH FLOW ACTUALISÉ</TableCell>
                         {results.years.map((y, i) => <TableCell key={i} className="text-right text-green-700 dark:text-green-300 border-r last:border-r-0">{formatCurrency(y.discountedCashFlow)}</TableCell>)}
                       </TableRow>
-                      <TableRow className="font-bold bg-green-500/15 dark:bg-green-500/20">
-                        <TableCell className="text-green-800 dark:text-green-200 sticky left-0 bg-green-500/15 dark:bg-green-500/20 z-20 border-r shadow-[2px_0_5px_rgba(0,0,0,0.05)]">CUMUL CASH FLOW ACTUALISÉ</TableCell>
+                      <TableRow className="font-bold">
+                        <TableCell className="text-green-800 dark:text-green-200 border-r">CUMUL CASH FLOW ACTUALISÉ</TableCell>
                         {results.years.map((y, i) => <TableCell key={i} className="text-right text-green-800 dark:text-green-200 border-r last:border-r-0">{formatCurrency(y.cumulativeDiscountedCashFlow)}</TableCell>)}
                       </TableRow>
                     </TableBody>
@@ -2236,8 +2289,8 @@ export function BusinessPlanForm({ onExport, isExporting, initialValues, initial
                 </CardDescription>
               </CardHeader>
               <CardContent className="pt-6">
-                <div className="w-full overflow-x-auto rounded-lg border bg-background">
-                  <Table className="w-full">
+                <div className="min-w-0">
+                  <Table scrollLabel="Résultats de l’année de croisière, en TND" className="w-full">
                     <TableHeader>
                       <TableRow className="bg-muted/50">
                         <TableHead className="font-bold">Désignation (en TND)</TableHead>
@@ -2395,12 +2448,12 @@ export function BusinessPlanForm({ onExport, isExporting, initialValues, initial
                 </CardHeader>
                 <div className="h-[400px] w-full mt-4">
                   <ResponsiveContainer width="100%" height="100%">
-                    <AreaChart data={results.cvpData} margin={{ top: 10, right: 30, left: 20, bottom: 20 }}>
+                    <AreaChart accessibilityLayer data={results.cvpData} margin={{ top: 10, right: isMobile ? 12 : 30, left: isMobile ? 0 : 20, bottom: 20 }}>
                       <CartesianGrid strokeDasharray="3 3" vertical={false} stroke={chartGridColor} />
                       <XAxis dataKey="percentage" fontSize={12} unit="%" stroke={chartTickColor} tick={{ fill: chartTickColor }} label={{ value: 'Niveau d\'Activité (%)', position: 'insideBottom', offset: -10, fontSize: 10, fill: chartTickColor }} />
-                      <YAxis fontSize={12} stroke={chartTickColor} tick={{ fill: chartTickColor }} tickFormatter={(val) => `${(val / 1000).toFixed(0)}k`} />
-                      <Tooltip formatter={(value: number) => formatCurrency(value)} contentStyle={chartTooltipStyle} />
-                      <Legend verticalAlign="top" height={36} wrapperStyle={{ color: chartTickColor, fontSize: 12 }} />
+                      <YAxis width={isMobile ? 43 : 60} fontSize={12} stroke={chartTickColor} tick={{ fill: chartTickColor }} tickFormatter={(val) => `${(val / 1000).toFixed(0)}k`} />
+                      <Tooltip trigger={isMobile ? "click" : "hover"} formatter={(value: number) => formatCurrency(value)} contentStyle={chartTooltipStyle} />
+                      <Legend verticalAlign="top" wrapperStyle={{ color: chartTickColor, fontSize: 12 }} />
                       <Area type="monotone" dataKey="revenue" name="Chiffre d'Affaires" stroke="#3B82F6" fill="#3B82F6" fillOpacity={0.1} strokeWidth={2} />
                       <Area type="monotone" dataKey="totalCosts" name="Coûts Totaux (Fixes + Var)" stroke="#EF4444" fill="#EF4444" fillOpacity={0.1} strokeWidth={2} />
                       <Line type="monotone" dataKey="fixedCosts" name="Frais Fixes" stroke="#94A3B8" strokeDasharray="5 5" dot={false} strokeWidth={2} />
@@ -2416,12 +2469,12 @@ export function BusinessPlanForm({ onExport, isExporting, initialValues, initial
                 </CardHeader>
                 <div className="h-[400px] w-full mt-4">
                   <ResponsiveContainer width="100%" height="100%">
-                    <LineChart data={results.breakEvenEvolution} margin={{ top: 10, right: 30, left: 20, bottom: 20 }}>
+                    <LineChart accessibilityLayer data={results.breakEvenEvolution} margin={{ top: 10, right: isMobile ? 12 : 30, left: isMobile ? 0 : 20, bottom: 20 }}>
                       <CartesianGrid strokeDasharray="3 3" vertical={false} stroke={chartGridColor} />
                       <XAxis dataKey="year" tickFormatter={(val) => `An ${val}`} fontSize={12} stroke={chartTickColor} tick={{ fill: chartTickColor }} />
-                      <YAxis fontSize={12} stroke={chartTickColor} tick={{ fill: chartTickColor }} tickFormatter={(val) => `${(val / 1000).toFixed(0)}k`} />
-                      <Tooltip formatter={(value: number) => formatCurrency(value)} contentStyle={chartTooltipStyle} />
-                      <Legend verticalAlign="top" height={36} wrapperStyle={{ color: chartTickColor, fontSize: 12 }} />
+                      <YAxis width={isMobile ? 43 : 60} fontSize={12} stroke={chartTickColor} tick={{ fill: chartTickColor }} tickFormatter={(val) => `${(val / 1000).toFixed(0)}k`} />
+                      <Tooltip trigger={isMobile ? "click" : "hover"} formatter={(value: number) => formatCurrency(value)} contentStyle={chartTooltipStyle} />
+                      <Legend verticalAlign="top" wrapperStyle={{ color: chartTickColor, fontSize: 12 }} />
                       <Line type="monotone" dataKey="turnover" name="Chiffre d'Affaires" stroke="#10B981" strokeWidth={3} dot={{ r: 6 }} activeDot={{ r: 8 }} />
                       <Line type="monotone" dataKey="breakEvenPoint" name="CA Critique (Point Mort)" stroke="#F59E0B" strokeWidth={3} strokeDasharray="8 4" dot={{ r: 6 }} />
                     </LineChart>
@@ -2437,7 +2490,7 @@ export function BusinessPlanForm({ onExport, isExporting, initialValues, initial
                 <CardHeader className="p-0 pb-6 border-b mb-6">
                   <div className="flex flex-col md:flex-row md:items-center justify-between gap-4">
                     <CardTitle className="text-base font-bold text-primary uppercase tracking-wider">Évolution de la Rentabilité (CA vs Résultat Net)</CardTitle>
-                    <div className="flex gap-4 text-xs font-semibold">
+                    <div className="flex flex-wrap gap-3 text-xs font-semibold">
                       <div className="flex items-center gap-1.5"><div className="w-3 h-3 rounded-full bg-[#0A192F] dark:bg-primary"></div> CA</div>
                       <div className="flex items-center gap-1.5"><div className="w-3 h-3 rounded-full bg-[#3D6246] dark:bg-secondary"></div> Résultat Net</div>
                     </div>
@@ -2445,11 +2498,12 @@ export function BusinessPlanForm({ onExport, isExporting, initialValues, initial
                 </CardHeader>
                 <div className="h-[450px] w-full">
                   <ResponsiveContainer width="100%" height="100%">
-                    <BarChart data={operatingYears.map((y, i) => ({ name: `An ${i + 1}`, CA: y.turnover, Net: y.netResult }))} margin={{ top: 20, right: 30, left: 20, bottom: 5 }}>
+                    <BarChart accessibilityLayer data={operatingYears.map((y, i) => ({ name: `An ${i + 1}`, CA: y.turnover, Net: y.netResult }))} margin={{ top: 20, right: isMobile ? 12 : 30, left: isMobile ? 0 : 20, bottom: 5 }}>
                       <CartesianGrid strokeDasharray="3 3" vertical={false} stroke={chartGridColor} />
                       <XAxis dataKey="name" fontSize={12} axisLine={false} tickLine={false} dy={10} fontStyle="bold" tick={{ fill: chartTickColor }} />
-                      <YAxis fontSize={12} axisLine={false} tickLine={false} tick={{ fill: chartTickColor }} tickFormatter={(val) => `${(val / 1000).toFixed(0)}k`} />
+                      <YAxis width={isMobile ? 43 : 60} fontSize={12} axisLine={false} tickLine={false} tick={{ fill: chartTickColor }} tickFormatter={(val) => `${(val / 1000).toFixed(0)}k`} />
                       <Tooltip
+                        trigger={isMobile ? "click" : "hover"}
                         contentStyle={chartTooltipStyle}
                         itemStyle={{ fontWeight: 'bold' }}
                         formatter={(value: number) => [formatCurrency(value), ""]}
@@ -2466,7 +2520,7 @@ export function BusinessPlanForm({ onExport, isExporting, initialValues, initial
                 <CardHeader className="p-0 pb-6 border-b mb-6">
                   <div className="flex flex-col md:flex-row md:items-center justify-between gap-4">
                     <CardTitle className="text-base font-bold text-primary uppercase tracking-wider">Courbe de Récupération & Cash Flow Cumulé</CardTitle>
-                    <div className="flex gap-4 text-xs font-semibold">
+                    <div className="flex flex-wrap gap-3 text-xs font-semibold">
                       <div className="flex items-center gap-1.5"><div className="w-4 h-4 rounded bg-[#3D6246]/10 border border-[#3D6246]"></div> Flux Cumulés</div>
                       <div className="flex items-center gap-1.5"><div className="w-8 h-0 border-t-2 border-dashed border-[#D9A05B]"></div> Investissement</div>
                     </div>
@@ -2474,7 +2528,7 @@ export function BusinessPlanForm({ onExport, isExporting, initialValues, initial
                 </CardHeader>
                 <div className="h-[450px] w-full">
                   <ResponsiveContainer width="100%" height="100%">
-                    <AreaChart data={results.cumulativeCFSeries.map(s => ({ ...s, name: `An ${s.year}`, investment: results.summary.totalInvestment }))} margin={{ top: 20, right: 30, left: 20, bottom: 5 }}>
+                    <AreaChart accessibilityLayer data={results.cumulativeCFSeries.map(s => ({ ...s, name: `An ${s.year}`, investment: results.summary.totalInvestment }))} margin={{ top: 20, right: isMobile ? 12 : 30, left: isMobile ? 0 : 20, bottom: 5 }}>
                       <defs>
                         <linearGradient id="colorCF" x1="0" y1="0" x2="0" y2="1">
                           <stop offset="5%" stopColor="#3D6246" stopOpacity={0.4} />
@@ -2483,8 +2537,9 @@ export function BusinessPlanForm({ onExport, isExporting, initialValues, initial
                       </defs>
                       <CartesianGrid strokeDasharray="3 3" vertical={false} stroke={chartGridColor} />
                       <XAxis dataKey="name" fontSize={12} axisLine={false} tickLine={false} dy={10} fontStyle="bold" tick={{ fill: chartTickColor }} />
-                      <YAxis fontSize={12} axisLine={false} tickLine={false} tick={{ fill: chartTickColor }} tickFormatter={(val) => `${(val / 1000).toFixed(0)}k`} />
+                      <YAxis width={isMobile ? 43 : 60} fontSize={12} axisLine={false} tickLine={false} tick={{ fill: chartTickColor }} tickFormatter={(val) => `${(val / 1000).toFixed(0)}k`} />
                       <Tooltip
+                        trigger={isMobile ? "click" : "hover"}
                         contentStyle={chartTooltipStyle}
                         formatter={(value: number) => [formatCurrency(value), ""]}
                       />
@@ -2520,7 +2575,7 @@ export function BusinessPlanForm({ onExport, isExporting, initialValues, initial
           <div className="space-y-6">
             {renderSection("creditRationale", "Motif du recours au crédit", "Pourquoi votre projet a-t-il besoin de ce prêt ?", "Confirmez ici le motif général qui figurera dans la rubrique Crédit du dossier bancaire.")}
             {renderSection("conclusion", "Conclusion Générale", "Synthèse globale du projet...", "Une synthèse professionnelle des points clés du projet.")}
-            {renderSection("editorAdvice", "Avis du Rédacteur", "Recommandations et avis technique...", "L'avis critique et les recommandations stratégiques du rédacteur.")}
+            {renderSection("editorAdvice", "Avis du conseiller", "Recommandations et avis technique...", "L’avis critique et les recommandations stratégiques du conseiller.")}
 
             {data.importedNumberReview?.length > 0 && <section id="imported-number-review" tabIndex={-1} className="space-y-2 rounded-lg border p-4">
               <h3 className="font-semibold">Montants historiques à vérifier</h3>
@@ -2538,7 +2593,7 @@ export function BusinessPlanForm({ onExport, isExporting, initialValues, initial
             </div>
 
             {/* Relecture financière */}
-            <div className="mt-6 p-5 rounded-xl border border-violet-200 bg-gradient-to-br from-violet-50/60 to-indigo-50/60 dark:from-violet-950/20 dark:to-indigo-950/20 dark:border-violet-800/40">
+            <div className="mt-6 rounded-xl border bg-[var(--bpg-action-tint)] p-4 sm:p-5">
               <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
                 <div>
                   <h4 className="font-semibold text-foreground">Analyse bancaire et relecture</h4>
@@ -2559,7 +2614,7 @@ export function BusinessPlanForm({ onExport, isExporting, initialValues, initial
               <div className="flex flex-wrap justify-center gap-2">
                 {([["pdf", "PDF modifiable"], ["pdf-share", "PDF de présentation"], ["docx", "Word"], ["json", "JSON"]] as const).map(([format, label]) =>
                   <Button key={format} type="button" variant={format === "pdf" ? "default" : "outline"} onClick={() => void handleExportClick(format)}
-                    disabled={isExporting !== null || capturingFor !== null} className="gap-2">
+                    disabled={isExporting !== null || capturingFor !== null} aria-busy={capturingFor === format || isExporting === format} className="gap-2">
                     {capturingFor === format || isExporting === format ? <Loader2 className="h-4 w-4 animate-spin" /> : <Download className="h-4 w-4" />}{label}
                   </Button>)}
               </div>
@@ -2648,72 +2703,30 @@ export function BusinessPlanForm({ onExport, isExporting, initialValues, initial
                   </p>
                 </div>
               </div>
-              <button
-                type="button"
-                onClick={onExitDemoMode}
-                className="shrink-0 rounded-md bg-amber-600 hover:bg-amber-700 text-white text-xs font-semibold px-3 py-2 transition-colors"
-              >
+              <Button type="button" variant="outline" size="sm" onClick={onExitDemoMode}>
                 Quitter l’exemple
-              </button>
+              </Button>
             </div>
           )}
           {renderStep()}
-          {/* ── Navigation ── */}
-          <div className="flex items-center justify-between mt-8 pt-6 border-t border-white/[0.06]">
-            {/* Précédent */}
-            <button
-              onClick={prevStep}
-              disabled={currentStep === 1}
-              className={cn(
-                "group flex items-center gap-2.5 px-5 py-2.5 rounded-xl text-sm font-semibold transition-all duration-200",
-                currentStep === 1
-                  ? "glass border border-border text-foreground/60 cursor-not-allowed"
-                  : "glass border border-white/10 text-foreground/70 hover:text-foreground hover:border-white/20 hover:-translate-x-0.5"
-              )}
-            >
-              <ArrowLeft className="h-4 w-4 transition-transform group-hover:-translate-x-0.5" />
-              Précédent
-            </button>
-
-            {/* Step counter */}
-            <div className="flex flex-col items-center gap-1">
-              <span className="text-xs text-foreground/30 font-medium">
-                {currentStep} / {STEPS.length}
-              </span>
-              <div className="flex gap-1">
-                {STEPS.map((s) => (
-                  <button
-                    key={s.id}
-                    onClick={() => handleStepClick(s.id)}
-                    title={s.title}
-                    className={cn(
-                      "h-1 rounded-full transition-all duration-300",
-                      s.id === currentStep
-                        ? "w-6 bg-gradient-to-r from-indigo-500 to-violet-500"
-                        : s.id < currentStep
-                        ? "w-2 bg-indigo-500/40 hover:bg-indigo-500/60 cursor-pointer"
-                        : "w-2 bg-white/20 hover:bg-white/30 cursor-pointer"
-                    )}
-                  />
-                ))}
-              </div>
-            </div>
-
-            {/* Suivant */}
+          <div className="bpg-form-navigation mt-8 grid grid-cols-2 items-center gap-3 border-t pt-5 md:grid-cols-3">
+            <Button type="button" variant="outline" className="justify-self-start" onClick={prevStep} disabled={currentStep === 1}>
+              <ArrowLeft /> Précédent
+            </Button>
+            <nav aria-label="Accès direct aux étapes" className="hidden min-w-0 flex-wrap justify-center md:flex">
+              {STEPS.map(step => (
+                <button key={step.id} type="button" aria-label={step.title} title={step.title}
+                  aria-current={currentStep === step.id ? "step" : undefined}
+                  className="bpg-step-shortcut grid min-h-6 min-w-5 place-items-center rounded"
+                  onClick={() => handleStepClick(step.id)}><span aria-hidden="true" /></button>
+              ))}
+            </nav>
             {currentStep < STEPS.length ? (
-              <button
-                onClick={nextStep}
-                className="group flex items-center gap-2.5 px-6 py-2.5 rounded-xl text-sm font-bold bg-gradient-to-r from-indigo-600 to-violet-600 text-white transition-all duration-200 hover:shadow-lg hover:shadow-indigo-500/25 hover:translate-x-0.5 btn-glow"
-              >
-                Suivant
-                <ArrowRight className="h-4 w-4 transition-transform group-hover:translate-x-0.5" />
-              </button>
+              <Button type="button" className="justify-self-end" onClick={nextStep}>
+                Suivant <ArrowRight />
+              </Button>
             ) : (
-              <div className="flex items-center gap-2 text-xs text-muted-foreground">
-                <span className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-green-500/10 text-green-600 dark:text-green-400 font-medium border border-green-500/20">
-                  Dernière étape
-                </span>
-              </div>
+              <span className="justify-self-end text-right text-sm text-muted-foreground">Dernière étape</span>
             )}
           </div>
         </CardContent>

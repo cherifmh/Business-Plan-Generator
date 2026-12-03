@@ -3,7 +3,7 @@ import type { BusinessPlanData } from "@/types/businessPlan";
 export const PROJECT_FILE_VERSION = "2.0.0";
 export const EXPORT_SCHEMA_VERSION = 2;
 export const FINANCIAL_RULES_VERSION = "2";
-export const PROMPT_CATALOGUE_VERSION = "2";
+export const PROMPT_CATALOGUE_VERSION = "3";
 export const MODEL_REFERENCE = "BTS – crédit supérieur à 30 000 TND";
 
 // Durant la première livraison, conservez l’enveloppe v1 des lecteurs historiques.

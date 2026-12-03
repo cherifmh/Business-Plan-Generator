@@ -5,38 +5,18 @@ import { cva, type VariantProps } from "class-variance-authority";
 import { cn } from "@/lib/utils";
 
 const buttonVariants = cva(
-  "inline-flex items-center justify-center gap-2 whitespace-nowrap rounded-md text-sm font-medium ring-offset-background transition-all focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 disabled:pointer-events-none disabled:cursor-not-allowed [&_svg]:pointer-events-none [&_svg]:size-4 [&_svg]:shrink-0",
+  "bpg-button inline-flex min-w-0 max-w-full items-center justify-center gap-2 whitespace-normal rounded-md text-center text-sm font-medium transition-colors focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--bpg-action-focus)] disabled:cursor-not-allowed disabled:border disabled:border-[var(--bpg-action-border)] disabled:bg-[var(--bpg-action-tint)] disabled:text-[var(--bpg-action-ink)] disabled:shadow-none motion-reduce:transition-none [&_svg]:pointer-events-none [&_svg]:size-4 [&_svg]:shrink-0",
   {
     variants: {
       variant: {
-        // Primary — midnight navy with 3D press effect (Stripe-style)
-        default:
-          "bg-primary text-primary-foreground font-semibold shadow-[0_2px_0_hsl(220_55%_5%)] hover:bg-primary/90 hover:shadow-[0_1px_0_hsl(220_55%_5%)] hover:translate-y-px active:shadow-none active:translate-y-0.5"
-          + " disabled:bg-muted disabled:text-foreground/70 disabled:border disabled:border-border disabled:shadow-none disabled:translate-y-0",
-        // Destructive
-        destructive:
-          "bg-destructive text-destructive-foreground hover:bg-destructive/90 shadow-sm"
-          + " disabled:bg-muted disabled:text-foreground/70 disabled:border disabled:border-border",
-        // Outline — clean border
-        outline:
-          "border border-input bg-background hover:bg-accent/10 hover:text-accent-foreground hover:border-accent/40 shadow-sm"
-          + " disabled:bg-muted disabled:text-foreground/70 disabled:border-border",
-        // Secondary — sovereign olive
-        secondary:
-          "bg-secondary text-secondary-foreground font-semibold hover:bg-secondary/85 shadow-sm"
-          + " disabled:bg-muted disabled:text-foreground/70 disabled:border disabled:border-border",
-        // Ghost
-        ghost: "hover:bg-foreground/[0.06] hover:text-foreground"
-          + " disabled:text-foreground/60",
-        // Link
-        link: "text-primary underline-offset-4 hover:underline"
-          + " disabled:text-foreground/60",
-        // Gold accent variant
-        gold:
-          "font-semibold shadow-sm hover:opacity-90"
-          + " [background:hsl(38_85%_52%)] [color:hsl(220_55%_10%)]"
-          + " hover:[background:hsl(38_75%_60%)]"
-          + " disabled:bg-muted disabled:text-foreground/70 disabled:shadow-none",
+        default: "bg-[var(--bpg-action)] font-semibold text-[var(--bpg-action-text)] shadow-sm enabled:hover:bg-[var(--bpg-action-hover)] enabled:active:shadow-inner",
+        destructive: "bg-[var(--bpg-action-danger)] text-[var(--bpg-action-danger-text)] enabled:hover:brightness-90 enabled:active:shadow-inner",
+        outline: "border border-[var(--bpg-action-border)] bg-[var(--bpg-action-surface)] text-[var(--bpg-action-ink)] hover:bg-[var(--bpg-action-tint)] enabled:active:shadow-inner",
+        secondary: "bg-[var(--bpg-action-tint)] font-semibold text-[var(--bpg-action-ink)] hover:bg-[var(--bpg-action-surface)] enabled:active:shadow-inner",
+        ghost: "text-[var(--bpg-action-ink)] hover:bg-[var(--bpg-action-tint)] enabled:active:shadow-inner",
+        dangerGhost: "text-[var(--bpg-action-danger)] hover:bg-[var(--bpg-action-tint)] enabled:active:shadow-inner",
+        link: "text-[var(--bpg-action)] underline-offset-4 hover:underline",
+        gold: "bg-accent font-semibold text-accent-foreground enabled:hover:brightness-95 enabled:active:shadow-inner",
       },
       size: {
         default: "h-10 px-4 py-2",

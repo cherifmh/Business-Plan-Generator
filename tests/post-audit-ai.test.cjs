@@ -5,13 +5,13 @@ const { buildSync } = require("esbuild");
 const { outputFiles: [bundle] } = buildSync({
   stdin: {
     loader: "ts", resolveDir: process.cwd(),
-    contents: 'export * from "./src/lib/ai/sectionDraft"; export * from "./src/lib/ai/sectionCatalogue";',
+    contents: 'export * from "./src/lib/ai/sectionDraft"; export * from "./src/lib/ai/sectionCatalogue"; export * from "./src/data/demoData"; export * from "./src/data/initialData";',
   },
   bundle: true, platform: "node", format: "cjs", write: false,
 });
 const compiled = { exports: {} };
 new Function("module", "require", bundle.text)(compiled, require);
-const { sectionCatalogue, prepareDraft, readDraft, makePrompt } = compiled.exports;
+const { sectionCatalogue, prepareDraft, readDraft, makePrompt, draftSettings, demoData, initialData } = compiled.exports;
 const proposal = (texte, faitsUtilises = ["brouillon"]) =>
   JSON.stringify({ statut: "proposition", texte, faitsUtilises, question: "" });
 
@@ -152,13 +152,13 @@ const fixtures = {
     missing: { strengths: "Atelier disponible" }, conflict: "Des impayés confirmés chez les fournisseurs menacent la production.",
   },
   conclusion: {
-    project: { projectDescription: "Fabrication de meubles", loanPurpose: "Acheter des machines", weaknesses: "Dépendance à la location" },
-    cite: ["description", "purpose", "weaknesses"], good: "Le projet fabrique des meubles. Il prévoit d’acheter des machines et dépend de la location du local.",
+    project: { projectDescription: "Fabrication de meubles", loanAmount: 60000, bankLoan: 60000, loanPurpose: "Acheter des machines", weaknesses: "Dépendance à la location" },
+    cite: ["description", "purpose", "weaknesses"], good: "Nous lançons notre activité de fabrication de meubles avec l’appui du financement sollicité pour équiper notre atelier.\n\nNous tenons compte de notre dépendance au local loué dans la préparation du démarrage.",
     missing: { promoterName: "Identité fictive" }, conflict: "Le crédit destiné à l’atelier a été approuvé par la BTS.",
   },
   editorAdvice: {
     project: { weaknesses: "Un devis reste à obtenir pour le matériel" },
-    cite: ["weaknesses"], good: "Le rédacteur recommande de vérifier le devis du matériel.",
+    cite: ["weaknesses", "incompleteProjection"], good: "Le matériel envisagé reste à documenter par un devis.\n\nLa visibilité sur l’investissement et les prévisions demeure insuffisante.\n\nEn l’état, l’avis sur la faisabilité est réservé.",
     missing: { promoterPhone: "00000000" }, conflict: "La BTS a accepté le financement du matériel.",
   },
 };
@@ -194,7 +194,8 @@ for (const [field, scenario] of Object.entries(fixtures)) {
 test("I01 : négations séparées et derja conservées sans inversion", () => {
   const note = "ما عناش ضمان مؤكد. Un recrutement est envisagé.";
   const { request } = prepareDraft("editorAdvice", "reformuler", note, {});
-  assert.equal(readDraft(proposal("Aucune garantie n’est confirmée. Un recrutement est envisagé."), request).statut, "proposition");
+  const retained = "Aucune garantie n’est confirmée.\n\nUn recrutement est envisagé.\n\nEn l’état des informations, l’avis sur la faisabilité est réservé.";
+  assert.equal(readDraft(proposal(retained), request).statut, "proposition");
   assert.throws(() => readDraft(proposal("La garantie est confirmée. Aucun recrutement n’est envisagé."), request), /confirmer/);
 });
 
@@ -227,4 +228,154 @@ test("I01 : un zéro de crédit divergent reste un conflit avant l’envoi", () 
   const { request, question } = prepareDraft("loanPurpose", "proposer", "", { ...credit, bankLoan: 0 });
   assert.equal(request, undefined);
   assert.match(question, /diffèrent/);
+});
+
+const atelier = {
+  ...demoData,
+  projectDescription: "Atelier de mobilier sur mesure pour les commerces.",
+  manufacturingProcess: "Découpe, assemblage et pose en atelier.",
+  strengths: "Équipement de découpe déjà disponible.",
+  weaknesses: "",
+  threats: "",
+  marketStudy: "Les commerçants interrogés recherchent du mobilier adaptable. Marge commerciale envisagée de 12,5 %.",
+};
+const favorable = "Au regard de l’équilibre du montage et des flux prévisionnels, l’étude émet un avis favorable au financement sollicité.";
+const reserved = "En l’état des informations, l’avis concernant le financement sollicité reste réservé.";
+const shopDescription = "L’activité de mobilier sur mesure s’appuie sur des équipements adaptés à la découpe et à l’assemblage.";
+const adviceText = (analysis, verdict, outlook = shopDescription) => [outlook, analysis, verdict].join("\n\n");
+const requestFor = (field, project = atelier) => prepareDraft(field, "proposer", "", project).request;
+const finance = (request, id) => request.faits.find(fact => fact.id === id)?.valeur;
+const allFacts = request => request.faits.map(fact => fact.id);
+
+test("Conclusion : voix, fait autorisé, réserves qualitatives et contrôle renforcé", () => {
+  const notes = "نصنعوا أثاث للحوانت. Aucune commande n’est confirmée. Équipement remis à neuf, budget de 10 000 TND.";
+  const { request } = prepareDraft("conclusion", "reformuler", notes, atelier);
+  const texte = "Nous préparons notre activité de mobilier destiné aux commerces en nous appuyant sur du matériel neuf.\n\nNous distinguons la demande potentielle de commandes confirmées : aucune commande n’est confirmée.";
+  const result = readDraft(proposal(texte.replace("matériel neuf", "matériel remis à neuf")), request);
+  assert.match(result.texte, /Nous préparons notre activité/);
+  assert.match(result.texte, /aucune commande n’est confirmée/);
+  assert.ok(result.pointsAVerifier.length);
+  assert.equal(finance(request, "brouillon"), notes);
+  assert.doesNotMatch(result.texte, /\d|TND/);
+});
+
+test("Conclusion : distingue les mots quantitatifs, les noms propres et les expressions usuelles", () => {
+  const request = requestFor("conclusion", { projectDescription: "Atelier de mobilier", products: [{ name: "Table Les Trois Chênes" }] });
+  const intro = "Nous travaillons sur notre offre, dont la Table Les Trois Chênes.";
+  const outro = "Nous prévoyons de remettre le matériel à neuf et de choisir nos matières premières pour notre atelier.";
+  assert.equal(readDraft(proposal(intro + "\n\n" + outro, ["products"]), request).statut, "proposition");
+  for (const addition of ["Nous prévoyons deux livraisons.", "Nous en finançons la moitié.", "Nous comptons investir mille dinars.", "Nous parlons de couverture et de VAN.", "Nous disposons d’une année pour réussir.", "Nous émettons un avis favorable au financement."]) {
+    assert.throws(() => readDraft(proposal(intro + "\n\n" + outro + " " + addition, ["products"]), request), /qualitative|confirmer|avis de financement/);
+  }
+  assert.throws(() => readDraft(proposal("Le promoteur propose la Table Les Trois Chênes.\n\nIl prévoit de remettre le matériel à neuf.", ["products"]), request), /au nom du promoteur/);
+});
+
+test("Avis : dossier rentable et équilibré, chiffres au millime et avis motivé", () => {
+  const request = requestFor("editorAdvice");
+  assert.equal(finance(request, "fundingGap"), "Montage initial · 0 TND");
+  assert.equal(finance(request, "debtMinimum"), "Année 1 · 3,589 fois");
+  const analysis = "En année 1, le résultat net prévisionnel atteint 32 183,058 TND et soutient le développement de l’activité. La couverture minimale du service de la dette se situe à 3,589 fois en année 1, ce qui renforce la capacité de remboursement attendue.";
+  const result = readDraft(proposal(adviceText(analysis, favorable), allFacts(request)), request);
+  assert.match(result.texte, /avis favorable au financement/);
+  assert.ok(result.pointsAVerifier.length);
+});
+
+test("Avis : une rentabilité plus faible est interprétée avec les réserves du dossier", () => {
+  const request = requestFor("editorAdvice", { ...atelier, externalCharges: { ...atelier.externalCharges, rent: 31000 } });
+  assert.equal(finance(request, "netResult"), "Année 1 · 14 583,058 TND");
+  const analysis = "Le résultat net prévisionnel limité à 14 583,058 TND en année 1 réduit la latitude pour absorber un recul des ventes.";
+  const verdict = "L’avis au financement est favorable sous réserve de confirmer les hypothèses de ventes.";
+  assert.match(readDraft(proposal(adviceText(analysis, verdict), allFacts(request)), request).texte, /favorable sous réserve/);
+});
+
+test("Avis : déficit récurrent et TRI non calculable sans transformer l’absence de calcul en zéro", () => {
+  const request = requestFor("editorAdvice", { ...atelier, rawMaterialsCostMode: "percentage", rawMaterialsCostPercentage: 120 });
+  assert.match(finance(request, "irr"), /non calculable/);
+  assert.match(finance(request, "persistentLoss"), /déficitaire/);
+  const analysis = "Le résultat net prévisionnel de -74 586,543 TND en année 3 traduit un déséquilibre durable. Le TRI est non calculable. Le remboursement souffre d’une couverture insuffisante sur toute la période d’échéances.";
+  const verdict = "Compte tenu des pertes et du risque sur le remboursement, l’avis est défavorable au financement sollicité.";
+  const result = readDraft(proposal(adviceText(analysis, verdict), allFacts(request)), request);
+  assert.match(result.texte, /avis est défavorable/);
+  assert.throws(() => readDraft(proposal(adviceText(analysis.replace("TRI est non calculable", "TRI est de 12,5 %"), verdict), allFacts(request)), request), /indicateur cité/);
+});
+
+test("Avis : une VAN positive n’efface pas le déficit de couverture au démarrage ou en fin d’horizon", () => {
+  const early = { ...atelier, loanDuration: 24, cruiseYearMode: "manual", cruiseYear: 3, manualProjections: { 0: { turnover: 75000 } } };
+  const late = { ...atelier, manualProjections: { 6: { turnover: 80000 } } };
+  for (const [project, year, ratio] of [[early, 1, "0,138"], [late, 7, "-2,622"]]) {
+    const request = requestFor("editorAdvice", project);
+    assert.match(finance(request, "npv"), /· \d/);
+    assert.equal(finance(request, "debtShortfall" + year), "Année " + year);
+    assert.equal(finance(request, "debtMinimum"), "Année " + year + " · " + ratio + " fois");
+    const conclusion = requestFor("conclusion", project);
+    assert.match(finance(conclusion, "repaymentRisk"), /insuffisante/);
+    assert.ok(!conclusion.faits.some(fact => fact.id === "debtMinimum" || fact.id === "npv"));
+    const analysis = `Malgré la VAN positive, la couverture du service de la dette est insuffisante en année ${year}. La couverture minimale est de ${ratio} fois en année ${year}.`;
+    const conditional = "Au regard des risques de remboursement, l’avis au financement est favorable sous réserve de sécuriser les échéances concernées.";
+    assert.equal(readDraft(proposal(adviceText(analysis, conditional), allFacts(request)), request).statut, "proposition");
+    assert.throws(() => readDraft(proposal(adviceText(analysis, favorable), allFacts(request)), request), /insuffisance financière/);
+    assert.throws(() => readDraft(proposal(adviceText("La VAN positive soutient la rentabilité attendue.", conditional), allFacts(request)), request), /couverture de la dette/);
+  }
+});
+
+test("Avis : dossier incomplet, chiffres contradictoires ou échéancier hors horizon", () => {
+  for (const project of [{ ...atelier, loanDuration: 0 }, { ...atelier, bankLoan: 42000 }, { ...atelier, projectionYears: 1 }]) {
+    const request = requestFor("editorAdvice", project);
+    assert.ok(finance(request, "incompleteProjection"));
+    const text = adviceText("Les données du remboursement restent à confirmer pour apprécier la capacité à honorer les engagements.", reserved);
+    assert.equal(readDraft(proposal(text, allFacts(request)), request).statut, "proposition");
+    assert.throws(() => readDraft(proposal(adviceText("Les données restent à confirmer.", favorable), allFacts(request)), request), /incomplètes/);
+  }
+  assert.match(finance(requestFor("editorAdvice", { ...atelier, bankLoan: 42000 }), "fundingConflict"), /contradictoires/);
+  assert.equal(finance(requestFor("editorAdvice", { ...atelier, bankLoan: 42000 }), "requestedLoan"), undefined);
+});
+
+test("Avis : le financement autonome et les données nulles ou négatives restent distincts", () => {
+  const ownFunds = { ...atelier, loanAmount: 0, bankLoan: 0, personalContribution: 75000 };
+  const request = requestFor("editorAdvice", ownFunds);
+  assert.ok(finance(request, "noLoan"));
+  assert.equal(finance(request, "purpose"), undefined);
+  assert.equal(finance(request, "debtMinimum"), undefined);
+  const analysis = "La structure du financement est équilibrée et soutient les prévisions d’exploitation.";
+  const verdict = "Au regard de cet équilibre, le projet paraît viable sur le plan économique.";
+  assert.equal(readDraft(proposal(adviceText(analysis, verdict), allFacts(request)), request).statut, "proposition");
+  assert.throws(() => readDraft(proposal(adviceText(analysis, favorable), allFacts(request)), request), /demande de crédit/);
+  const zero = requestFor("editorAdvice", { ...atelier, personalContribution: 0, manualProjections: { 0: { turnover: 0 } } });
+  assert.equal(finance(zero, "revenueStart"), "Année 1 · 0 TND");
+  assert.equal(finance(zero, "personalEquity"), "Montage initial · 0 TND");
+  assert.equal(finance(zero, "fundingGap"), "Montage initial · -15 000 TND");
+  assert.match(finance(zero, "netLoss"), /· -\d/);
+});
+
+test("Avis : rejette les montants, mesures, unités, exercices et décisions inventés", () => {
+  const request = requestFor("editorAdvice");
+  const outlook = "L’atelier s’appuie sur du matériel de découpe adapté à l’offre.";
+  for (const [analysis, error] of [
+    ["Le résultat net prévisionnel est de 32 183,059 TND en année 1.", /chiffre/],
+    ["La couverture minimale de la dette est de 3,588 fois en année 1.", /chiffre/],
+    ["Le TRI atteint 12,5 % sur les années 1 à 7.", /indicateur cité/],
+    ["L’annuité est de 11 952,852 TND par mois en année 1.", /chiffre/],
+    ["La couverture minimale du service de la dette est de 3,589 fois en année 7.", /indicateur cité/],
+    ["Le chiffre d’affaires prévu est de 214 358,881 TND en année 1.", /indicateur cité/],
+    ["En année 1, le chiffre d’affaires prévu est de 214 358,881 TND.", /indicateur cité/],
+    ["Le résultat net prévu est de -32 183,058 TND en année 1.", /chiffre/],
+    ["La banque a approuvé le financement.", /confirmer/],
+  ]) {
+    assert.throws(() => readDraft(proposal(adviceText(analysis, favorable, outlook), allFacts(request)), request), error);
+  }
+  assert.throws(() => readDraft(proposal(adviceText("La rentabilité paraît encourageante.", "Compte tenu des projections, l’avis est favorable au financement"), allFacts(request)), request), /explicite et complète/);
+});
+
+test("Requête : les faits restent ciblés, dédoublonnés et structurés par identifiant", () => {
+  const dossier = { ...atelier, promoterName: "PERSONNE FICTIVE", promoterAddress: "Adresse personnelle", promoterCin: "57012489", chartImages: { breakEven: "Image non pertinente" }, productsDescription: atelier.projectDescription, conclusion: "Conclusion antérieure" };
+  const conclusion = requestFor("conclusion", dossier);
+  const advice = requestFor("editorAdvice", dossier);
+  const compact = JSON.parse(makePrompt(advice).prompt);
+  assert.deepEqual(compact.faits.debtMinimum, ["Couverture minimale du service de la dette", "Année 1 · 3,589 fois"]);
+  assert.equal(compact.mode, "proposer");
+  assert.equal(conclusion.faits.filter(fact => fact.valeur === dossier.projectDescription).length, 1);
+  assert.doesNotMatch(makePrompt(advice).prompt, /PERSONNE FICTIVE|57012489|Image non pertinente|Conclusion antérieure|Score de banquabilité/);
+  assert.equal(requestFor("editorAdvice", initialData), undefined);
+  assert.ok(draftSettings(requestFor("marketingP2_price")).maxTokens < draftSettings(conclusion).maxTokens);
+  assert.ok(draftSettings(conclusion).maxTokens < draftSettings(advice).maxTokens);
 });

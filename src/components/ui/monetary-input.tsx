@@ -1,11 +1,7 @@
-import { useEffect, useRef, useState } from "react";
+import { useRef, useState } from "react";
 import { cn } from "@/lib/utils";
 
-interface MonetaryInputProps {
-  /** Stored numeric value (from state) */
-  value: number;
-  /** Called with the parsed float on commit (blur / Enter) */
-  onChange: (value: number) => void;
+type MonetaryInputProps = {
   placeholder?: string;
   className?: string;
   /** If true, show 3-decimal monetary display; if false (e.g. quantities) use 0 decimals */
@@ -18,7 +14,13 @@ interface MonetaryInputProps {
   max?: number;
   disabled?: boolean;
   id?: string;
-}
+  "aria-label"?: string;
+  "aria-invalid"?: boolean;
+  "aria-describedby"?: string;
+} & (
+  { allowEmpty?: false; value: number; onChange: (value: number) => void } |
+  { allowEmpty: true; value: number | null; onChange: (value: number | null) => void }
+);
 
 /**
  * Numeric input that:
@@ -27,26 +29,30 @@ interface MonetaryInputProps {
  *  - Formats to 3 decimal places (monetary) or 0 (integer) on blur
  *  - Calls onChange only with a valid, committed number
  */
-export function MonetaryInput({
-  value,
-  onChange,
-  placeholder,
-  className,
-  monetary = true,
-  decimals: decimalsOverride,
-  min,
-  max,
-  disabled,
-  id,
-}: MonetaryInputProps) {
+export function MonetaryInput(props: MonetaryInputProps) {
+  const {
+    value,
+    placeholder,
+    className,
+    monetary = true,
+    decimals: decimalsOverride,
+    min,
+    max,
+    disabled,
+    id,
+    "aria-label": ariaLabel,
+    "aria-invalid": ariaInvalid,
+    "aria-describedby": ariaDescribedBy,
+    allowEmpty,
+  } = props;
   const decimals = decimalsOverride ?? (monetary ? 3 : 0);
 
   // Format a number for display (at rest / on blur)
-  const fmt = (n: number) =>
-    isNaN(n) || n === 0
+  const fmt = (n: number | null) =>
+    n === null || !Number.isFinite(n) || (!allowEmpty && n === 0)
       ? ""
       : n.toLocaleString("fr-TN", {
-          minimumFractionDigits: decimals,
+          minimumFractionDigits: allowEmpty && !monetary ? 0 : decimals,
           maximumFractionDigits: decimals,
         });
 
@@ -62,16 +68,16 @@ export function MonetaryInput({
   const handleFocus = () => {
     edited.current = false;
     // On focus: show the plain numeric string (no thousand separators)
-    setRaw(value === 0 || isNaN(value) ? "" : String(value).replace(".", ","));
+    setRaw(value === null || !Number.isFinite(value) || (!allowEmpty && value === 0) ? "" : String(value).replace(".", ","));
     setFocused(true);
   };
 
-  const parseRaw = (s: string): number => {
-    if (!s || s.trim() === "") return 0;
+  const parseRaw = (s: string): number | null => {
+    if (!s || s.trim() === "") return allowEmpty ? null : 0;
     // Replace comma decimal separator with dot
     const normalized = s.replace(/\s/g, "").replace(",", ".");
     const parsed = parseFloat(normalized);
-    return isNaN(parsed) ? 0 : parsed;
+    return Number.isFinite(parsed) ? parsed : allowEmpty ? null : 0;
   };
 
   const handleChange = (e: React.ChangeEvent<HTMLInputElement>) => {
@@ -91,10 +97,13 @@ export function MonetaryInput({
     setFocused(false);
     const parsed = parseRaw(raw);
     const clamped =
-      min !== undefined && parsed < min ? min
-      : max !== undefined && parsed > max ? max
+      parsed !== null && min !== undefined && parsed < min ? min
+      : parsed !== null && max !== undefined && parsed > max ? max
       : parsed;
-    if (edited.current) onChange(clamped);
+    if (edited.current) {
+      if (props.allowEmpty) props.onChange(clamped);
+      else props.onChange(clamped ?? 0);
+    }
     setRaw("");
   };
 
@@ -116,6 +125,9 @@ export function MonetaryInput({
       onKeyDown={handleKeyDown}
       placeholder={placeholder ?? (monetary ? "0,000" : decimals > 0 ? `0,${"0".repeat(decimals)}` : "0")}
       disabled={disabled}
+      aria-label={ariaLabel}
+      aria-invalid={ariaInvalid}
+      aria-describedby={ariaDescribedBy}
       className={cn(
         "h-9 w-full rounded-md border border-input bg-background px-3 py-1 text-sm",
         "ring-offset-background placeholder:text-muted-foreground",
