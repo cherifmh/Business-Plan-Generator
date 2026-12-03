@@ -18,7 +18,7 @@ const compiled = { exports: {} };
 new Function("module", "require", bundle.text)(compiled, require);
 const {
   demoData, calculateOperatingResults, manualCostReconciliation,
-  documentChargeTables, documentEquipmentTable, documentOperatingTables, setupUnicodePdf,
+  documentChargeTables, documentEquipmentTable, documentOperatingTables, documentAnnualTables, splitDocumentYearTable, setupUnicodePdf,
 } = compiled.exports;
 const display = text => text.replace(/\u00a0/g, " ");
 
@@ -84,4 +84,15 @@ test("L’arabe du PDF incorpore une police et conserve le texte logique par Act
   } finally {
     globalThis.fetch = former;
   }
+});
+
+test("Les dix exercices des tableaux annuels conservent les montants et les totaux après découpage", () => {
+  const data = { ...demoData, projectionYears: 10 };
+  const results = calculateOperatingResults(data);
+  const original = documentAnnualTables(data, results.years).external;
+  const sections = splitDocumentYearTable(original);
+  assert.deepEqual(sections.map(table => table.head.length), [6, 6]);
+  assert.deepEqual(sections.flatMap(table => table.head.slice(1)), original.head.slice(1));
+  assert.deepEqual(sections.flatMap(table => table.total.slice(1)), original.total.slice(1));
+  assert.ok(sections.every(table => table.body[0][0] === original.body[0][0]));
 });

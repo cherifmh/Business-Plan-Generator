@@ -1,7 +1,7 @@
 import jsPDF from "jspdf";
 import { drawDocumentTable, pdfMargin } from "./documentPdf";
 import { setupUnicodePdf, startsRightToLeft } from "./documentUnicode";
-import { documentAmortizationTables, documentChargeTables, documentEquipmentTable, documentOperatingTables, documentPalette, formatAmount, formatCurrency, promoterDocumentFields, type DocumentChargeTable } from "./documentData";
+import { documentAmortizationTables, documentAnnualTables, documentChargeTables, documentEquipmentTable, documentOperatingTables, documentPalette, formatAmount, formatCurrency, promoterDocumentFields, splitDocumentYearTable, type DocumentChargeTable } from "./documentData";
 import { DocumentParagraph as Paragraph, DocumentTable as Table, wordRuns, wordCellMargins, wordTotalShading } from "./documentWord";
 import { Document, Packer, TextRun, HeadingLevel, Footer, PageNumber, TableRow, TableCell, WidthType, BorderStyle, AlignmentType, ShadingType, ImageRun, PageBreak } from "docx";
 import { saveAs } from "file-saver";
@@ -358,78 +358,12 @@ export const exportToPDF = async (data: BusinessPlanData, payload?: SavedProject
   const operatingYears = data.includeYearZero ? results.years.slice(1) : results.years;
   const cruise = results.summary.cruiseYearData;
 
-  // 8.1 Chiffre d'Affaires (7 Ans)
-  pdf.setFont("helvetica", "bold");
-  pdf.text("8.1 Chiffre d'Affaires Prévisionnel (en TND) :", margin, yPosition);
-  yPosition += 5;
-  drawDocumentTable(pdf, {
-    startY: yPosition,
-    head: [['Année', ...operatingYears.map((y, i) => `An ${i + 1}`)]],
-    body: [
-      ['Chiffre d\'Affaires', ...operatingYears.map(y => formatAmount(y.turnover))]
-    ],
-    theme: 'striped',
-    columnStyles: operatingYears.reduce((acc: Record<number, { halign: 'right' | 'left' | 'center' }>, _, i) => {
-      acc[i + 1] = { halign: 'right' };
-      return acc;
-    }, {})
-  });
-  yPosition = (pdf as jsPDFWithAutoTable).lastAutoTable.finalY + 10;
-
+  const annual = documentAnnualTables(data, operatingYears);
+  drawFinancialTable(annual.turnover, false);
   const reconciliation = manualCostReconciliation(data, results);
   for (const table of documentChargeTables(data, operatingYears, reconciliation)) drawFinancialTable(table);
-
-  // 8.4 Charges Extérieures (Projections)
-  if (yPosition > 235) { pdf.addPage(); yPosition = 20; }
-  pdf.setFont("helvetica", "bold");
-  pdf.text(`8.4 Charges extérieures (projections sur ${operatingYears.length} ans, en TND)`, margin, yPosition);
-  yPosition += 5;
-
-  const extChargeLabels: Record<string, string> = {
-    rent: "Loyer", utilities: "Énergie (Eau, Élec)", maintenance: "Entretien", insurance: "Assurance", fuel: "Carburant",
-    telecom: "Télécom", advertising: "Publicité", bankFees: "Frais Bancaires", other: "Divers"
-  };
-
-  const extChargeRows = Object.keys(data.externalCharges || {}).map(key => {
-    const baseVal = (data.externalCharges as unknown as Record<string, number>)[key] || 0;
-    return [
-      extChargeLabels[key] || key,
-      ...operatingYears.map((y, i) => {
-        const growth = Math.pow(1 + (data.expensesGrowthRate || 0) / 100, i);
-        return formatAmount(baseVal * growth);
-      })
-    ];
-  });
-  // Add total row
-  extChargeRows.push(['TOTAL CHARGES EXT.', ...operatingYears.map(y => formatAmount(y.externalChargesTotal))]);
-
-  drawDocumentTable(pdf, {
-    startY: yPosition,
-    head: [['Charge', ...operatingYears.map((y, i) => `An ${i + 1}`)]],
-    body: extChargeRows,
-    theme: 'striped',
-    styles: { fontSize: 8 },
-    columnStyles: operatingYears.reduce((acc: Record<number, { halign: 'right' | 'left' | 'center' }>, _, i) => { acc[i + 1] = { halign: 'right' }; return acc; }, {})
-  });
-  yPosition = (pdf as jsPDFWithAutoTable).lastAutoTable.finalY + 10;
-
-  // 8.5 Fiscalité & Taxes
-  pdf.setFont("helvetica", "bold");
-  keepWithNextRow();
-  pdf.text("8.5 Fiscalité & Taxes (en TND) :", margin, yPosition);
-  yPosition += 5;
-  drawDocumentTable(pdf, {
-    startY: yPosition,
-    head: [['Désignation', ...operatingYears.map((y, i) => `An ${i + 1}`)]],
-    body: [
-      ['TCL (Taxe Collectivités)', ...operatingYears.map(y => formatAmount(y.tcl))],
-      ['Impôt sur Sociétés', ...operatingYears.map(y => formatAmount(y.corporateTax))],
-      ['TOTAL FISCALITÉ', ...operatingYears.map(y => formatAmount(y.totalTaxes))]
-    ],
-    theme: 'striped',
-    columnStyles: operatingYears.reduce((acc: Record<number, { halign: 'right' | 'left' | 'center' }>, _, i) => { acc[i + 1] = { halign: 'right' }; return acc; }, {})
-  });
-  yPosition = (pdf as jsPDFWithAutoTable).lastAutoTable.finalY + 10;
+  drawFinancialTable(annual.external, false);
+  drawFinancialTable(annual.tax, false);
 
   if (results.detailedAmortization.length) {
     for (const table of documentAmortizationTables(results, operatingYears.length)) drawFinancialTable(table, false);
@@ -629,6 +563,7 @@ export const exportToDocx = async (data: BusinessPlanData): Promise<void> => {
   // d'exploitation prévisionnel (8.8).
   const operatingYears = data.includeYearZero ? results.years.slice(1) : results.years;
   const cruise = results.summary.cruiseYearData;
+  const annual = documentAnnualTables(data, operatingYears);
   const reconciliation = manualCostReconciliation(data, results);
 
   const createHeading = (text: string, level: (typeof HeadingLevel)[keyof typeof HeadingLevel]) => {
@@ -671,7 +606,7 @@ export const exportToDocx = async (data: BusinessPlanData): Promise<void> => {
     })],
   });
 
-  const wordFinancialTable = (table: DocumentChargeTable) => [
+  const wordFinancialTable = (data: DocumentChargeTable) => splitDocumentYearTable(data).flatMap(table => [
     createHeading(table.title, HeadingLevel.HEADING_2),
     ...(table.note ? [new Paragraph({ text: table.note, keepNext: true })] : []),
     new Table({
@@ -690,7 +625,7 @@ export const exportToDocx = async (data: BusinessPlanData): Promise<void> => {
         })] : []),
       ],
     }),
-  ];
+  ]);
 
   const wordNarrative = (value: string | undefined) => (value || "Non renseigné")
     .split(/\r?\n[ \t]*\r?\n/u).map(text => new Paragraph({ text, spacing: { after: 135 } }));
@@ -939,53 +874,11 @@ export const exportToDocx = async (data: BusinessPlanData): Promise<void> => {
 
         createHeading("8. ÉTUDE DE RENTABILITÉ DÉTAILLÉE", HeadingLevel.HEADING_1),
 
-        // 8.1 Chiffre d'Affaires
-        new Paragraph({ children: [new TextRun({ text: "8.1 Chiffre d'Affaires Prévisionnel (en TND) :", bold: true })], keepNext: true, spacing: { before: 200, after: 100 } }),
-        new Table({
-          width: { size: 100, type: WidthType.PERCENTAGE },
-          rows: [
-            new TableRow({ tableHeader: true, children: [createTableHeaderCell("Année"), ...operatingYears.map((y, i) => createTableHeaderCell(`An ${i + 1}`))] }),
-            new TableRow({ children: [createTableCell("Chiffre d'Affaires"), ...operatingYears.map(y => createTableCell(formatAmount(y.turnover), AlignmentType.RIGHT))] })
-          ]
-        }),
-
+        ...wordFinancialTable(annual.turnover),
         ...documentChargeTables(data, operatingYears, reconciliation).flatMap(wordFinancialTable),
+        ...wordFinancialTable(annual.external),
+        ...wordFinancialTable(annual.tax),
 
-        // 8.4 Charges Extérieures
-        new Paragraph({ children: [new TextRun({ text: `8.4 Charges extérieures (projections sur ${operatingYears.length} ans, en TND)`, bold: true })], keepNext: true, spacing: { before: 200, after: 100 } }),
-        new Table({
-          width: { size: 100, type: WidthType.PERCENTAGE },
-          rows: [
-            new TableRow({ tableHeader: true, children: [createTableHeaderCell("Charge"), ...operatingYears.map((y, i) => createTableHeaderCell(`An ${i + 1}`))] }),
-            ...Object.keys(data.externalCharges || {}).map(key => {
-              const extLabels: Record<string, string> = { rent: "Loyer", utilities: "Énergie", maintenance: "Entretien", insurance: "Assurance", fuel: "Carburant", telecom: "Télécom", advertising: "Publicité", bankFees: "Frais Bancaires", other: "Divers" };
-              const baseVal = (data.externalCharges as unknown as Record<string, number>)[key] || 0;
-              return new TableRow({
-                children: [
-                  createTableCell(extLabels[key] || key),
-                  ...operatingYears.map((y, i) => createTableCell(formatAmount(baseVal * Math.pow(1 + (data.expensesGrowthRate || 0) / 100, i)), AlignmentType.RIGHT))
-                ]
-              });
-            }),
-            new TableRow({
-              children: [createTableCell("TOTAL CHARGES EXT.", AlignmentType.RIGHT), ...operatingYears.map(y => createTableCell(formatAmount(y.externalChargesTotal), AlignmentType.RIGHT))]
-            })
-          ]
-        }),
-
-        // 8.5 Fiscalité
-        new Paragraph({ children: [new TextRun({ text: "8.5 Fiscalité & Taxes (en TND) :", bold: true })], keepNext: true, spacing: { before: 200, after: 100 } }),
-        new Table({
-          width: { size: 100, type: WidthType.PERCENTAGE },
-          rows: [
-            new TableRow({ tableHeader: true, children: [createTableHeaderCell("Désignation"), ...operatingYears.map((y, i) => createTableHeaderCell(`An ${i + 1}`))] }),
-            new TableRow({ children: [createTableCell("TCL"), ...operatingYears.map(y => createTableCell(formatAmount(y.tcl), AlignmentType.RIGHT))] }),
-            new TableRow({ children: [createTableCell("Impôt sur Sociétés"), ...operatingYears.map(y => createTableCell(formatAmount(y.corporateTax), AlignmentType.RIGHT))] }),
-            new TableRow({ children: [createTableCell("TOTAL FISCALITÉ"), ...operatingYears.map(y => createTableCell(formatAmount(y.totalTaxes), AlignmentType.RIGHT))] }),
-          ]
-        }),
-
-        // 8.6 Amortissements
         ...documentAmortizationTables(results, operatingYears.length).flatMap(wordFinancialTable),
         ...(results.detailedAmortization.length ? [
           new Paragraph({ text: "Taux maximums linéaires — " + AMORTIZATION_DECREE + ".", spacing: { after: 120 } }),

@@ -193,3 +193,53 @@ export function documentAmortizationTables(results: OperatingResults, yearCount:
   }
   return tables;
 }
+
+export function documentAnnualTables(data: BusinessPlanData, years: OperatingResults["years"]) {
+  const period = years.map((_, index) => "An " + (index + 1));
+  const turnover: DocumentChargeTable = {
+    title: "8.1 Chiffre d’affaires prévisionnel (TND)",
+    head: ["Désignation", ...period],
+    body: [["Chiffre d’affaires", ...years.map(year => formatAmount(year.turnover))]],
+  };
+  const labels: Record<string, string> = {
+    rent: "Loyer", utilities: "Énergie (eau, électricité)", maintenance: "Entretien", insurance: "Assurance",
+    fuel: "Carburant", telecom: "Télécom", advertising: "Publicité", bankFees: "Frais bancaires", other: "Divers",
+  };
+  const external: DocumentChargeTable = {
+    title: "8.4 Charges extérieures (TND)",
+    head: ["Charge", ...period],
+    body: Object.entries(data.externalCharges ?? {}).map(([key, amount]) => [
+      labels[key] ?? key,
+      ...years.map((_, index) => formatAmount(amount * expensesGrowthFactor(data, index))),
+    ]),
+    total: ["Total des charges extérieures", ...years.map(year => formatAmount(year.externalChargesTotal))],
+  };
+  const tax: DocumentChargeTable = {
+    title: "8.5 Fiscalité et taxes (TND)",
+    head: ["Désignation", ...period],
+    body: [
+      ["TCL (taxe des collectivités locales)", ...years.map(year => formatAmount(year.tcl))],
+      ["Impôt sur les sociétés", ...years.map(year => formatAmount(year.corporateTax))],
+    ],
+    total: ["Total fiscalité", ...years.map(year => formatAmount(year.totalTaxes))],
+  };
+  return { turnover, external, tax };
+}
+
+export function splitDocumentYearTable(table: DocumentChargeTable): DocumentChargeTable[] {
+  const periods = table.head.slice(1);
+  if (periods.length <= 7 || !periods.every(period => /^An \d+$/u.test(period))) return [table];
+  const groupSize = Math.ceil(periods.length / Math.ceil(periods.length / 7));
+  const blocks: DocumentChargeTable[] = [];
+  for (let start = 0; start < periods.length; start += groupSize) {
+    const select = (row: string[]) => [row[0], ...row.slice(start + 1, start + 1 + groupSize)];
+    blocks.push({
+      title: start ? table.title.replace(/^\d+\.\d+\s+/u, "") + " — suite" : table.title,
+      note: start ? undefined : table.note,
+      head: select(table.head),
+      body: table.body.map(select),
+      total: table.total ? select(table.total) : undefined,
+    });
+  }
+  return blocks;
+}
