@@ -204,8 +204,14 @@ function AuditReport({ text }: { text: string }) {
 }
 
 const generateProfessionalPDF = async (reportContent: string, projectTitle: string) => {
-    const [{ jsPDF }, { default: autoTable }] = await Promise.all([import("jspdf"), import("jspdf-autotable")]);
-    const doc = new jsPDF({ compress: true });
+    const [{ jsPDF }, { drawDocumentTable }, { setupUnicodePdf, startsRightToLeft }] = await Promise.all([
+        import("jspdf"), import("@/utils/documentPdf"), import("@/utils/documentUnicode"),
+    ]);
+    const doc = new jsPDF({ format: "a4", compress: true, putOnlyUsedFonts: true });
+    const printableReport = reportContent
+        .replace(/✅/gu, "✓").replace(/❌/gu, "✗")
+        .replace(/⚠\uFE0F?/gu, "Attention").replace(/ℹ\uFE0F?/gu, "Info");
+    await setupUnicodePdf(doc, jsPDF, [printableReport, projectTitle]);
     const pageWidth = doc.internal.pageSize.getWidth();
     const margin = 18;
     const contentWidth = pageWidth - (2 * margin);
@@ -232,9 +238,10 @@ const generateProfessionalPDF = async (reportContent: string, projectTitle: stri
         const clean = normalizeInlineMarkdown(text);
         if (!clean) return;
         const lines = doc.splitTextToSize(clean, contentWidth);
+        const rtl = startsRightToLeft(clean);
         lines.forEach((line: string) => {
             ensurePage(lineHeight);
-            doc.text(line, margin, currentY);
+            doc.text(line, rtl ? pageWidth - margin : margin, currentY, { align: rtl ? "right" : "left", isInputRtl: rtl });
             currentY += lineHeight;
         });
     };
@@ -262,14 +269,13 @@ const generateProfessionalPDF = async (reportContent: string, projectTitle: stri
 
         const head = [rows[0]];
         const body = rows.slice(1);
-        autoTable(doc, {
+        drawDocumentTable(doc, {
             startY: currentY,
             head,
             body,
             theme: "grid",
             margin: { left: margin, right: margin },
             styles: { font: "helvetica", fontSize: 8.5, cellPadding: 2.5, overflow: "linebreak" },
-            headStyles: { fillColor: [30, 64, 175], textColor: [255, 255, 255], fontStyle: "bold" },
         });
         currentY = (doc as unknown as { lastAutoTable?: { finalY: number } }).lastAutoTable?.finalY
             ? (doc as unknown as { lastAutoTable: { finalY: number } }).lastAutoTable.finalY + 6
@@ -287,7 +293,7 @@ const generateProfessionalPDF = async (reportContent: string, projectTitle: stri
     writeParagraph(`Projet : ${projectTitle || "N/A"}`, 5.5);
     currentY += 2;
 
-    const sections = extractSections(reportContent);
+    const sections = extractSections(printableReport);
     const sourceSections = sections.length > 0
         ? sections
         : [{ title: "Rapport d'évaluation", content: reportContent }];

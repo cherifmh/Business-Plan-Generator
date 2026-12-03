@@ -1,6 +1,9 @@
 import jsPDF from "jspdf";
-import autoTable from "jspdf-autotable";
-import { Document, Packer, Paragraph, TextRun, HeadingLevel, Table, TableRow, TableCell, WidthType, BorderStyle, AlignmentType, ShadingType, ImageRun, PageBreak } from "docx";
+import { drawDocumentTable, pdfMargin } from "./documentPdf";
+import { setupUnicodePdf, startsRightToLeft } from "./documentUnicode";
+import { documentAmortizationTables, documentChargeTables, documentEquipmentTable, documentOperatingTables, documentPalette, formatAmount, formatCurrency, promoterDocumentFields, type DocumentChargeTable } from "./documentData";
+import { DocumentParagraph as Paragraph, DocumentTable as Table, wordRuns, wordCellMargins, wordTotalShading } from "./documentWord";
+import { Document, Packer, TextRun, HeadingLevel, Footer, PageNumber, TableRow, TableCell, WidthType, BorderStyle, AlignmentType, ShadingType, ImageRun, PageBreak } from "docx";
 import { saveAs } from "file-saver";
 import { BusinessPlanData, ExportFormat, AmortizationRow, LoanRepaymentRow } from "@/types/businessPlan";
 import {
@@ -11,13 +14,8 @@ import {
   historicalFlowNote,
   loanInputsComplete,
   manualCostReconciliation,
-  equipmentLineTotalTTC,
+  equipmentInputsComplete,
   existingEquipmentAnnualAmortization,
-  rawMaterialLineCost,
-  personnelLineCost,
-  expensesGrowthFactor,
-  isPersonnelCostLineIgnored,
-  isRawMaterialsLineIgnored,
 } from "./financialCalculations";
 import {
   AMORTIZATION_DECREE,
@@ -35,20 +33,6 @@ interface jsPDFWithAutoTable extends jsPDF {
   };
 }
 
-// Formats amounts with a professional business-plan style: grouped thousands and 3 millimes.
-const formatAmount = (value: number | undefined): string => {
-  if (value === undefined) return "0.000";
-  if (!Number.isFinite(value)) return "Non calculable";
-  const rounded = value;
-  const sign = rounded < 0 ? "-" : "";
-  const [integerPart, decimalPart] = Math.abs(rounded).toFixed(3).split(".");
-  return `${sign}${integerPart.replace(/\B(?=(\d{3})+(?!\d))/g, " ")}.${decimalPart}`;
-};
-
-const formatCurrency = (value: number | undefined): string => {
-  return value !== undefined && !Number.isFinite(value) ? "Non calculable" : formatAmount(value) + " TND";
-};
-
 const reconciliationText = (row: ReturnType<typeof manualCostReconciliation>[number]) =>
   `An ${row.year} · ${row.label} · Base ${formatAmount(row.baseline)} · Ajustement ${formatAmount(row.difference)} · Retenu ${formatAmount(row.retained)} TND`;
 
@@ -64,16 +48,25 @@ const formatLegalStructure = (value: string | undefined): string => {
   return structures[value] || value;
 };
 
+const projectDocumentFields = (data: BusinessPlanData): [string, string | undefined][] => [
+  ["Titre du projet", data.projectTitle],
+  ["Localisation", data.projectLocation],
+  ["Nature du projet", data.projectNature === "extension" ? "Extension" : data.projectNature === "creation" ? "Création" : data.projectNature],
+  ["Superficie du local", data.projectAreaSize == null ? undefined : data.projectAreaSize + " m²"],
+  ["Structure juridique", formatLegalStructure(data.legalStructure)],
+];
+
 const formatText = (text: string | undefined): string => {
   if (!text) return "";
-  return text.replace(/\s*:\s*/g, " : ");
+  return text.replace(/[ \t]*:[ \t]+/g, " : ");
 };
 
 export const exportToPDF = async (data: BusinessPlanData, payload?: SavedProjectFile): Promise<void> => {
-  const pdf = new jsPDF({ compress: true });
+  const pdf = new jsPDF({ format: "a4", compress: true, putOnlyUsedFonts: true });
+  await setupUnicodePdf(pdf, jsPDF, data);
   const pageWidth = pdf.internal.pageSize.width;
-  const margin = 25; // 2.5 cm = ~25mm
-  let yPosition = 25;
+  const margin = pdfMargin;
+  let yPosition = 20;
   const keepWithNextRow = () => {
     if (yPosition > 248) { pdf.addPage(); yPosition = 20; }
   };
@@ -90,150 +83,111 @@ export const exportToPDF = async (data: BusinessPlanData, payload?: SavedProject
   };
 
   const addHeader = (text: string) => {
-    if (yPosition > 250) {
+    if (yPosition > 243) {
       pdf.addPage();
       yPosition = 25;
     }
-    pdf.setFontSize(14); // 14pt (Heading 2 equivalent)
+    pdf.setFontSize(12);
     pdf.setTextColor(255, 255, 255);
-    pdf.setFillColor(0, 51, 102);
+    pdf.setFillColor("#" + documentPalette.primary);
     pdf.rect(margin, yPosition, pageWidth - 2 * margin, 10, "F");
     pdf.setFont("helvetica", "bold");
     pdf.text(formatText(text.toUpperCase()), margin + 5, yPosition + 7);
-    yPosition += 18;
+    yPosition += 15;
     pdf.setTextColor(0, 0, 0);
   };
 
   const addFooter = () => {
     const pageCount = pdf.getNumberOfPages();
     pdf.setFontSize(8);
-    pdf.setTextColor(150, 150, 150);
+    pdf.setTextColor("#" + documentPalette.muted);
+    pdf.setFont("helvetica", "normal");
     for (let i = 1; i <= pageCount; i++) {
       pdf.setPage(i);
-      pdf.text(`Plan d'Affaires - ${data.projectTitle || "BP"} - Page ${i} sur ${pageCount}`, pageWidth / 2, 290, { align: "center" });
+      pdf.setDrawColor("#" + documentPalette.line);
+      pdf.line(margin, 282, pageWidth - margin, 282);
+      pdf.text("Plan d’affaires", margin, 288);
+      pdf.text(i + " / " + pageCount, pageWidth - margin, 288, { align: "right" });
+    }
+  };
+
+  const addTextLines = (value: string, height = 4.7, left = margin) => {
+    for (const paragraph of value.split(/\r?\n/u)) {
+      const rtl = startsRightToLeft(paragraph);
+      const lines: string[] = pdf.splitTextToSize(paragraph, pageWidth - margin - left);
+      for (const line of lines) {
+        if (yPosition + height > 276) { pdf.addPage(); yPosition = 20; }
+        pdf.text(line, rtl ? pageWidth - margin : left, yPosition, { align: rtl ? "right" : "left", isInputRtl: rtl });
+        yPosition += height;
+      }
     }
   };
 
   const addField = (label: string, value: string | number | undefined) => {
-    if (yPosition > 270) { pdf.addPage(); yPosition = 20; }
-    const content = value?.toString() || "Non renseigné";
-    pdf.setFontSize(11); // 11pt Body
+    if (yPosition > 259) { pdf.addPage(); yPosition = 20; }
+    pdf.setFontSize(10);
     pdf.setFont("helvetica", "bold");
-    const cleanLabel = formatText(label);
-    pdf.text(cleanLabel + " :", margin, yPosition);
-
+    pdf.text(formatText(label), margin, yPosition);
     pdf.setFont("helvetica", "normal");
-    const labelWidth = pdf.getTextWidth(cleanLabel + " : ");
-    // Ensure justification or at least wrapping fits nicely
-    const lines = pdf.splitTextToSize(formatText(content), pageWidth - 2 * margin - labelWidth);
-
-    lines.forEach((line: string, index: number) => {
-      if (yPosition > 270) {
-        pdf.addPage();
-        yPosition = 25;
-        // Reprint label on new page? No, just continue content.
-        if (index === 0) pdf.text(cleanLabel + " :", margin, yPosition); // Only if we broke exactly at line 0?
-        // Actually simplified: just continue text
-      }
-
-      // If it's the first line, offset by label width
-      if (index === 0) {
-        pdf.text(line, margin + labelWidth, yPosition);
-      } else {
-        pdf.text(line, margin, yPosition);
-      }
-
-      // Line height 1.15 approx. For 11pt (~3.88mm), 1.15 is ~4.5mm. Let's use 5mm.
-      yPosition += 5;
-    });
-    yPosition += 3; // Extra spacing after field
+    addTextLines(value?.toString() || "Non renseigné", 4.7, margin + 48);
+    yPosition += 2;
   };
 
   const addLongText = (label: string, value: string | undefined) => {
-    if (yPosition > 230) {
-      pdf.addPage();
-      yPosition = 20;
-    }
+    if (yPosition > 257) { pdf.addPage(); yPosition = 20; }
     pdf.setFontSize(10);
     pdf.setFont("helvetica", "bold");
-    pdf.setTextColor(0, 51, 102);
-    pdf.text(label.toUpperCase() + " :", margin, yPosition);
-    yPosition += 6;
-    pdf.setTextColor(0, 0, 0);
+    pdf.setTextColor("#" + documentPalette.primary);
+    pdf.text(label, margin, yPosition);
+    yPosition += 5;
+    pdf.setTextColor("#" + documentPalette.ink);
     pdf.setFont("helvetica", "normal");
-    const content = value || "Non renseigné";
-    const lines = pdf.splitTextToSize(content, pageWidth - 2 * margin);
-    lines.forEach((line: string) => {
-      if (yPosition > 280) {
-        pdf.addPage();
-        yPosition = 20;
-      }
-      pdf.text(line, margin, yPosition);
-      yPosition += 5;
-    });
-    yPosition += 8;
+    addTextLines(value || "Non renseigné");
+    yPosition += 4;
   };
 
-  // --- PAGE DE GARDE ---
-  pdf.setFillColor(0, 51, 102);
-  pdf.rect(0, 0, pageWidth, 60, "F");
-  pdf.setTextColor(255, 255, 255);
-  pdf.setFontSize(32);
+  const drawFinancialTable = (table: DocumentChargeTable, section = true) => {
+    if (section) addHeader(table.title);
+    else {
+      keepWithNextRow();
+      pdf.setFont("helvetica", "bold");
+      pdf.setFontSize(10);
+      pdf.setTextColor("#" + documentPalette.primary);
+      pdf.text(table.title, margin, yPosition);
+      yPosition += 4.5;
+    }
+    if (table.note) {
+      pdf.setFont("helvetica", "normal");
+      pdf.setFontSize(9);
+      pdf.setTextColor("#" + documentPalette.ink);
+      addTextLines(table.note, 4);
+      yPosition += 2;
+    }
+    drawDocumentTable(pdf, {
+      startY: yPosition,
+      head: [table.head],
+      body: table.body,
+      foot: table.total ? [table.total] : undefined,
+      columnStyles: Object.fromEntries(table.head.slice(1).map((_, index) => [index + 1, { halign: "right" }])),
+    });
+    yPosition = (pdf as jsPDFWithAutoTable).lastAutoTable.finalY + 8;
+  };
+
   pdf.setFont("helvetica", "bold");
-  pdf.text("BUSINESS PLAN", pageWidth / 2, 35, { align: "center" });
-
-  yPosition = 100;
-  pdf.setTextColor(0, 51, 102);
-  pdf.setFontSize(26);
-  const titleLines = pdf.splitTextToSize(data.projectTitle || "SANS TITRE", pageWidth - 40);
-  pdf.text(titleLines, pageWidth / 2, yPosition, { align: "center" });
-  yPosition += (titleLines.length * 12) + 20;
-
-  pdf.setDrawColor(0, 51, 102);
-  pdf.setLineWidth(1);
-  pdf.line(margin * 2, yPosition, pageWidth - margin * 2, yPosition);
-  yPosition += 25;
-
-  pdf.setTextColor(0, 0, 0);
-  pdf.setFontSize(18);
+  pdf.setFontSize(24);
+  pdf.setTextColor("#" + documentPalette.primary);
+  pdf.text("Plan d’affaires", margin, yPosition);
+  yPosition += 11;
+  pdf.setFontSize(17);
+  addTextLines(data.projectTitle || "Sans titre", 7);
   pdf.setFont("helvetica", "normal");
-  pdf.setFontSize(11);
-  pdf.text(MODEL_REFERENCE, pageWidth / 2, yPosition - 12, { align: "center" });
-  pdf.setFontSize(18);
-  pdf.text(`PROJET PRÉSENTÉ PAR :`, pageWidth / 2, yPosition, { align: "center" });
-  yPosition += 12;
-  pdf.setFont("helvetica", "bold");
-  pdf.setFontSize(22);
-  pdf.text(data.promoterName || "Non spécifié", pageWidth / 2, yPosition, { align: "center" });
+  pdf.setFontSize(9);
+  pdf.setTextColor("#" + documentPalette.muted);
+  addTextLines(MODEL_REFERENCE + "  ·  " + new Date().toLocaleDateString("fr-FR"), 5);
+  yPosition += 5;
 
-  yPosition += 30;
-  pdf.setFont("helvetica", "normal");
-  pdf.setFontSize(14);
-  pdf.setTextColor(80, 80, 80);
-  pdf.text(`FORME JURIDIQUE : ${formatLegalStructure(data.legalStructure).toUpperCase()}`, pageWidth / 2, yPosition, { align: "center" });
-  yPosition += 10;
-  pdf.text(`LOCALISATION : ${data.projectLocation || "Non spécifié"}`, pageWidth / 2, yPosition, { align: "center" });
-
-  pdf.setFontSize(10);
-  pdf.setTextColor(150, 150, 150);
-  pdf.text(`Élaboré le ${new Date().toLocaleDateString("fr-FR")}`, pageWidth / 2, 280, { align: "center" });
-
-  // --- SECTION 1: PROMOTEUR ---
-  pdf.addPage();
-  yPosition = 20;
   addHeader("1. INFORMATIONS SUR LE PROMOTEUR");
-  addField("Nom et Prénom", data.promoterName);
-  addField("Date et Lieu de Naissance", `${data.promoterBirthDate} à ${data.promoterBirthPlace}`);
-  addField("Numéro CIN", data.promoterCin);
-  addField("Délivrée le", data.promoterCinDate);
-  addField("Adresse", data.promoterAddress);
-  addField("Téléphone", data.promoterPhone);
-  addField("Email", data.promoterEmail);
-  addField("Niveau d'instruction", data.promoterEducationLevel);
-  addField("Diplôme principal", data.promoterDiploma);
-  addField("Situation Familiale", data.promoterMaritalStatus);
-  addField("Service Militaire", data.promoterMilitaryService);
-  addField("Logement", data.promoterHousingStatus);
+  for (const [label, value] of promoterDocumentFields(data)) addField(label, value);
 
   // --- SECTION 2 & 3: QUALIFICATIONS ---
   addHeader("2. QUALIFICATIONS ET EXPÉRIENCES");
@@ -241,12 +195,11 @@ export const exportToPDF = async (data: BusinessPlanData, payload?: SavedProject
     pdf.setFont("helvetica", "bold");
     pdf.text("Diplômes Scientifiques / Professionnels :", margin, yPosition);
     yPosition += 5;
-    autoTable(pdf, {
+    drawDocumentTable(pdf, {
       startY: yPosition,
       head: [['Diplôme', 'Établissement', 'Année']],
       body: [...data.scientificDiplomas, ...data.professionalDiplomas].map(d => [d.diplomaName, d.institution, d.yearObtained]),
       theme: 'striped',
-      headStyles: { fillColor: [0, 51, 102] },
     });
     yPosition = (pdf as jsPDFWithAutoTable).lastAutoTable.finalY + 10;
   }
@@ -255,12 +208,11 @@ export const exportToPDF = async (data: BusinessPlanData, payload?: SavedProject
     pdf.setFont("helvetica", "bold");
     pdf.text("Expériences Professionnelles Détallées :", margin, yPosition);
     yPosition += 5;
-    autoTable(pdf, {
+    drawDocumentTable(pdf, {
       startY: yPosition,
       head: [['Poste', 'Organisme', 'Durée', 'Période']],
       body: data.experienceItems.map(e => [e.position, e.institution, e.duration, `${e.startDate || ""} - ${e.endDate || ""}`]),
       theme: 'striped',
-      headStyles: { fillColor: [0, 51, 102] },
     });
     yPosition = (pdf as jsPDFWithAutoTable).lastAutoTable.finalY + 10;
   }
@@ -269,11 +221,7 @@ export const exportToPDF = async (data: BusinessPlanData, payload?: SavedProject
 
   // --- SECTION 3: PROJET ---
   addHeader("3. PRÉSENTATION DU PROJET");
-  addField("Titre du Projet", data.projectTitle);
-  addField("Localisation", data.projectLocation);
-  addField("Nature du Projet", data.projectNature);
-  addField("Superficie Local", data.projectAreaSize + " m²");
-  addField("Structure Juridique", formatLegalStructure(data.legalStructure));
+  for (const [label, value] of projectDocumentFields(data)) addField(label, value);
   addLongText("Description de l'activité", data.projectDescription);
   addLongText("Avantages du projet", data.projectAdvantages);
   addLongText("Autorisations administratives", data.projectAuthorizations);
@@ -296,25 +244,11 @@ export const exportToPDF = async (data: BusinessPlanData, payload?: SavedProject
   // --- SECTION 6: INVESTISSEMENT ---
   addHeader("6. PLAN D'INVESTISSEMENT ET DE FINANCEMENT");
 
-  if (data.equipments && data.equipments.length > 0) {
-    pdf.setFont("helvetica", "bold");
-    pdf.text("6.1 Détail des Investissements (Équipements) (en TND) :", margin, yPosition);
-    yPosition += 5;
-    autoTable(pdf, {
-      startY: yPosition,
-      head: [['Désignation', 'Prix HT', 'Qté', 'TVA', 'Total TTC']],
-      body: data.equipments.map(e => [
-        e.name,
-        formatAmount(e.priceUnitHT),
-        e.quantity,
-        e.tvaRate + "%",
-        formatAmount(equipmentLineTotalTTC(e))
-      ]),
-      theme: 'striped',
-      headStyles: { fillColor: [0, 51, 102] },
-      columnStyles: { 1: { halign: 'right' }, 4: { halign: 'right' } }
-    });
-    yPosition = (pdf as jsPDFWithAutoTable).lastAutoTable.finalY + 10;
+  if (data.equipments?.length) {
+    drawFinancialTable(documentEquipmentTable(data), false);
+  }
+  if (!equipmentInputsComplete(data.equipments ?? [])) {
+    addLongText("Investissement à compléter", "Les résultats financiers sont provisoires. Le plan reprend les montants calculables.");
   }
 
   // 6.1bis Équipements Existants (Extension uniquement)
@@ -324,7 +258,7 @@ export const exportToPDF = async (data: BusinessPlanData, payload?: SavedProject
     pdf.setFont("helvetica", "bold");
     pdf.text("6.1bis Équipements Existants (en TND) :", margin, yPosition);
     yPosition += 5;
-    autoTable(pdf, {
+    drawDocumentTable(pdf, {
       startY: yPosition,
       head: [["Désignation", "Prix d'achat", "Année d'acq.", "Durée (ans)", "Années rest.", "Amort./an"]],
       body: data.existingEquipments.map(e => {
@@ -354,7 +288,7 @@ export const exportToPDF = async (data: BusinessPlanData, payload?: SavedProject
   keepWithNextRow();
   pdf.text("6.2 Schéma de Financement (Plan Global) (en TND) :", margin, yPosition);
   yPosition += 5;
-  autoTable(pdf, {
+  drawDocumentTable(pdf, {
     startY: yPosition,
     head: [['BESOINS (Emplois)', 'Montant', 'RESSOURCES (Financement)', 'Montant']],
     body: [
@@ -366,7 +300,6 @@ export const exportToPDF = async (data: BusinessPlanData, payload?: SavedProject
       ['TOTAL DES BESOINS', formatAmount(finPlan.uses), 'TOTAL DES RESSOURCES', formatAmount(finPlan.resources)]
     ],
     theme: 'striped',
-    headStyles: { fillColor: [0, 51, 102] },
     columnStyles: { 1: { halign: 'right' }, 3: { halign: 'right' } }
   });
   yPosition = (pdf as jsPDFWithAutoTable).lastAutoTable.finalY + 10;
@@ -374,8 +307,7 @@ export const exportToPDF = async (data: BusinessPlanData, payload?: SavedProject
   for (const [label, value] of workingCapitalDocumentFields(data)) addLongText(label, value);
 
   // --- SECTION 7: MARCHÉ ---
-  pdf.addPage();
-  yPosition = 20;
+  yPosition += 3;
   addHeader("7. ÉTUDE DE MARCHÉ ET STRATÉGIE COMMERCIALE");
   addLongText("Description des produits/services", data.productsDescription);
   addLongText("Procédé de fabrication / Mode opératoire", data.manufacturingProcess);
@@ -387,7 +319,7 @@ export const exportToPDF = async (data: BusinessPlanData, payload?: SavedProject
   if (yPosition > 220) { pdf.addPage(); yPosition = 20; }
   pdf.setFont("helvetica", "bold");
   pdf.setFontSize(10);
-  pdf.setTextColor(0, 51, 102);
+  pdf.setTextColor("#" + documentPalette.primary);
   pdf.text("STRATÉGIE MARKETING — LES 7P DU MARKETING MIX :", margin, yPosition);
   yPosition += 6;
   pdf.setTextColor(0, 0, 0);
@@ -400,12 +332,12 @@ export const exportToPDF = async (data: BusinessPlanData, payload?: SavedProject
     ["P6 — Processus",        data.marketingP6_process          || "Non renseigné"],
     ["P7 — Preuve Physique",  data.marketingP7_physicalEvidence || "Non renseigné"],
   ];
-  autoTable(pdf, {
+  drawDocumentTable(pdf, {
     startY: yPosition,
     head: [["Axe Marketing", "Contenu"]],
     body: p7Rows,
     theme: "striped",
-    headStyles: { fillColor: [0, 51, 102], fontSize: 9 },
+    headStyles: { fillColor: "#" + documentPalette.primary, fontSize: 9 },
     columnStyles: { 0: { fontStyle: "bold", cellWidth: 42 }, 1: { cellWidth: "auto" } },
     styles: { fontSize: 8, valign: "top", overflow: "linebreak" },
     margin: { left: margin, right: margin },
@@ -430,14 +362,13 @@ export const exportToPDF = async (data: BusinessPlanData, payload?: SavedProject
   pdf.setFont("helvetica", "bold");
   pdf.text("8.1 Chiffre d'Affaires Prévisionnel (en TND) :", margin, yPosition);
   yPosition += 5;
-  autoTable(pdf, {
+  drawDocumentTable(pdf, {
     startY: yPosition,
     head: [['Année', ...operatingYears.map((y, i) => `An ${i + 1}`)]],
     body: [
       ['Chiffre d\'Affaires', ...operatingYears.map(y => formatAmount(y.turnover))]
     ],
     theme: 'striped',
-    headStyles: { fillColor: [0, 51, 102] },
     columnStyles: operatingYears.reduce((acc: Record<number, { halign: 'right' | 'left' | 'center' }>, _, i) => {
       acc[i + 1] = { halign: 'right' };
       return acc;
@@ -445,86 +376,8 @@ export const exportToPDF = async (data: BusinessPlanData, payload?: SavedProject
   });
   yPosition = (pdf as jsPDFWithAutoTable).lastAutoTable.finalY + 10;
 
-  // Raw Materials
-  if (data.rawMaterials && data.rawMaterials.length > 0) {
-    pdf.setFont("helvetica", "bold");
-    pdf.text("8.2 Achats de Matières Premières & Consommations (en TND) :", margin, yPosition);
-    yPosition += 5;
-    // En mode pourcentage, le moteur ne derive PAS le cout des lignes : un
-    // tableau par matiere afficherait des montants absents des comptes.
-    // On publie donc le total du moteur, sans tableau par poste.
-    const parLigne = !isRawMaterialsLineIgnored(data);
-    if (!parLigne) {
-      pdf.setFont("helvetica", "normal");
-      pdf.text(
-        `Coût calculé en pourcentage du chiffre d'affaires (${formatAmount(data.rawMaterialsCostPercentage)} %) — détail par matière non applicable :`,
-        margin,
-        yPosition
-      );
-      yPosition += 5;
-    }
-    autoTable(pdf, {
-      startY: yPosition,
-      head: [[parLigne ? 'Désignation' : 'Poste', ...operatingYears.map((y, i) => `An ${i + 1}`)]],
-      body: parLigne
-        ? data.rawMaterials.map(m => [
-            m.name,
-            ...operatingYears.map((y, i) => formatAmount(rawMaterialLineCost(m, expensesGrowthFactor(data, i)))),
-          ])
-        : [['Coût des matières premières', ...operatingYears.map(y => formatAmount(y.materialsCost))]],
-      theme: 'striped',
-      headStyles: { fillColor: [0, 51, 102] },
-      columnStyles: operatingYears.reduce((acc: Record<number, { halign: 'right' | 'left' | 'center' }>, _, i) => { acc[i + 1] = { halign: 'right' }; return acc; }, {})
-    });
-    yPosition = (pdf as jsPDFWithAutoTable).lastAutoTable.finalY + 10;
-  }
-
-  // Personnel
-  if (data.personnel && data.personnel.length > 0) {
-    pdf.setFont("helvetica", "bold");
-    pdf.text("8.3 Charges de Personnel & Cotisations (en TND) :", margin, yPosition);
-    yPosition += 5;
-    // Meme principe qu'en 8.2 : si le moteur n'utilise pas les lignes
-    // (mode pourcentage, ou auto-entrepreneur sans salarié les 7 premières
-    // années), le détail par poste serait faux. On publie le total du moteur.
-    const toutesLignes = operatingYears.every((_, i) => !isPersonnelCostLineIgnored(data, i + 1));
-    if (!toutesLignes) {
-      pdf.setFont("helvetica", "normal");
-      pdf.text(
-        data.personnelCostMode === 'percentage'
-          ? `Charge de personnel calculée en pourcentage du chiffre d'affaires (${formatAmount(data.personnelCostPercentage)} %) — détail par poste non applicable :`
-          : `Contrainte « auto-entrepreneur » : aucune charge de personnel salariée sur les 7 premières années — détail par poste non applicable :`,
-        margin,
-        yPosition
-      );
-      yPosition += 5;
-    }
-    autoTable(pdf, {
-      startY: yPosition,
-      head: [['Poste', ...operatingYears.map((y, i) => `An ${i + 1}`)]],
-      body: data.personnel.map(p => {
-        const rows = [p.position];
-        operatingYears.forEach((_, i) => {
-          if (!toutesLignes) {
-            rows.push("non applicable");
-            return;
-          }
-          const cost = personnelLineCost(p, i + 1, expensesGrowthFactor(data, i), data);
-          // `-` = poste non encore pourvu cette année-là (recrutement ultérieur).
-          rows.push(cost === null ? "-" : formatAmount(cost));
-        });
-        return rows;
-      }),
-      foot: !toutesLignes
-        ? [['Total — masse salariale retenue', ...operatingYears.map(y => formatAmount(y.personnelCost))]]
-        : undefined,
-      theme: 'striped',
-      headStyles: { fillColor: [0, 51, 102] },
-      footStyles: { fillColor: [0, 51, 102], textColor: 255, fontStyle: 'bold' },
-      columnStyles: operatingYears.reduce((acc: Record<number, { halign: 'right' | 'left' | 'center' }>, _, i) => { acc[i + 1] = { halign: 'right' }; return acc; }, {})
-    });
-    yPosition = (pdf as jsPDFWithAutoTable).lastAutoTable.finalY + 10;
-  }
+  const reconciliation = manualCostReconciliation(data, results);
+  for (const table of documentChargeTables(data, operatingYears, reconciliation)) drawFinancialTable(table);
 
   // 8.4 Charges Extérieures (Projections)
   if (yPosition > 235) { pdf.addPage(); yPosition = 20; }
@@ -550,12 +403,11 @@ export const exportToPDF = async (data: BusinessPlanData, payload?: SavedProject
   // Add total row
   extChargeRows.push(['TOTAL CHARGES EXT.', ...operatingYears.map(y => formatAmount(y.externalChargesTotal))]);
 
-  autoTable(pdf, {
+  drawDocumentTable(pdf, {
     startY: yPosition,
     head: [['Charge', ...operatingYears.map((y, i) => `An ${i + 1}`)]],
     body: extChargeRows,
     theme: 'striped',
-    headStyles: { fillColor: [0, 51, 102] },
     styles: { fontSize: 8 },
     columnStyles: operatingYears.reduce((acc: Record<number, { halign: 'right' | 'left' | 'center' }>, _, i) => { acc[i + 1] = { halign: 'right' }; return acc; }, {})
   });
@@ -563,9 +415,10 @@ export const exportToPDF = async (data: BusinessPlanData, payload?: SavedProject
 
   // 8.5 Fiscalité & Taxes
   pdf.setFont("helvetica", "bold");
+  keepWithNextRow();
   pdf.text("8.5 Fiscalité & Taxes (en TND) :", margin, yPosition);
   yPosition += 5;
-  autoTable(pdf, {
+  drawDocumentTable(pdf, {
     startY: yPosition,
     head: [['Désignation', ...operatingYears.map((y, i) => `An ${i + 1}`)]],
     body: [
@@ -574,48 +427,25 @@ export const exportToPDF = async (data: BusinessPlanData, payload?: SavedProject
       ['TOTAL FISCALITÉ', ...operatingYears.map(y => formatAmount(y.totalTaxes))]
     ],
     theme: 'striped',
-    headStyles: { fillColor: [0, 51, 102] },
     columnStyles: operatingYears.reduce((acc: Record<number, { halign: 'right' | 'left' | 'center' }>, _, i) => { acc[i + 1] = { halign: 'right' }; return acc; }, {})
   });
   yPosition = (pdf as jsPDFWithAutoTable).lastAutoTable.finalY + 10;
 
-  // 8.6 Amortissements
-  if (results.detailedAmortization && results.detailedAmortization.length > 0) {
-    pdf.setFont("helvetica", "bold");
-    keepWithNextRow();
-    pdf.text("8.6 Tableau d'Amortissements Détaillé (en TND) :", margin, yPosition);
-    yPosition += 5;
-    autoTable(pdf, {
-      startY: yPosition,
-      head: [['Investissement', 'Catégorie', 'Taux', 'Valeur', ...operatingYears.map((y, i) => `An ${i + 1}`)]],
-      body: results.detailedAmortization.map(item => {
-        const category = getAmortizationCategory(item.categoryId);
-        return [
-          item.name,
-          category ? category.id : "Personnalisé",
-          formatRate(item.rate),
-          formatAmount(item.ht),
-          ...item.yearlyValues.map((v: number) => formatAmount(v))
-        ];
-      }),
-      theme: 'striped',
-      headStyles: { fillColor: [0, 51, 102] },
-      styles: { fontSize: 7 },
-      columnStyles: operatingYears.reduce((acc: Record<number, { halign: 'right' | 'left' | 'center' }>, _, i) => { acc[i + 4] = { halign: 'right' }; return acc; }, { 2: { halign: 'right' }, 3: { halign: 'right' } })
-    });
-    yPosition = (pdf as jsPDFWithAutoTable).lastAutoTable.finalY + 4;
+  if (results.detailedAmortization.length) {
+    for (const table of documentAmortizationTables(results, operatingYears.length)) drawFinancialTable(table, false);
     pdf.setFont("helvetica", "normal");
     pdf.setFontSize(8);
-    pdf.text(`Taux maximums linéaires — ${AMORTIZATION_DECREE}.`, margin, yPosition);
-    yPosition += 6;
+    addTextLines("Taux maximums linéaires — " + AMORTIZATION_DECREE + ".", 4);
+    yPosition += 3;
   }
 
   // 8.7 Charges Financières
   if (results.loanRepayment && results.loanRepayment.length > 0) {
     pdf.setFont("helvetica", "bold");
+    keepWithNextRow();
     pdf.text("8.7 Tableau des Charges Financières (Crédit) (en TND) :", margin, yPosition);
     yPosition += 5;
-    autoTable(pdf, {
+    drawDocumentTable(pdf, {
       startY: yPosition,
       head: [['Année', 'Principal', 'Intérêts', 'Paiements de l’année', 'Restant Dû']],
       body: results.loanRepayment.map(l => [
@@ -626,61 +456,24 @@ export const exportToPDF = async (data: BusinessPlanData, payload?: SavedProject
         formatAmount(l.remainingBalance)
       ]),
       theme: 'striped',
-      headStyles: { fillColor: [0, 51, 102] },
       columnStyles: { 1: { halign: 'right' }, 2: { halign: 'right' }, 3: { halign: 'right' }, 4: { halign: 'right' } }
     });
     yPosition = (pdf as jsPDFWithAutoTable).lastAutoTable.finalY + 10;
   }
 
-  // Multi-year table (Tableau d'Exploitation Prévisionnel Global)
-  pdf.addPage();
-  yPosition = 20;
-  pdf.setFont("helvetica", "bold");
-  pdf.text("8.8 Tableau d'Exploitation Prévisionnel (en TND) :", margin, yPosition);
-  yPosition += 5;
   const flowNote = historicalFlowNote(data);
   if (flowNote) addLongText("Lecture de l’année 0", flowNote);
-  const reconciliation = manualCostReconciliation(data, results);
   if (reconciliation.length) addLongText("Rapprochement des ajustements manuels", reconciliation.map(reconciliationText).join("\n"));
-  autoTable(pdf, {
-    startY: yPosition,
-    head: [['Désignation', ...results.years.map((y, i) => data.includeYearZero ? (i === 0 ? 'Année 0' : `Année ${i}`) : `Année ${i + 1}`)]],
-    body: [
-      ['Chiffre d\'Affaires', ...results.years.map(y => formatAmount(y.turnover))],
-      ['Achats Matières Premières', ...results.years.map(y => `(${formatAmount(y.materialsCost)})`)],
-      ['Charges Personnel (TTC)', ...results.years.map(y => `(${formatAmount(y.personnelCost)})`)],
-      ['Services Extérieurs', ...results.years.map(y => `(${formatAmount(y.servicesExterieursTotal)})`)],
-      ['Autres Services Extérieurs', ...results.years.map(y => `(${formatAmount(y.autresServicesExterieursTotal)})`)],
-      ['Amortissements', ...results.years.map(y => `(${formatAmount(y.amortization)})`)],
-      ['Charges Financières', ...results.years.map(y => `(${formatAmount(y.financialCharges)})`)],
-      ['TOTAL DES CHARGES', ...results.years.map(y => `(${formatAmount(y.totalExpenses)})`)],
-      ['RÉSULTAT AVANT IMPÔT', ...results.years.map(y => formatAmount(y.preTaxIncome))],
-      ['Impôts et Fiscalité', ...results.years.map(y => `(${formatAmount(y.totalTaxes)})`)],
-      ['RÉSULTAT NET (Bénéfice)', ...results.years.map(y => formatAmount(y.netResult))],
-      [' Variation du BFR', ...results.years.map(y => formatAmount(y.variationBFR))],
-      [' Investissement Initial (Flux)', ...results.years.map(y => formatAmount(y.initialInvestment))],
-      [' Cash Flow Net', ...results.years.map(y => formatAmount(y.netCashFlow))],
-      [' Taux d\'actualisation', ...results.years.map(() => (data.discountRate ?? 12) + "%")],
-      [' Cash Flow Actualisé', ...results.years.map(y => formatAmount(y.discountedCashFlow))],
-      [' Cumul Cash Flow Actualisé', ...results.years.map(y => formatAmount(y.cumulativeDiscountedCashFlow))],
-      ['Capacité d\'Autofinancement (CAF)', ...results.years.map(y => formatAmount(y.cashFlow))]
-    ],
-    theme: 'striped',
-    headStyles: { fillColor: [0, 51, 102] },
-    styles: { fontSize: 8 },
-    columnStyles: results.years.reduce((acc: Record<number, { halign: 'right' | 'left' | 'center' }>, _, i) => {
-      acc[i + 1] = { halign: 'right' };
-      return acc;
-    }, {})
-  });
-  yPosition = (pdf as jsPDFWithAutoTable).lastAutoTable.finalY + 10;
+  for (const table of documentOperatingTables(data, results)) drawFinancialTable(table, false);
 
   // Cruise Year Specific Table
+  keepWithNextRow();
   pdf.setFont("helvetica", "bold");
   pdf.text(`8.9 Tableau d'Exploitation de l'Année de Croisière (${results.summary.cruiseYear}) (en TND) :`, margin, yPosition);
   yPosition += 5;
-  autoTable(pdf, {
+  drawDocumentTable(pdf, {
     startY: yPosition,
+    head: [["Désignation", "An " + results.summary.cruiseYear]],
     body: [
       ['CHIFFRE D\'AFFAIRES', formatAmount(cruise.turnover)],
       ['Achats Matières Premières', `(${formatAmount(cruise.materialsCost)})`],
@@ -695,7 +488,6 @@ export const exportToPDF = async (data: BusinessPlanData, payload?: SavedProject
       ['Capacité d\'Autofinancement (CAF)', formatAmount(cruise.cashFlow)]
     ],
     theme: 'striped',
-    headStyles: { fillColor: [0, 51, 102] },
     styles: { fontSize: 10 },
     columnStyles: { 1: { halign: 'right', fontStyle: 'bold' } }
   });
@@ -708,14 +500,13 @@ export const exportToPDF = async (data: BusinessPlanData, payload?: SavedProject
   yPosition += 15;
 
   // Performance Indicators
-  pdf.addPage();
-  yPosition = 20;
+  keepWithNextRow();
   addHeader("8.10 ANALYSE DE PERFORMANCE ET RENTABILITÉ GLOBALE");
 
   pdf.setFont("helvetica", "bold");
   pdf.text("Analyse des Coûts (Année Croisière) :", margin, yPosition);
   yPosition += 5;
-  autoTable(pdf, {
+  drawDocumentTable(pdf, {
     startY: yPosition,
     body: [
       ['Frais Fixes', formatAmount(results.summary.fixedCostsCruise)],
@@ -724,7 +515,6 @@ export const exportToPDF = async (data: BusinessPlanData, payload?: SavedProject
       ['Point Mort (Chiffre d\'Affaires Critique)', breakEvenText(results.summary, formatAmount)]
     ],
     theme: 'striped',
-    headStyles: { fillColor: [0, 51, 102] },
     columnStyles: { 1: { halign: 'right', fontStyle: 'bold' } }
   });
   yPosition = (pdf as jsPDFWithAutoTable).lastAutoTable.finalY + 10;
@@ -732,7 +522,7 @@ export const exportToPDF = async (data: BusinessPlanData, payload?: SavedProject
   pdf.setFont("helvetica", "bold");
   pdf.text("Indicateurs de Rentabilité Globale :", margin, yPosition);
   yPosition += 5;
-  autoTable(pdf, {
+  drawDocumentTable(pdf, {
     startY: yPosition,
     body: [
       ['VAN (Valeur Actuelle Nette)', loanInputsComplete(data) ? formatAmount(results.summary.van) : "Échéancier à vérifier"],
@@ -740,7 +530,6 @@ export const exportToPDF = async (data: BusinessPlanData, payload?: SavedProject
       ['Délai de Récupération du Capital', results.summary.payback ? `${results.summary.payback.years} Ans et ${results.summary.payback.months} Mois` : "Non récupéré"]
     ],
     theme: 'striped',
-    headStyles: { fillColor: [0, 51, 102] },
     columnStyles: { 1: { halign: 'right', fontStyle: 'bold' } }
   });
   yPosition = (pdf as jsPDFWithAutoTable).lastAutoTable.finalY + 10;
@@ -786,10 +575,9 @@ export const exportToPDF = async (data: BusinessPlanData, payload?: SavedProject
   }
 
   // --- SECTION 9: SWOT ---
-  pdf.addPage();
-  yPosition = 20;
+  keepWithNextRow();
   addHeader("9. ANALYSE FFOM (SWOT)");
-  autoTable(pdf, {
+  drawDocumentTable(pdf, {
     startY: yPosition,
     head: [['FORCES (Interne)', 'FAIBLESSES (Interne)']],
     body: [[data.strengths || "-", data.weaknesses || "-"]],
@@ -797,7 +585,7 @@ export const exportToPDF = async (data: BusinessPlanData, payload?: SavedProject
     headStyles: { fillColor: [34, 139, 34] },
   });
   yPosition = (pdf as jsPDFWithAutoTable).lastAutoTable.finalY + 5;
-  autoTable(pdf, {
+  drawDocumentTable(pdf, {
     startY: yPosition,
     head: [['OPPORTUNITÉS (Externe)', 'MENACES (Externe)']],
     body: [[data.opportunities || "-", data.threats || "-"]],
@@ -808,7 +596,7 @@ export const exportToPDF = async (data: BusinessPlanData, payload?: SavedProject
   // --- SECTION 10: CONCLUSION ---
   addHeader("10. CONCLUSION ET RECOMMANDATIONS");
   addLongText("Conclusion Générale", data.conclusion);
-  addLongText("Avis du Rédacteur", data.editorAdvice);
+  addLongText("Avis du conseiller", data.editorAdvice);
 
   addHeader("CADRE RÉSERVÉ À LA BANQUE");
   addField("Avis du chef d’agence", "________________________________");
@@ -841,6 +629,7 @@ export const exportToDocx = async (data: BusinessPlanData): Promise<void> => {
   // d'exploitation prévisionnel (8.8).
   const operatingYears = data.includeYearZero ? results.years.slice(1) : results.years;
   const cruise = results.summary.cruiseYearData;
+  const reconciliation = manualCostReconciliation(data, results);
 
   const createHeading = (text: string, level: (typeof HeadingLevel)[keyof typeof HeadingLevel]) => {
     let size = 24; // Default Heading 3 (12pt)
@@ -848,28 +637,63 @@ export const exportToDocx = async (data: BusinessPlanData): Promise<void> => {
     else if (level === HeadingLevel.HEADING_2) size = 28; // Heading 2 (14pt)
 
     return new Paragraph({
-      children: [new TextRun({ text: formatText(text), bold: true, color: "003366", size: size, font: "Calibri" })],
+      children: [new TextRun({ text: formatText(text), bold: true, color: documentPalette.primary, size: size, font: "Calibri" })],
       heading: level,
-      spacing: { before: 400, after: 250 },
+      keepNext: true,
+      keepLines: true,
+      spacing: { before: 330, after: 135 },
     });
   };
 
   const createLabelValue = (label: string, value: string | number | undefined) => new Paragraph({
     children: [
-      new TextRun({ text: formatText(label) + " : ", bold: true, size: 22, font: "Calibri" }), // 11pt
-      new TextRun({ text: formatText(value?.toString() || "Non renseigné"), size: 22, font: "Calibri" }), // 11pt
+      new TextRun({ text: formatText(label) + " : ", bold: true, size: 21, font: "Calibri" }),
+      ...wordRuns(formatText(value?.toString() || "Non renseigné"), { size: 21 }), // 11pt
     ],
     spacing: { after: 150 },
   });
 
-  const createTableHeaderCell = (text: string, color: string = "0066CC") => new TableCell({
-    children: [new Paragraph({ children: [new TextRun({ text: formatText(text), bold: true, color: "FFFFFF", font: "Calibri", size: 22 })], alignment: AlignmentType.CENTER })],
-    shading: { fill: color, type: ShadingType.CLEAR, color: "auto" },
+  const createTableHeaderCell = (text: string) => new TableCell({
+    margins: wordCellMargins,
+    children: [new Paragraph({ children: [new TextRun({ text: formatText(text), bold: true, color: "FFFFFF", font: "Calibri", size: 19 })], alignment: AlignmentType.CENTER, keepNext: true, spacing: { after: 0, line: 240 } })],
+    shading: { fill: documentPalette.primary, type: ShadingType.CLEAR, color: "auto" },
   });
 
-  const createTableCell = (text: string, align: (typeof AlignmentType)[keyof typeof AlignmentType] = AlignmentType.LEFT) => new TableCell({
-    children: [new Paragraph({ text: formatText(text), alignment: align, style: "Normal" })],
+  const createTableCell = (text: string, align: (typeof AlignmentType)[keyof typeof AlignmentType] = AlignmentType.LEFT, keepNext = false, total = false) => new TableCell({
+    margins: wordCellMargins,
+    shading: total ? wordTotalShading : undefined,
+    children: [new Paragraph({
+      children: wordRuns(formatText(text), { size: 19, bold: total }),
+      alignment: startsRightToLeft(text) ? AlignmentType.START : align,
+      bidirectional: startsRightToLeft(text),
+      keepNext,
+      spacing: { after: 0, line: 240 },
+    })],
   });
+
+  const wordFinancialTable = (table: DocumentChargeTable) => [
+    createHeading(table.title, HeadingLevel.HEADING_2),
+    ...(table.note ? [new Paragraph({ text: table.note, keepNext: true })] : []),
+    new Table({
+      width: { size: 100, type: WidthType.PERCENTAGE },
+      rows: [
+        new TableRow({ tableHeader: true, children: table.head.map(cell => createTableHeaderCell(cell)) }),
+        ...table.body.map((row, index) => new TableRow({
+          children: row.map((cell, column) => createTableCell(cell,
+            column ? AlignmentType.RIGHT : AlignmentType.LEFT,
+            index === table.body.length - 1 && Boolean(table.total),
+            /^(?:total|résultat net)$/iu.test(row[0]) || row[0] === "Total des charges")),
+        })),
+        ...(table.total ? [new TableRow({
+          children: table.total.map((cell, column) => createTableCell(cell,
+            column ? AlignmentType.RIGHT : AlignmentType.LEFT, false, true)),
+        })] : []),
+      ],
+    }),
+  ];
+
+  const wordNarrative = (value: string | undefined) => (value || "Non renseigné")
+    .split(/\r?\n[ \t]*\r?\n/u).map(text => new Paragraph({ text, spacing: { after: 135 } }));
 
   const doc = new Document({
     styles: {
@@ -877,19 +701,19 @@ export const exportToDocx = async (data: BusinessPlanData): Promise<void> => {
         document: {
           run: {
             font: "Calibri",
-            size: 22, // 11pt
+            size: 21,
           },
           paragraph: {
             spacing: { line: 276 }, // 1.15 lines * 240
-            alignment: AlignmentType.JUSTIFIED,
+            alignment: AlignmentType.LEFT,
           },
         },
         heading1: {
-          run: { font: "Calibri", size: 32, bold: true, color: "003366" },
+          run: { font: "Calibri", size: 32, bold: true, color: documentPalette.primary },
           paragraph: { spacing: { before: 240, after: 120 } },
         },
         heading2: {
-          run: { font: "Calibri", size: 28, bold: true, color: "0066CC" },
+          run: { font: "Calibri", size: 28, bold: true, color: documentPalette.primary },
           paragraph: { spacing: { before: 240, after: 120 } },
         },
         heading3: {
@@ -901,43 +725,35 @@ export const exportToDocx = async (data: BusinessPlanData): Promise<void> => {
     sections: [{
       properties: {
         page: {
-          margin: {
-            top: 1417, // 2.5cm
-            right: 1417,
-            bottom: 1417,
-            left: 1417,
-          },
+          size: { width: 11906, height: 16838 },
+          margin: { top: 1020, right: 1020, bottom: 1120, left: 1020 },
+
         },
       },
+      footers: { default: new Footer({
+        children: [new Paragraph({
+          alignment: AlignmentType.RIGHT,
+          children: [new TextRun({ children: ["Plan d’affaires   ", PageNumber.CURRENT, " / ", PageNumber.TOTAL_PAGES],
+            size: 17, color: documentPalette.muted })],
+        })],
+      }) },
       children: [
-        // --- PAGE DE GARDE ---
-        new Paragraph({ children: [new TextRun({ text: MODEL_REFERENCE, bold: true, size: 32, color: "003366" })], alignment: AlignmentType.CENTER, spacing: { before: 1000, after: 1000 } }),
-        new Paragraph({ children: [new TextRun({ text: "BUSINESS PLAN", bold: true, size: 72, color: "0066CC" })], alignment: AlignmentType.CENTER, spacing: { after: 800 } }),
+        new Paragraph({ children: [new TextRun({ text: "PLAN D’AFFAIRES", size: 44, bold: true, color: documentPalette.primary })], keepNext: true, spacing: { after: 150 } }),
+        new Paragraph({
+          children: wordRuns(data.projectTitle || "Sans titre", { size: 32, bold: true, color: documentPalette.ink }),
+          bidirectional: startsRightToLeft(data.projectTitle || ""), keepNext: true, spacing: { after: 125 },
+        }),
+        new Paragraph({ children: [new TextRun({ text: MODEL_REFERENCE + "  ·  " + new Date().toLocaleDateString("fr-FR"), size: 18, color: documentPalette.muted })], keepNext: true }),
+        createHeading("1. INFORMATIONS SUR LE PROMOTEUR", HeadingLevel.HEADING_1),
+        ...promoterDocumentFields(data).map(([label, value]) => createLabelValue(label, value)),
 
-        new Paragraph({ children: [new TextRun({ text: (data.projectTitle || "SANS TITRE").toUpperCase(), bold: true, size: 48 })], alignment: AlignmentType.CENTER, spacing: { before: 400, after: 800 } }),
-
-        new Paragraph({ children: [new TextRun({ text: "PRÉSENTÉ PAR :", size: 24 })], alignment: AlignmentType.CENTER, spacing: { after: 100 } }),
-        new Paragraph({ children: [new TextRun({ text: data.promoterName.toUpperCase(), bold: true, size: 32 })], alignment: AlignmentType.CENTER, spacing: { after: 1500 } }),
-
-        new Paragraph({ children: [new TextRun({ text: `Élaboré le ${new Date().toLocaleDateString("fr-FR")}`, size: 20, color: "888888" })], alignment: AlignmentType.CENTER }),
-
-        new Paragraph({ children: [new PageBreak()] }),
-
-        createHeading("1. INFORMATIONS GÉNÉRALES", HeadingLevel.HEADING_1),
-        createLabelValue("Nom Prénom", data.promoterName),
-        createLabelValue("CIN", data.promoterCin),
-        createLabelValue("Adresse", data.promoterAddress),
-        createLabelValue("Téléphone", data.promoterPhone),
-        createLabelValue("Instruction", data.promoterEducationLevel),
-
-        new Paragraph({ children: [new PageBreak()] }),
         createHeading("2. QUALIFICATIONS ET EXPÉRIENCES", HeadingLevel.HEADING_1),
         ...(data.scientificDiplomas.length || data.professionalDiplomas.length ? [
-          new Paragraph({ children: [new TextRun({ text: "Diplômes Scientifiques / Professionnels :", bold: true })], spacing: { before: 200, after: 100 } }),
+          new Paragraph({ children: [new TextRun({ text: "Diplômes Scientifiques / Professionnels :", bold: true })], keepNext: true, spacing: { before: 200, after: 100 } }),
           new Table({
             width: { size: 100, type: WidthType.PERCENTAGE },
             rows: [
-              new TableRow({ children: [createTableHeaderCell("Diplôme"), createTableHeaderCell("Établissement"), createTableHeaderCell("Année")] }),
+              new TableRow({ tableHeader: true, children: [createTableHeaderCell("Diplôme"), createTableHeaderCell("Établissement"), createTableHeaderCell("Année")] }),
               ...[...data.scientificDiplomas, ...data.professionalDiplomas].map(d => new TableRow({
                 children: [createTableCell(d.diplomaName), createTableCell(d.institution), createTableCell(d.yearObtained)]
               }))
@@ -945,13 +761,14 @@ export const exportToDocx = async (data: BusinessPlanData): Promise<void> => {
           })
         ] : []),
         ...(data.experienceItems && data.experienceItems.length > 0 ? [
-          new Paragraph({ children: [new TextRun({ text: "Expériences Professionnelles :", bold: true })], spacing: { before: 200, after: 100 } }),
+          new Paragraph({ children: [new TextRun({ text: "Expériences Professionnelles :", bold: true })], keepNext: true, spacing: { before: 200, after: 100 } }),
           new Table({
             width: { size: 100, type: WidthType.PERCENTAGE },
             rows: [
-              new TableRow({ children: [createTableHeaderCell("Poste"), createTableHeaderCell("Organisme"), createTableHeaderCell("Durée")] }),
+              new TableRow({ tableHeader: true, children: [createTableHeaderCell("Poste"), createTableHeaderCell("Organisme"), createTableHeaderCell("Durée"), createTableHeaderCell("Période")] }),
               ...data.experienceItems.map(e => new TableRow({
-                children: [createTableCell(e.position), createTableCell(e.institution), createTableCell(e.duration)]
+                children: [createTableCell(e.position), createTableCell(e.institution), createTableCell(e.duration),
+                  createTableCell([e.startDate, e.endDate].filter(Boolean).join(" – ") || "—")]
               }))
             ]
           })
@@ -959,18 +776,15 @@ export const exportToDocx = async (data: BusinessPlanData): Promise<void> => {
 
         ...(data.trainings.length || data.otherTrainings.length
           ? [createLabelValue("Formations", [...data.trainings, ...data.otherTrainings].join(", "))] : []),
-        new Paragraph({ children: [new PageBreak()] }),
         createHeading("3. PRÉSENTATION DU PROJET", HeadingLevel.HEADING_1),
-        createLabelValue("Titre", data.projectTitle),
-        createLabelValue("Emplacement", data.projectLocation),
-        createLabelValue("Nature du Projet", data.projectNature === 'extension' ? 'Extension' : 'Création'),
-        new Paragraph({ children: [new TextRun({ text: data.projectDescription || "Pas de description" })], spacing: { before: 200, after: 200 } }),
+        ...projectDocumentFields(data).map(([label, value]) => createLabelValue(label, value)),
+        createHeading("Description de l’activité", HeadingLevel.HEADING_2),
+        ...wordNarrative(data.projectDescription),
         createLabelValue("Avantages du projet", data.projectAdvantages),
         createLabelValue("Autorisations administratives", data.projectAuthorizations),
         createHeading("4. CRÉDIT SOLLICITÉ", HeadingLevel.HEADING_1),
         ...creditDocumentFields(data).map(([label, value]) => createLabelValue(label, value)),
 
-        new Paragraph({ children: [new PageBreak()] }),
         createHeading("5. CENTRALE DES RISQUES ET GARANTIES", HeadingLevel.HEADING_1),
         createLabelValue("Crédit BTS en cours", data.hasBtsCredit ? "OUI" : data.riskBtsAnswered ? "NON" : "À confirmer"),
         ...(data.hasBtsCredit ? [new Paragraph({ text: data.btsCreditDetails })] : []),
@@ -979,31 +793,21 @@ export const exportToDocx = async (data: BusinessPlanData): Promise<void> => {
         createLabelValue("Garanties réelles", data.hasGuarantees ? "OUI" : data.guaranteesAnswered ? "NON" : "À confirmer"),
         ...(data.hasGuarantees ? [new Paragraph({ text: data.guaranteesDetails })] : []),
 
-        new Paragraph({ children: [new PageBreak()] }),
-        createHeading("6. PLAN D'INVESTISSEMENT (en TND)", HeadingLevel.HEADING_1),
-        new Paragraph({ children: [new TextRun({ text: "6.1 Nouveaux Équipements :", bold: true })], spacing: { before: 100, after: 100 } }),
-        new Table({
-          width: { size: 100, type: WidthType.PERCENTAGE },
-          rows: [
-            new TableRow({ children: [createTableHeaderCell("Désignation"), createTableHeaderCell("Prix HT"), createTableHeaderCell("TTC")] }),
-            ...(data.equipments || []).map(e => new TableRow({
-              children: [createTableCell(e.name), createTableCell(formatAmount(e.priceUnitHT), AlignmentType.RIGHT), createTableCell(formatAmount(equipmentLineTotalTTC(e)), AlignmentType.RIGHT)]
-            }))
-          ]
-        }),
+        createHeading("6. PLAN D’INVESTISSEMENT ET DE FINANCEMENT", HeadingLevel.HEADING_1),
+        ...(data.equipments?.length ? wordFinancialTable(documentEquipmentTable(data)) : []),
 
         ...(data.projectNature === 'extension' && data.existingEquipments && data.existingEquipments.length > 0 ? [
-          new Paragraph({ children: [new TextRun({ text: "6.1bis Équipements Existants (Projet Extension) :", bold: true, color: "006450" })], spacing: { before: 300, after: 100 } }),
+          new Paragraph({ children: [new TextRun({ text: "6.1bis Équipements Existants (Projet Extension) :", bold: true, color: documentPalette.primary })], spacing: { before: 300, after: 100 } }),
           new Table({
             width: { size: 100, type: WidthType.PERCENTAGE },
             rows: [
-              new TableRow({ children: [
-                createTableHeaderCell("Désignation", "006450"),
-                createTableHeaderCell("Prix d'achat", "006450"),
-                createTableHeaderCell("Année d'acq.", "006450"),
-                createTableHeaderCell("Durée (ans)", "006450"),
-                createTableHeaderCell("Années rest.", "006450"),
-                createTableHeaderCell("Amort./an", "006450"),
+              new TableRow({ tableHeader: true, children: [
+                createTableHeaderCell("Désignation"),
+                createTableHeaderCell("Prix d'achat"),
+                createTableHeaderCell("Année d'acq."),
+                createTableHeaderCell("Durée (ans)"),
+                createTableHeaderCell("Années rest."),
+                createTableHeaderCell("Amort./an"),
               ]}),
               ...data.existingEquipments.map(e => {
                 const currentYear = data.referenceYear ?? new Date().getFullYear();
@@ -1025,11 +829,11 @@ export const exportToDocx = async (data: BusinessPlanData): Promise<void> => {
           })
         ] : []),
 
-        new Paragraph({ children: [new TextRun({ text: "6.2 Schéma de Financement (Plan Global) :", bold: true })], spacing: { before: 300, after: 100 } }),
+        new Paragraph({ children: [new TextRun({ text: "6.2 Schéma de Financement (Plan Global) :", bold: true })], keepNext: true, spacing: { before: 300, after: 100 } }),
         new Table({
           width: { size: 100, type: WidthType.PERCENTAGE },
           rows: [
-            new TableRow({
+            new TableRow({ tableHeader: true,
               children: [
                 createTableHeaderCell("BESOINS (Emplois)"),
                 createTableHeaderCell("Montant"),
@@ -1056,33 +860,32 @@ export const exportToDocx = async (data: BusinessPlanData): Promise<void> => {
         }),
 
         ...workingCapitalDocumentFields(data).map(([label, value]) => createLabelValue(label, value)),
-        new Paragraph({ children: [new PageBreak()] }),
         createHeading("7. ÉTUDE DE MARCHÉ ET STRATÉGIE COMMERCIALE", HeadingLevel.HEADING_1),
 
         new Paragraph({ children: [new TextRun({ text: "Description des produits/services :", bold: true })], spacing: { before: 200 } }),
-        new Paragraph({ text: data.productsDescription || "Non renseigné", spacing: { after: 150 } }),
+        ...wordNarrative(data.productsDescription),
 
         new Paragraph({ children: [new TextRun({ text: "Procédé de fabrication / Mode opératoire :", bold: true })], spacing: { before: 200 } }),
-        new Paragraph({ text: data.manufacturingProcess || "Non renseigné", spacing: { after: 150 } }),
+        ...wordNarrative(data.manufacturingProcess),
 
         new Paragraph({ children: [new TextRun({ text: "Clientèle cible :", bold: true })], spacing: { before: 200 } }),
-        new Paragraph({ text: data.targetAudience || "Non renseigné", spacing: { after: 150 } }),
+        ...wordNarrative(data.targetAudience),
 
         new Paragraph({ children: [new TextRun({ text: "Marché et Concurrence :", bold: true })], spacing: { before: 200 } }),
-        new Paragraph({ text: data.marketStudy || "Non renseigné", spacing: { after: 150 } }),
+        ...wordNarrative(data.marketStudy),
 
         new Paragraph({ children: [new TextRun({ text: "Justification du choix de l'emplacement :", bold: true })], spacing: { before: 200 } }),
-        new Paragraph({ text: data.locationDescription || "Non renseigné", spacing: { after: 200 } }),
+        ...wordNarrative(data.locationDescription),
 
         // ── 7P Marketing Mix table ──
         new Paragraph({
-          children: [new TextRun({ text: "STRATÉGIE MARKETING — LES 7P DU MARKETING MIX :", bold: true, color: "003366", size: 24 })],
+          children: [new TextRun({ text: "STRATÉGIE MARKETING — LES 7P DU MARKETING MIX :", bold: true, color: documentPalette.primary, size: 24 })],
           spacing: { before: 300, after: 150 }
         }),
         new Table({
           width: { size: 100, type: WidthType.PERCENTAGE },
           rows: [
-            new TableRow({
+            new TableRow({ tableHeader: true,
               children: [
                 createTableHeaderCell("Axe Marketing"),
                 createTableHeaderCell("Contenu"),
@@ -1126,102 +929,34 @@ export const exportToDocx = async (data: BusinessPlanData): Promise<void> => {
         new Paragraph({ spacing: { after: 200 } }),
 
         new Paragraph({ children: [new TextRun({ text: "Ventilation des ventes et délais de paiement :", bold: true })], spacing: { before: 200 } }),
-        new Paragraph({ text: data.salesBreakdown || "Non renseigné", spacing: { after: 150 } }),
+        ...wordNarrative(data.salesBreakdown),
 
         new Paragraph({ children: [new TextRun({ text: "Ventilation des achats et règlements :", bold: true })], spacing: { before: 200 } }),
-        new Paragraph({ text: data.purchasingBreakdown || "Non renseigné", spacing: { after: 150 } }),
+        ...wordNarrative(data.purchasingBreakdown),
 
         new Paragraph({ children: [new TextRun({ text: "Principaux fournisseurs identifiés :", bold: true })], spacing: { before: 200 } }),
-        new Paragraph({ text: data.suppliers || "Non renseigné", spacing: { after: 150 } }),
+        ...wordNarrative(data.suppliers),
 
-        new Paragraph({ children: [new PageBreak()] }),
         createHeading("8. ÉTUDE DE RENTABILITÉ DÉTAILLÉE", HeadingLevel.HEADING_1),
 
         // 8.1 Chiffre d'Affaires
-        new Paragraph({ children: [new TextRun({ text: "8.1 Chiffre d'Affaires Prévisionnel (en TND) :", bold: true })], spacing: { before: 200, after: 100 } }),
+        new Paragraph({ children: [new TextRun({ text: "8.1 Chiffre d'Affaires Prévisionnel (en TND) :", bold: true })], keepNext: true, spacing: { before: 200, after: 100 } }),
         new Table({
           width: { size: 100, type: WidthType.PERCENTAGE },
           rows: [
-            new TableRow({ children: [createTableHeaderCell("Année"), ...operatingYears.map((y, i) => createTableHeaderCell(`An ${i + 1}`, "003366"))] }),
+            new TableRow({ tableHeader: true, children: [createTableHeaderCell("Année"), ...operatingYears.map((y, i) => createTableHeaderCell(`An ${i + 1}`))] }),
             new TableRow({ children: [createTableCell("Chiffre d'Affaires"), ...operatingYears.map(y => createTableCell(formatAmount(y.turnover), AlignmentType.RIGHT))] })
           ]
         }),
 
-        ...(data.rawMaterials && data.rawMaterials.length > 0 ? [
-          new Paragraph({ children: [new TextRun({ text: "8.2 Achats de Matières Premières & Consommations (en TND) :", bold: true })], spacing: { before: 200, after: 100 } }),
-          // En mode pourcentage, le moteur ignore le détail par matière : on
-          // publie son total plutôt qu'un tableau qui ne correspondrait à rien.
-          ...(isRawMaterialsLineIgnored(data) ? [
-            new Paragraph({ children: [new TextRun({ text: `Coût calculé en pourcentage du chiffre d'affaires (${formatAmount(data.rawMaterialsCostPercentage)} %) — détail par matière non applicable.` })] }),
-            new Table({
-              width: { size: 100, type: WidthType.PERCENTAGE },
-              rows: [
-                new TableRow({ children: [createTableHeaderCell("Poste"), ...operatingYears.map((y, i) => createTableHeaderCell(`An ${i + 1}`, "003366"))] }),
-                new TableRow({ children: [createTableCell("Coût des matières premières"), ...operatingYears.map(y => createTableCell(formatAmount(y.materialsCost), AlignmentType.RIGHT))] })
-              ]
-            })
-          ] : [
-            new Table({
-              width: { size: 100, type: WidthType.PERCENTAGE },
-              rows: [
-                new TableRow({ children: [createTableHeaderCell("Désignation"), ...operatingYears.map((y, i) => createTableHeaderCell(`An ${i + 1}`, "003366"))] }),
-                ...data.rawMaterials.map(m => new TableRow({
-                  children: [
-                    createTableCell(m.name),
-                    ...operatingYears.map((y, i) => createTableCell(formatAmount(rawMaterialLineCost(m, expensesGrowthFactor(data, i))), AlignmentType.RIGHT))
-                  ]
-                }))
-              ]
-            })
-          ])
-        ] : []),
-
-        ...(data.personnel && data.personnel.length > 0 ? [
-          new Paragraph({ children: [new TextRun({ text: "8.3 Charges de Personnel & Cotisations (en TND) :", bold: true })], spacing: { before: 200, after: 100 } }),
-          ...(() => {
-            const toutesLignes = operatingYears.every((_, i) => !isPersonnelCostLineIgnored(data, i + 1));
-            const explication = data.personnelCostMode === 'percentage'
-              ? `Charge de personnel calculée en pourcentage du chiffre d'affaires (${formatAmount(data.personnelCostPercentage)} %) — détail par poste non applicable.`
-              : `Contrainte « auto-entrepreneur » : aucune charge de personnel salariée sur les 7 premières années — détail par poste non applicable.`;
-            return [
-              ...(toutesLignes ? [] : [new Paragraph({ children: [new TextRun({ text: explication })] })]),
-              new Table({
-                width: { size: 100, type: WidthType.PERCENTAGE },
-                rows: [
-                  new TableRow({ children: [createTableHeaderCell("Poste"), ...operatingYears.map((y, i) => createTableHeaderCell(`An ${i + 1}`, "003366"))] }),
-                  ...data.personnel.map(p => new TableRow({
-                    children: [
-                      createTableCell(p.position),
-                      ...operatingYears.map((y, i) => {
-                        if (!toutesLignes) return createTableCell("non applicable", AlignmentType.CENTER);
-                        const cost = personnelLineCost(p, i + 1, expensesGrowthFactor(data, i), data);
-                        // `-` = poste non encore pourvu cette année-là.
-                        return cost === null
-                          ? createTableCell("-", AlignmentType.CENTER)
-                          : createTableCell(formatAmount(cost), AlignmentType.RIGHT);
-                      })
-                    ]
-                  })),
-                  ...(toutesLignes ? [] : [
-                    new TableRow({
-                      children: [
-                        createTableCell("Total — masse salariale retenue"),
-                        ...operatingYears.map(y => createTableCell(formatAmount(y.personnelCost), AlignmentType.RIGHT))
-                      ]
-                    })
-                  ])
-                ]
-              })
-            ];
-          })()
-        ] : []),
+        ...documentChargeTables(data, operatingYears, reconciliation).flatMap(wordFinancialTable),
 
         // 8.4 Charges Extérieures
-        new Paragraph({ children: [new TextRun({ text: `8.4 Charges extérieures (projections sur ${operatingYears.length} ans, en TND)`, bold: true })], spacing: { before: 200, after: 100 } }),
+        new Paragraph({ children: [new TextRun({ text: `8.4 Charges extérieures (projections sur ${operatingYears.length} ans, en TND)`, bold: true })], keepNext: true, spacing: { before: 200, after: 100 } }),
         new Table({
           width: { size: 100, type: WidthType.PERCENTAGE },
           rows: [
-            new TableRow({ children: [createTableHeaderCell("Charge"), ...operatingYears.map((y, i) => createTableHeaderCell(`An ${i + 1}`, "003366"))] }),
+            new TableRow({ tableHeader: true, children: [createTableHeaderCell("Charge"), ...operatingYears.map((y, i) => createTableHeaderCell(`An ${i + 1}`))] }),
             ...Object.keys(data.externalCharges || {}).map(key => {
               const extLabels: Record<string, string> = { rent: "Loyer", utilities: "Énergie", maintenance: "Entretien", insurance: "Assurance", fuel: "Carburant", telecom: "Télécom", advertising: "Publicité", bankFees: "Frais Bancaires", other: "Divers" };
               const baseVal = (data.externalCharges as unknown as Record<string, number>)[key] || 0;
@@ -1239,11 +974,11 @@ export const exportToDocx = async (data: BusinessPlanData): Promise<void> => {
         }),
 
         // 8.5 Fiscalité
-        new Paragraph({ children: [new TextRun({ text: "8.5 Fiscalité & Taxes (en TND) :", bold: true })], spacing: { before: 200, after: 100 } }),
+        new Paragraph({ children: [new TextRun({ text: "8.5 Fiscalité & Taxes (en TND) :", bold: true })], keepNext: true, spacing: { before: 200, after: 100 } }),
         new Table({
           width: { size: 100, type: WidthType.PERCENTAGE },
           rows: [
-            new TableRow({ children: [createTableHeaderCell("Désignation"), ...operatingYears.map((y, i) => createTableHeaderCell(`An ${i + 1}`, "003366"))] }),
+            new TableRow({ tableHeader: true, children: [createTableHeaderCell("Désignation"), ...operatingYears.map((y, i) => createTableHeaderCell(`An ${i + 1}`))] }),
             new TableRow({ children: [createTableCell("TCL"), ...operatingYears.map(y => createTableCell(formatAmount(y.tcl), AlignmentType.RIGHT))] }),
             new TableRow({ children: [createTableCell("Impôt sur Sociétés"), ...operatingYears.map(y => createTableCell(formatAmount(y.corporateTax), AlignmentType.RIGHT))] }),
             new TableRow({ children: [createTableCell("TOTAL FISCALITÉ"), ...operatingYears.map(y => createTableCell(formatAmount(y.totalTaxes), AlignmentType.RIGHT))] }),
@@ -1251,36 +986,18 @@ export const exportToDocx = async (data: BusinessPlanData): Promise<void> => {
         }),
 
         // 8.6 Amortissements
-        ...(results.detailedAmortization && results.detailedAmortization.length > 0 ? [
-          new Paragraph({ children: [new TextRun({ text: "8.6 Tableau d'Amortissements Détaillé (en TND) :", bold: true })], spacing: { before: 200, after: 100 } }),
-          new Table({
-            width: { size: 100, type: WidthType.PERCENTAGE },
-            rows: [
-              new TableRow({ children: [createTableHeaderCell("Investissement"), createTableHeaderCell("Catégorie"), createTableHeaderCell("Taux"), createTableHeaderCell("Valeur"), ...operatingYears.map((y, i) => createTableHeaderCell(`An ${i + 1}`, "003366"))] }),
-              ...results.detailedAmortization.map(item => {
-                const category = getAmortizationCategory(item.categoryId);
-                return new TableRow({
-                  children: [
-                    createTableCell(item.name),
-                    createTableCell(category ? category.id : "Personnalisé"),
-                    createTableCell(formatRate(item.rate), AlignmentType.RIGHT),
-                    createTableCell(formatAmount(item.ht), AlignmentType.RIGHT),
-                    ...item.yearlyValues.map((v: number) => createTableCell(formatAmount(v), AlignmentType.RIGHT))
-                  ]
-                });
-              })
-            ]
-          }),
-          new Paragraph({ children: [new TextRun({ text: `Taux maximums linéaires — ${AMORTIZATION_DECREE}.`, italics: true, size: 16 })], spacing: { before: 60, after: 120 } })
+        ...documentAmortizationTables(results, operatingYears.length).flatMap(wordFinancialTable),
+        ...(results.detailedAmortization.length ? [
+          new Paragraph({ text: "Taux maximums linéaires — " + AMORTIZATION_DECREE + ".", spacing: { after: 120 } }),
         ] : []),
 
         // 8.7 Charges Financières
         ...(results.loanRepayment && results.loanRepayment.length > 0 ? [
-          new Paragraph({ children: [new TextRun({ text: "8.7 Tableau des Charges Financières (Crédit) (en TND) :", bold: true })], spacing: { before: 200, after: 100 } }),
+          new Paragraph({ children: [new TextRun({ text: "8.7 Tableau des Charges Financières (Crédit) (en TND) :", bold: true })], keepNext: true, spacing: { before: 200, after: 100 } }),
           new Table({
             width: { size: 100, type: WidthType.PERCENTAGE },
             rows: [
-              new TableRow({ children: [createTableHeaderCell("Année"), createTableHeaderCell("Principal"), createTableHeaderCell("Intérêts"), createTableHeaderCell("Paiements de l’année"), createTableHeaderCell("Restant Dû")] }),
+              new TableRow({ tableHeader: true, children: [createTableHeaderCell("Année"), createTableHeaderCell("Principal"), createTableHeaderCell("Intérêts"), createTableHeaderCell("Paiements de l’année"), createTableHeaderCell("Restant Dû")] }),
               ...results.loanRepayment.map(l => new TableRow({
                 children: [createTableCell(`An ${l.year}`), createTableCell(formatAmount(l.principal), AlignmentType.RIGHT), createTableCell(formatAmount(l.interest), AlignmentType.RIGHT), createTableCell(formatAmount(l.total), AlignmentType.RIGHT), createTableCell(formatAmount(l.remainingBalance), AlignmentType.RIGHT)]
               }))
@@ -1289,37 +1006,15 @@ export const exportToDocx = async (data: BusinessPlanData): Promise<void> => {
         ] : []),
 
 
-        new Paragraph({ children: [new TextRun({ text: `8.8 Tableau d'Exploitation Prévisionnel (en TND) :`, bold: true })], spacing: { before: 200, after: 100 } }),
         ...(historicalFlowNote(data) ? [new Paragraph({ text: historicalFlowNote(data) })] : []),
-        ...manualCostReconciliation(data, results).map(row => new Paragraph({ text: reconciliationText(row) })),
-        new Table({
-          width: { size: 100, type: WidthType.PERCENTAGE },
-          rows: [
-            new TableRow({ children: [createTableHeaderCell("Désignation"), ...results.years.map((y, i) => createTableHeaderCell(data.includeYearZero ? (i === 0 ? "Année 0" : `Année ${i}`) : `Année ${i + 1}`, "003366"))] }),
-            new TableRow({ children: [createTableCell("Chiffre Affaires"), ...results.years.map(y => createTableCell(formatAmount(y.turnover), AlignmentType.RIGHT))] }),
-            new TableRow({ children: [createTableCell("Achats Matières"), ...results.years.map(y => createTableCell(`(${formatAmount(y.materialsCost)})`, AlignmentType.RIGHT))] }),
-            new TableRow({ children: [createTableCell("Charges Personnel"), ...results.years.map(y => createTableCell(`(${formatAmount(y.personnelCost)})`, AlignmentType.RIGHT))] }),
-            new TableRow({ children: [createTableCell("Services Extérieurs"), ...results.years.map(y => createTableCell(`(${formatAmount(y.externalChargesTotal)})`, AlignmentType.RIGHT))] }),
-            new TableRow({ children: [createTableCell("Amortissements"), ...results.years.map(y => createTableCell(`(${formatAmount(y.amortization)})`, AlignmentType.RIGHT))] }),
-            new TableRow({ children: [createTableCell("Charges Financières"), ...results.years.map(y => createTableCell(`(${formatAmount(y.financialCharges)})`, AlignmentType.RIGHT))] }),
-            new TableRow({ children: [createTableCell("TOTAL DES CHARGES", AlignmentType.LEFT), ...results.years.map(y => createTableCell(`(${formatAmount(y.totalExpenses)})`, AlignmentType.RIGHT))] }),
-            new TableRow({ children: [createTableCell("RÉSULTAT AVANT IMPÔT"), ...results.years.map(y => createTableCell(formatAmount(y.preTaxIncome), AlignmentType.RIGHT))] }),
-            new TableRow({ children: [createTableCell("Fiscalité"), ...results.years.map(y => createTableCell(`(${formatAmount(y.totalTaxes)})`, AlignmentType.RIGHT))] }),
-            new TableRow({ children: [createTableCell("RÉSULTAT NET"), ...results.years.map(y => createTableCell(formatAmount(y.netResult), AlignmentType.RIGHT))] }),
-            new TableRow({ children: [createTableCell("Variation du BFR"), ...results.years.map(y => createTableCell(formatAmount(y.variationBFR), AlignmentType.RIGHT))] }),
-            new TableRow({ children: [createTableCell("Investissement Initial (Flux)"), ...results.years.map(y => createTableCell(formatAmount(y.initialInvestment), AlignmentType.RIGHT))] }),
-            new TableRow({ children: [createTableCell("Cash Flow Net"), ...results.years.map(y => createTableCell(formatAmount(y.netCashFlow), AlignmentType.RIGHT))] }),
-            new TableRow({ children: [createTableCell("Taux d'actualisation"), ...results.years.map(() => createTableCell((data.discountRate ?? 12) + "%", AlignmentType.RIGHT))] }),
-            new TableRow({ children: [createTableCell("Cash Flow Actualisé"), ...results.years.map(y => createTableCell(formatAmount(y.discountedCashFlow), AlignmentType.RIGHT))] }),
-            new TableRow({ children: [createTableCell("Cumul Cash Flow Actualisé"), ...results.years.map(y => createTableCell(formatAmount(y.cumulativeDiscountedCashFlow), AlignmentType.RIGHT))] }),
-            new TableRow({ children: [createTableCell("CAF"), ...results.years.map(y => createTableCell(formatAmount(y.cashFlow), AlignmentType.RIGHT))] }),
-          ]
-        }),
+        ...reconciliation.map(row => new Paragraph({ text: reconciliationText(row) })),
+        ...documentOperatingTables(data, results).flatMap(wordFinancialTable),
 
-        new Paragraph({ children: [new TextRun({ text: `8.9 Tableau d'Exploitation de l'Année de Croisière (${results.summary.cruiseYear}) (en TND) :`, bold: true })], spacing: { before: 200, after: 100 } }),
+        new Paragraph({ children: [new TextRun({ text: `8.9 Tableau d'Exploitation de l'Année de Croisière (${results.summary.cruiseYear}) (en TND) :`, bold: true })], keepNext: true, spacing: { before: 200, after: 100 } }),
         new Table({
           width: { size: 100, type: WidthType.PERCENTAGE },
           rows: [
+            new TableRow({ tableHeader: true, children: [createTableHeaderCell("Désignation"), createTableHeaderCell("An " + results.summary.cruiseYear)] }),
             new TableRow({ children: [createTableCell("CHIFFRE D'AFFAIRES"), createTableCell(formatAmount(cruise.turnover), AlignmentType.RIGHT)] }),
             new TableRow({ children: [createTableCell("Achats Matières Premières"), createTableCell(`(${formatAmount(cruise.materialsCost)})`, AlignmentType.RIGHT)] }),
             new TableRow({ children: [createTableCell("Charges de Personnel"), createTableCell(`(${formatAmount(cruise.personnelCost)})`, AlignmentType.RIGHT)] }),
@@ -1336,9 +1031,8 @@ export const exportToDocx = async (data: BusinessPlanData): Promise<void> => {
 
         new Paragraph({ children: [new TextRun({ text: `Note: Les projections sont basées sur un taux de croissance des ventes de ${data.turnoverGrowthRate}% et des charges de ${data.expensesGrowthRate}%.`, italics: true, size: 18 })], spacing: { before: 100, after: 100 } }),
 
-        new Paragraph({ children: [new PageBreak()] }),
         new Paragraph({ text: "8.10 ANALYSE DE PERFORMANCE ET RENTABILITÉ GLOBALE", heading: HeadingLevel.HEADING_2, spacing: { before: 400, after: 200 } }),
-        new Paragraph({ children: [new TextRun({ text: "Analyse des Coûts (Année Croisière) :", bold: true })], spacing: { before: 200, after: 100 } }),
+        new Paragraph({ children: [new TextRun({ text: "Analyse des Coûts (Année Croisière) :", bold: true })], keepNext: true, spacing: { before: 200, after: 100 } }),
         new Table({
           width: { size: 100, type: WidthType.PERCENTAGE },
           rows: [
@@ -1349,7 +1043,7 @@ export const exportToDocx = async (data: BusinessPlanData): Promise<void> => {
           ]
         }),
 
-        new Paragraph({ children: [new TextRun({ text: "Indicateurs de Rentabilité Globale :", bold: true })], spacing: { before: 200, after: 100 } }),
+        new Paragraph({ children: [new TextRun({ text: "Indicateurs de Rentabilité Globale :", bold: true })], keepNext: true, spacing: { before: 200, after: 100 } }),
         new Table({
           width: { size: 100, type: WidthType.PERCENTAGE },
           rows: [
@@ -1413,22 +1107,22 @@ export const exportToDocx = async (data: BusinessPlanData): Promise<void> => {
           })
         ] : []),
 
-        new Paragraph({ children: [new PageBreak()] }),
         createHeading("9. ANALYSE FFOM (SWOT)", HeadingLevel.HEADING_1),
         new Table({
           width: { size: 100, type: WidthType.PERCENTAGE },
           rows: [
-            new TableRow({ children: [createTableHeaderCell("FORCES", "228B22"), createTableHeaderCell("FAIBLESSES", "B22222")] }),
+            new TableRow({ tableHeader: true, children: [createTableHeaderCell("FORCES"), createTableHeaderCell("FAIBLESSES")] }),
             new TableRow({ children: [createTableCell(data.strengths || "-"), createTableCell(data.weaknesses || "-")] }),
-            new TableRow({ children: [createTableHeaderCell("OPPORTUNITÉS", "228B22"), createTableHeaderCell("MENACES", "B22222")] }),
+            new TableRow({ tableHeader: true, children: [createTableHeaderCell("OPPORTUNITÉS"), createTableHeaderCell("MENACES")] }),
             new TableRow({ children: [createTableCell(data.opportunities || "-"), createTableCell(data.threats || "-")] }),
           ]
         }),
 
-        new Paragraph({ children: [new PageBreak()] }),
         createHeading("10. CONCLUSION ET RECOMMANDATIONS", HeadingLevel.HEADING_1),
-        new Paragraph({ text: data.conclusion || "Non renseigné", spacing: { after: 200 } }),
-        new Paragraph({ children: [new TextRun({ text: "Avis du Rédacteur : ", bold: true }), new TextRun({ text: data.editorAdvice || "Non renseigné" })] }),
+        createHeading("Conclusion générale", HeadingLevel.HEADING_2),
+        ...wordNarrative(data.conclusion),
+        createHeading("Avis du conseiller", HeadingLevel.HEADING_2),
+        ...wordNarrative(data.editorAdvice),
         createHeading("CADRE RÉSERVÉ À LA BANQUE", HeadingLevel.HEADING_1),
         createLabelValue("Avis du chef d’agence", "________________________________"),
         createLabelValue("Date, signature et cachet", "________________________________"),
@@ -1446,6 +1140,9 @@ export const exportToJson = (data: BusinessPlanData, auditReport?: string | null
 };
 
 export const exportBusinessPlan = async (data: BusinessPlanData, format: ExportFormat, auditReport?: string | null): Promise<void> => {
+  if ((format === "pdf-share" || format === "docx") && !equipmentInputsComplete(data.equipments ?? [])) {
+    throw new Error("Complétez les prix, les taux de TVA et les quantités avant de préparer l’édition à remettre.");
+  }
   if (format === "pdf") return exportToPDF(data, createProjectBackup(data, auditReport));
   if (format === "pdf-share") return exportToPDF(data);
   if (format === "json") return exportToJson(data, auditReport);

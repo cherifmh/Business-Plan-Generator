@@ -130,7 +130,7 @@ export const arabicTranslations: Record<string, string> = {
   // Conclusion
   "Conclusion Générale": "الخاتمة",
   "Conclusion du Business Plan": "الخاتمة",
-  "Avis du Rédacteur": "رأي المستشار",
+  "Avis du conseiller": "رأي المستشار",
   "Avis du Conseiller": "رأي المستشار"
 };
 

@@ -1,0 +1,87 @@
+const assert = require("node:assert/strict");
+const fs = require("node:fs");
+const { test } = require("node:test");
+const { buildSync } = require("esbuild");
+const { jsPDF } = require("jspdf");
+
+const { outputFiles: [bundle] } = buildSync({
+  stdin: { loader: "ts", resolveDir: process.cwd(), contents: [
+    'export * from "./src/utils/documentData";',
+    'export * from "./src/utils/documentUnicode";',
+    'export * from "./src/utils/financialCalculations";',
+    'export * from "./src/data/demoData";',
+  ].join("\n") },
+  define: { "import.meta.env.BASE_URL": '"/"' },
+  bundle: true, platform: "node", format: "cjs", write: false,
+});
+const compiled = { exports: {} };
+new Function("module", "require", bundle.text)(compiled, require);
+const {
+  demoData, calculateOperatingResults, manualCostReconciliation,
+  documentChargeTables, documentEquipmentTable, documentOperatingTables, setupUnicodePdf,
+} = compiled.exports;
+const display = text => text.replace(/\u00a0/g, " ");
+
+test("Les charges proportionnelles sont publiées même sans lignes et séparent base, correction et retenu", () => {
+  const data = {
+    ...demoData, financialRulesVersion: "2", rawMaterials: [], rawMaterialsCostMode: "percentage",
+    rawMaterialsCostPercentage: 25, personnel: [], personnelCostMode: "percentage", personnelCostPercentage: 15,
+    manualProjections: { 0: { turnover: 120000, personnelCost: 19000 }, 1: { turnover: 0, materialsCost: 0 } },
+  };
+  const results = calculateOperatingResults(data);
+  const [materials, personnel] = documentChargeTables(data, results.years, manualCostReconciliation(data, results));
+  assert.deepEqual(materials.body[0].map(display), ["An 1", "120 000.000", "25.000", "30 000.000", "—", "30 000.000"]);
+  assert.deepEqual(personnel.body[0].map(display), ["An 1", "120 000.000", "15.000", "18 000.000", "1 000.000", "19 000.000"]);
+  assert.deepEqual(materials.body[1], ["An 2", "0.000", "25.000", "0.000", "0.000", "0.000"]);
+});
+
+test("Les éditions reprennent la base de CA historique et écartent les lignes inactives", () => {
+  const data = {
+    ...demoData, financialRulesVersion: "1", rawMaterialsCostMode: "percentage", rawMaterialsCostPercentage: 25,
+    rawMaterials: [{ name: "Inactive", costUnit: 1, quantityAnnual: 1 }], manualProjections: { 0: { turnover: 120000 } },
+  };
+  const result = calculateOperatingResults(data);
+  const [materials] = documentChargeTables(data, result.years, []);
+  assert.equal(result.years[0].turnover, 120000);
+  assert.deepEqual(materials.body[0].map(display), ["An 1", "121 000.000", "25.000", "30 250.000", "—", "30 250.000"]);
+  assert.doesNotMatch(JSON.stringify(materials), /Inactive/);
+});
+
+test("Les tableaux partagent les valeurs HTVA, TVA et TTC et répètent les désignations sur dix ans", () => {
+  const data = {
+    ...demoData, projectionYears: 10, includeYearZero: true,
+    equipments: [{name: "آلة خياطة", quantity: 3, tvaRate: 19, priceUnitHT: 1000, priceUnitTTC: 1190, priceInputMode: "TTC"}],
+  };
+  assert.deepEqual(documentEquipmentTable(data).body[0].map(display), [
+    "آلة خياطة", "1 000.000", "3", "19 %", "570.000", "3 570.000",
+  ]);
+  const tables = documentOperatingTables(data, calculateOperatingResults(data));
+  assert.deepEqual(tables.flatMap(table => table.head.slice(1)), Array.from({length: 11}, (_, index) => "An " + index));
+  assert.deepEqual(tables[0].body.map(row => row[0]), tables[1].body.map(row => row[0]));
+});
+
+test("L’arabe du PDF incorpore une police et conserve le texte logique par ActualText", async () => {
+  const former = globalThis.fetch;
+  let requests = 0;
+  globalThis.fetch = async url => {
+    assert.equal(url, "/fonts/DejaVuSans.ttf");
+    requests++;
+    return new Response(fs.readFileSync("public/fonts/DejaVuSans.ttf"));
+  };
+  try {
+    const latin = new jsPDF({ putOnlyUsedFonts: true });
+    await setupUnicodePdf(latin, jsPDF, "Atelier de menuiserie");
+    assert.equal(requests, 0);
+    const mixed = new jsPDF({ putOnlyUsedFonts: true });
+    const text = "Matériel : آلة خياطة — 2 500,000 TND";
+    await setupUnicodePdf(mixed, jsPDF, text);
+    mixed.text(text, 18, 24);
+    const bytes = mixed.output();
+    const textHex = [...text].map(letter => letter.charCodeAt(0).toString(16).padStart(4, "0")).join("");
+    assert.match(bytes, /\/FontFile2\s+\d+ 0 R/);
+    assert.ok(bytes.includes("/ActualText <FEFF" + textHex + ">"));
+    assert.equal(requests, 1);
+  } finally {
+    globalThis.fetch = former;
+  }
+});
