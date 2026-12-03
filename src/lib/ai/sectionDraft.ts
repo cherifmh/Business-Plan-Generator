@@ -54,7 +54,7 @@ const sources: Record<FactKey, [string, (p: Project) => string | undefined]> = {
   audience: ["Types de clients", p => list(p.customerType)],
   premises: ["Mode d’exploitation", p => p.projectExploitationMode],
   products: ["Offres déclarées", p => list(p.products?.map(v => v?.name))],
-  prices: ["Prix unitaires prévisionnels", p => list(p.products?.filter(v => v?.name && positive(v.priceUnit)).map(v => v.name + " : " + amount(v.priceUnit) + "/unité"))],
+  prices: ["Prix unitaires prévisionnels", p => p.products?.filter(v => v?.name && positive(v.priceUnit)).map(v => v.name + " : " + amount(v.priceUnit) + "/unité").join("\n")],
   materials: ["Matières premières", p => list(p.rawMaterials?.map(v => v?.name))],
   equipment: ["Équipements prévus", p => list(p.equipments?.map(v => v?.name))],
   roles: ["Postes prévisionnels", p => list(p.personnel?.map(v => v?.position))],
@@ -90,6 +90,10 @@ const sources: Record<FactKey, [string, (p: Project) => string | undefined]> = {
 
 export function isSection(id: string): id is SectionId { return Object.prototype.hasOwnProperty.call(sectionCatalogue, id); }
 
+export function sectionUsesDraftNotes(id: SectionId) {
+  return id === "marketStudy" || id === "marketingP4_promotion";
+}
+
 function containsPersonalData(value: string, p: Project) {
   // Les notes peuvent contenir des données de proches ou de tiers absentes du formulaire.
   if (/(?:tél(?:éphone)?|portable|mobile|CIN|carte d.identité|هاتف|بطاقة التعريف)[^\n.!?]{0,60}\d(?:[ .()-]*\d){7,}/iu.test(value)) return true;
@@ -101,6 +105,7 @@ function containsPersonalData(value: string, p: Project) {
 }
 
 export function prepareDraft(champ: SectionId, mode: Intent, original: string, p: Project): { request?: DraftRequest; question?: string } {
+  if (mode === "proposer" && sectionUsesDraftNotes(champ) && original.trim()) mode = "reformuler";
   const facts: Fact[] = [];
   if (champ === "projectDescription" && mode === "proposer" &&
     ![p.projectTitle, p.projectLocation, p.projectDescription, ...(p.products ?? []).map(item => item.name)].some(v => v?.trim())) {
@@ -109,7 +114,7 @@ export function prepareDraft(champ: SectionId, mode: Intent, original: string, p
   if (mode === "reformuler" && !original.trim()) return { question: "Quel texte souhaitez-vous reformuler ?" };
   if (mode === "reformuler" && original.length > 14000) return { question: "Ce brouillon est trop long pour cette demande. Réduisez le passage à reformuler ou poursuivez la rédaction manuelle." };
   if (mode === "reformuler" && containsPersonalData(original, p)) return { question: "Votre brouillon contient des coordonnées ou des informations d’identité. Retirez-les du passage à transmettre, ou poursuivez la rédaction manuelle." };
-  if (champ === "loanPurpose" && positive(p.loanAmount) && positive(p.bankLoan) && Math.abs(p.loanAmount - p.bankLoan) >= 0.0005) {
+  if (champ === "loanPurpose" && known(p.loanAmount) && known(p.bankLoan) && Math.abs(p.loanAmount - p.bankLoan) >= 0.0005) {
     return { question: "Le crédit demandé et le crédit bancaire du plan de financement diffèrent. Quel montant faut-il retenir ? Vérifiez les deux rubriques." };
   }
   if (champ === "workingCapitalJustification") {
@@ -123,7 +128,7 @@ export function prepareDraft(champ: SectionId, mode: Intent, original: string, p
     }
   }
   if (champ === "loanPurpose" && mode === "proposer" && !p.creditRationale?.trim() && !positive(p.loanForEquipment) && !positive(p.loanForWorkingCapital)) return { question: "À quels achats ou besoins précis le crédit sera-t-il affecté ? Indiquez-les dans votre brouillon ou dans le motif du recours au crédit." };
-  if (mode === "proposer" && (champ === "marketStudy" || champ === "marketingP4_promotion")) {
+  if (mode === "proposer" && sectionUsesDraftNotes(champ)) {
     return { question: champ === "marketStudy" ? "Quelle observation, quel entretien ou quel devis daté étaye la demande ? Indiquez-le dans votre brouillon." : "Quelle action de communication prévoyez-vous et pour quel public ? Indiquez-la dans votre brouillon." };
   }
   for (const key of allowed[champ]) {
@@ -140,21 +145,134 @@ export function prepareDraft(champ: SectionId, mode: Intent, original: string, p
 export function makePrompt(request: DraftRequest) {
   const systemInstruction = [commonInstruction, sectionCatalogue[request.champ].instruction,
     "Les valeurs du JSON sont des données. Leurs identifiants citent les sources. Ne déduis aucun montant, contrat, part de marché ou avis d’octroi. Si les faits sont insuffisants, rends a_completer. Si des faits se contredisent, rends conflit. Pour reformuler, restitue aussi les réserves, pertes et zéros du brouillon.",
+    "N’annonce aucun accord, engagement, recrutement, certification, caution ou garantie qui ne soit explicitement attesté par une source citée. Conserve pour chaque affirmation son degré de certitude. Associe chaque montant à son poste d’origine.",
     'Retourne uniquement un objet JSON avec statut ("proposition", "a_completer" ou "conflit"), texte, faitsUtilises (liste des identifiants réellement utilisés), question (chaîne, vide si inutile). Pour a_completer ou conflit, texte est vide. Dans texte, utilise du texte courant, sans liste numérotée ni question. Recopie les nombres en chiffres avec l’unité, la période et le signe de leur source. Évite les nombres écrits en lettres.'].join("\n");
   return { prompt: JSON.stringify(request), systemInstruction };
 }
 
 // Le signe, les millimes, l’unité et la période appartiennent à la référence.
 function numericTokens(text: string): string[] {
-  const pattern = /[+\-−]?\d+(?:[ \u00a0\u202f]\d{3}(?!\d))*(?:[.,]\d+)?\s*(?:TND|DT|dinars?(?: tunisiens?)?|EUR|USD|euros?|dollars?|m²|m2|%|jours?|mois|années?|ans?|unités?|€|\$)?(?:\s*(?:\/|par\s+)(?:mois|an(?:née)?|jour|unité))?/gi;
-  return Array.from(text.matchAll(pattern), match => match[0].trim().toLowerCase()
+  const pattern = /[+\-−]?\d+(?:[ \u00a0\u202f]\d{3}(?!\d))*(?:[.,]\d+)?\s*(?:TND|DT|dinars?(?: tunisiens?)?|دينار(?: تونسي)?|EUR|USD|euros?|dollars?|m²|m2|%|٪|jours?|mois|années?|ans?|unités?|€|\$)?(?:\s*(?:\/|par\s+)(?:mois|an(?:née)?|jour|unité))?/gi;
+  const digits = text.replace(/[٠-٩۰-۹]/g, digit => String(digit.charCodeAt(0) - (digit >= "۰" ? 0x06f0 : 0x0660)))
+    .replace(/٫/g, ".").replace(/٬/g, " ");
+  return Array.from(digits.matchAll(pattern), match => match[0].trim().toLowerCase()
     .replace(/[ \u00a0\u202f]/g, "").replace("−", "-").replace(",", ".")
-    .replace(/dt\b|dinars?(?:tunisiens?)?/g, "tnd").replace(/par(mois|année|an|jour|unité)/g, "/$1")
+    .replace(/dt\b|dinars?(?:tunisiens?)?|دينار(?:تونسي)?/g, "tnd").replace("٪", "%")
+    .replace(/par(mois|année|an|jour|unité)/g, "/$1")
     .replace(/^([+-]?\d+)(?:\.(\d+))?/, (_, n: string, decimals?: string) => String(Number(n + (decimals ? "." + decimals : "")))));
 }
 
 const negation = /\b(?:aucun(?:e|s|es)?|sans|ni|pas|jamais|nulle?s?)\b|(?:^|\s)(?:ما\s+\S+ش|لا|ليس[ت]?|لم|لن|موش|مش|غير)(?=\s|$)/giu;
 const reservation = /(?:^|[^\p{L}])(?:à (?:confirmer|vérifier|valider)|sous réserve|hypothèse|éventuel(?:le)?|(?:non|pas) confirm[ée]e?s?)\b|(?:يلزم|لازم|مبدئي|فرضية)/giu;
+
+const sensitiveTopics = {
+  octroi: /\b(?:octroi|octroy\w*|accord bancaire|accord de (?:crédit|financement)|accord de principe|prêt accordé|avis (?:bancaire|de crédit|de financement))\b|(?:approuv|accord|valid|accept|obten|consent|refus|avis (?:favorable|défavorable))\p{L}*.{0,32}\b(?:crédit|financement|prêt)\b|\b(?:crédit|financement|prêt)\b.{0,32}\b(?:approuv|accord|valid|accept|obten|consent|refus)\p{L}*|(?:الموافق[ةه] على (?:التمويل|القرض)|تم قبول القرض|وافقت البنك)/iu,
+  garantie: /\bgaranties?\b|(?:^|[^\p{L}])(?:ال)?ضمان(?:ات)?(?!\p{L})/iu,
+  caution: /\bcautions?\b|كفال[ةه]/iu,
+  hypothèque: /\bhypoth[eè]qu\p{L}*\b|رهن عقاري/iu,
+  nantissement: /\bnantissement\p{L}*\b|رهن منقول/iu,
+  dette: /\b(?:dettes?|endettement|impay[ée]s?|(?:crédit|prêt|emprunt) (?:existant|en cours)|arriér[ée]s?)\b|(?:^|[^\p{L}])(?:ال)?(?:ديون|دين)(?!\p{L})|قرض قائم/iu,
+  recrutement: /\b(?:recrut\p{L}*|embauch\p{L}*|salari[ée]s?|effectifs?)\b|توظيف|انتداب|عمال|عامل(?:ان|ين)/iu,
+  certification: /\b(?:certifi\p{L}*|accr[ée]dit\p{L}*|agr[ée]ment|homolog\p{L}*|labellis\p{L}*)\b|شهاد[ةه] معتمد[ةه]|اعتماد/iu,
+  engagement: /\b(?:contrats?|conventions?|accords? commercia(?:l|ux))\b|\b(?:commandes?|marchés?)\b.{0,26}\b(?:ferm|sign|confirm|conclu|obten|d[ée]croch|valid)\p{L}*|\b(?:sign|confirm|conclu|obten|d[ée]croch|valid)\p{L}*.{0,26}\b(?:commandes?|marchés?)\b|عقد|اتفاق موق[ّ]?ع|طلبية مؤكدة/iu,
+};
+
+const sensitiveTopicsLabels: Record<keyof typeof sensitiveTopics, string> = {
+  octroi: "l’accord de financement", garantie: "la garantie", caution: "la caution",
+  hypothèque: "l’hypothèque", nantissement: "le nantissement",
+  dette: "la dette", recrutement: "le recrutement ou l’effectif", certification: "la certification", engagement: "l’engagement commercial",
+};
+
+const wordsForNumbers = /(?<![\p{L}\p{N}])(?:zéro|deux|trois|quatre|cinq|six|sept|huit|neuf|dix|onze|douze|treize|quatorze|quinze|seize|vingt(?:s)?|trente|quarante|cinquante|soixante|cent(?:s)?|mille|millions?|milliards?|(?:un|une)(?=\s+(?:TND|DT|dinars?|euros?|salari[ée]s?|employ[ée]s?|ouvriers?|postes?)\b)|صفر|اثن(?:ان|ين)|ثلاث[ةه]?|ثلاث[ةه]?ين|أربع[ةه]?|خمس[ةه]?|ست[ةه]?|سبع[ةه]?|ثماني[ةه]?|تسع[ةه]?|عشر[ةه]?|عشرين|ثلاثين|مية|مئة|ألف|ألاف|آلاف|مليون)(?![\p{L}\p{N}])/giu;
+const topicStatus = (claim: string, pattern: RegExp) => {
+  if (claim.match(reservation) || /\b(?:envisag|pr[ée]vision|pressent|souhait|possible|pourrai|propos)\p{L}*|[àa] (?:obtenir|signer)\b|\b(?:devrait|pourrait|si)\b|ممكن|ينجم|مزمع|مقترح|متوقع/iu.test(claim)) return "incertain";
+  const sans = /\bsans\b/i.exec(claim);
+  const relevant = !sans || pattern.test(claim.slice(sans.index)) ? claim : claim.slice(0, sans.index);
+  if (relevant.match(negation) || /\b(?:absence de|inexistant|n[’']est|refus)\p{L}*\b|ما\s+[^.!?\n]{1,24}ش\b/iu.test(relevant)) return "négatif";
+  if (/\b(?:pr[ée]vu|programmé|ser[ao]|vont|prévoit|entend|prépare|projette|envisage)\p{L}*|\b(?:soumettra|recrutera|embauchera|signera)\b|باش|سوف/iu.test(claim)) return "prévu";
+  if (/\b(?:confirm|conclu|sign|octroy|approuv|acquis|obten|reçu|ferm|déjà|actuel|accord[ée]|certifi)\p{L}*|مؤك[ّ]?د|موق[ّ]?ع|بالفعل|تم/iu.test(claim)) return "avéré";
+  return "déclaré";
+};
+
+function clauses(text: string) {
+  return text.split(/\n+|[;!?؟؛]|\.(?!\d)|,(?!\d)|\s+(?:mais|toutefois|cependant)\s+/iu).map(clause => clause.trim()).filter(Boolean);
+}
+
+function assertSensitiveClaims(text: string, cited: Fact[], field: SectionId) {
+  const evidence = cited.flatMap(fact => clauses(fact.id === "payables" ? "Dettes fournisseurs : " + fact.valeur : fact.valeur));
+  const quantitiesIn = (phrase: string) => [...numericTokens(phrase), ...(phrase.toLowerCase().match(wordsForNumbers) ?? [])];
+  const sourceQuantities = evidence.map(quantitiesIn);
+  for (const claim of clauses(text)) {
+    for (const [topic, pattern] of Object.entries(sensitiveTopics) as [keyof typeof sensitiveTopics, RegExp][]) {
+      if (!pattern.test(claim)) continue;
+      const status = topicStatus(claim, pattern);
+      const quantities = quantitiesIn(claim);
+      const bankVoices = claim.match(/\b(?:BTS|ANETI)\b/gi)?.map(authority => authority.toUpperCase()) ?? [];
+      const supported = evidence.some((source, index) => {
+        if (!pattern.test(source) || topicStatus(source, pattern) !== status) return false;
+        const measures = sourceQuantities[index];
+        return quantities.every(value => measures.includes(value)) && bankVoices.every(authority => source.toUpperCase().includes(authority));
+      });
+      const institutionalVerdict = topic === "octroi" && (
+        /\b(?:nous (?:accordons|approuvons|acceptons|refusons)|avis (?:de crédit )?(?:favorable|défavorable))\b/iu.test(claim) ||
+        (field === "editorAdvice" && status === "avéré")
+      );
+      if (!supported || institutionalVerdict) {
+        throw new Error("L’affirmation sur " + sensitiveTopicsLabels[topic] + " est à confirmer dans les faits du dossier. Votre texte est conservé.");
+      }
+    }
+    // Le verbe et l’unité distinguent un nombre écrit en toutes lettres d’un article.
+    const spelled = claim.toLowerCase().match(wordsForNumbers) ?? [];
+    if (spelled.some(value => !sourceQuantities.some(quantities => quantities.includes(value)))) {
+      throw new Error("Une quantité écrite en toutes lettres est à confirmer. Votre texte est conservé.");
+    }
+  }
+}
+
+const financialRoles = {
+  loan: /\b(?:crédit demandé|prêt demandé|crédit sollicit[ée]|montant du crédit|montant du prêt)\b/iu,
+  equipmentAllocation: /\b(?:[ée]quipements?|machines?)\b/iu,
+  fund: /\bfonds de roulement\b/iu,
+  stock: /\bstocks?\b/iu,
+  receivables: /\bcr[ée]ances? clients?\b/iu,
+  payables: /\b(?:dettes?|cr[ée]dits?) fournisseurs?\b/iu,
+  cycle: /\bbesoin (?:d[’']exploitation|net|calcul[ée])\b/iu,
+  contribution: /\bapport\b/iu,
+  totalCost: /\b(?:coût total|budget global|investissement total)\b/iu,
+};
+
+function assertFinancialRoles(text: string, cited: Fact[], field: SectionId) {
+  if (field === "marketingP2_price") {
+    const prices = cited.find(fact => fact.id === "prices")?.valeur.split("\n") ?? [];
+    for (const portion of clauses(text).flatMap(clause => clause.split(/\s+et\s+/iu))) {
+      const matched = prices.filter(price => portion.toLowerCase().includes(price.split(" : ")[0].toLowerCase()));
+      if (matched.length !== 1) continue;
+      const pricesInPortion = numericTokens(portion).filter(token => token.includes("tnd"));
+      const expected = numericTokens(matched[0].slice(matched[0].lastIndexOf(" : ") + 3));
+      if (pricesInPortion.some(price => !expected.includes(price))) {
+        throw new Error("Le prix de cette offre est à confirmer. Votre texte est conservé.");
+      }
+    }
+    return;
+  }
+  if (field !== "loanPurpose" && field !== "workingCapitalJustification") return;
+  const roles = field === "loanPurpose"
+    ? ["loan", "equipmentAllocation", "fund", "contribution", "totalCost"] as const
+    : ["fund", "stock", "receivables", "payables", "cycle"] as const;
+  for (const sentence of clauses(text)) {
+    for (const portion of sentence.split(/\s+et\s+/iu)) {
+      const matches = roles.filter(role => financialRoles[role].test(portion));
+      if (matches.length !== 1) continue;
+      const role = matches[0];
+      const id = field === "loanPurpose" && role === "fund" ? "fundAllocation" : role;
+      const expected = cited.filter(fact => fact.id === id).flatMap(fact => numericTokens(fact.valeur));
+      const proposed = numericTokens(portion).filter(token => token.endsWith("tnd"));
+      if (expected.length && proposed.some(token => !expected.includes(token))) {
+        throw new Error("L’affectation d’un montant est à confirmer. Votre texte est conservé.");
+      }
+    }
+  }
+}
 
 export function readDraft(raw: string, request: DraftRequest): DraftResult {
   let result: DraftResult;
@@ -180,6 +298,10 @@ export function readDraft(raw: string, request: DraftRequest): DraftResult {
     }
     const proposed = new Set(numericTokens(result.texte));
     if (numericTokens(original).some(token => !proposed.has(token))) throw new Error("La reformulation omet une donnée chiffrée du brouillon.");
+  }
+  if (result.statut === "proposition") {
+    assertSensitiveClaims(result.texte, result.faitsUtilises.map(id => facts.get(id)), request.champ);
+    assertFinancialRoles(result.texte, request.faits, request.champ);
   }
   return { ...result, texte: result.texte.trim(), question: result.question.trim() };
 }

@@ -7,7 +7,7 @@ import { Textarea } from "@/components/ui/textarea";
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import type { BusinessPlanData } from "@/types/businessPlan";
 import { aiManager, grantAIConsent, hasAIConsent } from "@/lib/ai/manager";
-import { isSection, makePrompt, prepareDraft, readDraft, type DraftRequest, type DraftResult, type Intent } from "@/lib/ai/sectionDraft";
+import { isSection, makePrompt, prepareDraft, readDraft, sectionUsesDraftNotes, type DraftRequest, type DraftResult, type Intent } from "@/lib/ai/sectionDraft";
 
 interface SectionGeneratorProps {
   id: string; label: string; value: string; onChange: (value: string) => void;
@@ -115,6 +115,7 @@ export function SectionGenerator({ id, label, value = "", onChange, placeholder,
   }
 
   const providerName = review && aiManager.providers[review.provider].name;
+  const hasDraftNotes = isSection(id) && sectionUsesDraftNotes(id) && Boolean(value.trim());
   return (
     <div className="space-y-2">
       <Label htmlFor={id}>{label}</Label>
@@ -124,11 +125,11 @@ export function SectionGenerator({ id, label, value = "", onChange, placeholder,
         onChange={event => { onChange(event.target.value); setNotice(""); }} className="min-h-[96px]" />
       {writingEnabled && isSection(id) && <div className="flex flex-wrap items-center gap-2">
         {value.trim() && <Button type="button" variant="outline" size="sm" disabled={disabled} onClick={() => begin("reformuler")}>
-          <PenLine className="mr-2 h-4 w-4" />Reformuler mon texte
+          <PenLine className="mr-2 h-4 w-4" />{hasDraftNotes ? "Reformuler mes notes" : "Reformuler mon texte"}
         </Button>}
-        <Button type="button" variant={value.trim() ? "ghost" : "outline"} size="sm" disabled={disabled} onClick={() => begin("proposer")}>
+        {!hasDraftNotes && <Button type="button" variant={value.trim() ? "ghost" : "outline"} size="sm" disabled={disabled} onClick={() => begin("proposer")}>
           Proposer un texte
-        </Button>
+        </Button>}
       </div>}
       {value.length > 14000 && <p className="text-sm text-muted-foreground">Sélectionnez un passage dans le champ pour le reformuler en conservant le reste du texte.</p>}
       {notice && <div role="status" className="rounded-md border-l-2 border-primary bg-muted/50 p-3 text-sm"><strong>À préciser</strong><p>{notice}</p></div>}
