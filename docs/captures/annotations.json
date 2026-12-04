@@ -1,0 +1,559 @@
+[
+  {
+    "name": "01-accueil-hero",
+    "source": "docs/captures/originals/01-accueil-hero.png",
+    "image": "docs/captures/annotees/01-accueil-hero.jpg",
+    "width": 1600,
+    "height": 1149,
+    "legend": [
+      {
+        "n": 1,
+        "label": "Navigation",
+        "x": 634,
+        "y": 14,
+        "w": 308,
+        "h": 36
+      },
+      {
+        "n": 2,
+        "label": "Bouton Commencer",
+        "x": 1238,
+        "y": 14,
+        "w": 146,
+        "h": 36
+      },
+      {
+        "n": 3,
+        "label": "Bouton Voir un exemple",
+        "x": 512,
+        "y": 668,
+        "w": 217,
+        "h": 58
+      },
+      {
+        "n": 4,
+        "label": "Titre principal",
+        "x": 216,
+        "y": 301,
+        "w": 552,
+        "h": 216
+      }
+    ],
+    "masks": 0
+  },
+  {
+    "name": "02-accueil-fonctionnalites",
+    "source": "docs/captures/originals/02-accueil-fonctionnalites.png",
+    "image": "docs/captures/annotees/02-accueil-fonctionnalites.jpg",
+    "width": 1600,
+    "height": 1149,
+    "legend": [
+      {
+        "n": 1,
+        "label": "Titre de section",
+        "x": 216,
+        "y": 180,
+        "w": 1168,
+        "h": 48
+      }
+    ],
+    "masks": 0
+  },
+  {
+    "name": "03-accueil-processus",
+    "source": "docs/captures/originals/03-accueil-processus.png",
+    "image": "docs/captures/annotees/03-accueil-processus.jpg",
+    "width": 1600,
+    "height": 1149,
+    "legend": [
+      {
+        "n": 1,
+        "label": "Titre de section",
+        "x": 216,
+        "y": 180,
+        "w": 1168,
+        "h": 48
+      },
+      {
+        "n": 2,
+        "label": "Etape 01",
+        "x": 296,
+        "y": 448,
+        "w": 209,
+        "h": 28
+      }
+    ],
+    "masks": 0
+  },
+  {
+    "name": "04-formulaire-outils",
+    "source": "docs/captures/originals/04-formulaire-outils.png",
+    "image": "docs/captures/annotees/04-formulaire-outils.jpg",
+    "width": 1600,
+    "height": 1149,
+    "legend": [
+      {
+        "n": 1,
+        "label": "Bandeau mode demonstration",
+        "x": 0,
+        "y": 0,
+        "w": 1600,
+        "h": 1344
+      },
+      {
+        "n": 2,
+        "label": "Bouton Enregistrer le Projet",
+        "x": 531,
+        "y": 321,
+        "w": 179,
+        "h": 36
+      },
+      {
+        "n": 3,
+        "label": "Bouton Charger un Projet",
+        "x": 719,
+        "y": 321,
+        "w": 254,
+        "h": 36
+      },
+      {
+        "n": 4,
+        "label": "Bouton Mode Expert",
+        "x": 1089,
+        "y": 321,
+        "w": 134,
+        "h": 36
+      },
+      {
+        "n": 5,
+        "label": "Etape 1",
+        "x": 352,
+        "y": 145,
+        "w": 53,
+        "h": 55
+      }
+    ],
+    "masks": 4
+  },
+  {
+    "name": "05-etape1-promoteur",
+    "source": "docs/captures/originals/05-etape1-promoteur.png",
+    "image": "docs/captures/annotees/05-etape1-promoteur.jpg",
+    "width": 1600,
+    "height": 1149,
+    "legend": [
+      {
+        "n": 1,
+        "label": "Etape 1",
+        "x": 352,
+        "y": 145,
+        "w": 53,
+        "h": 55
+      },
+      {
+        "n": 2,
+        "label": "Informations Personnelles",
+        "x": 377,
+        "y": 501,
+        "w": 846,
+        "h": 37
+      },
+      {
+        "n": 3,
+        "label": "Situation & Instruction",
+        "x": 377,
+        "y": 810,
+        "w": 846,
+        "h": 53
+      }
+    ],
+    "masks": 4
+  },
+  {
+    "name": "06-etape2-qualifications",
+    "source": "docs/captures/originals/06-etape2-qualifications.png",
+    "image": "docs/captures/annotees/06-etape2-qualifications.jpg",
+    "width": 1600,
+    "height": 1149,
+    "legend": [
+      {
+        "n": 1,
+        "label": "Etape 2",
+        "x": 446,
+        "y": 145,
+        "w": 60,
+        "h": 55
+      }
+    ],
+    "masks": 0
+  },
+  {
+    "name": "07-etape3-projet",
+    "source": "docs/captures/originals/07-etape3-projet.png",
+    "image": "docs/captures/annotees/07-etape3-projet.jpg",
+    "width": 1600,
+    "height": 1149,
+    "legend": [
+      {
+        "n": 1,
+        "label": "Etape 3",
+        "x": 539,
+        "y": 145,
+        "w": 36,
+        "h": 55
+      },
+      {
+        "n": 2,
+        "label": "Activite & Projet",
+        "x": 377,
+        "y": 501,
+        "w": 846,
+        "h": 37
+      }
+    ],
+    "masks": 0
+  },
+  {
+    "name": "08-etape4-credit",
+    "source": "docs/captures/originals/08-etape4-credit.png",
+    "image": "docs/captures/annotees/08-etape4-credit.jpg",
+    "width": 1600,
+    "height": 1149,
+    "legend": [
+      {
+        "n": 1,
+        "label": "Etape 4",
+        "x": 633,
+        "y": 145,
+        "w": 36,
+        "h": 55
+      },
+      {
+        "n": 2,
+        "label": "Details du credit",
+        "x": 377,
+        "y": 501,
+        "w": 846,
+        "h": 37
+      }
+    ],
+    "masks": 0
+  },
+  {
+    "name": "09-etape5-centrale-risque",
+    "source": "docs/captures/originals/09-etape5-centrale-risque.png",
+    "image": "docs/captures/annotees/09-etape5-centrale-risque.jpg",
+    "width": 1600,
+    "height": 1149,
+    "legend": [
+      {
+        "n": 1,
+        "label": "Etape 5",
+        "x": 727,
+        "y": 145,
+        "w": 60,
+        "h": 55
+      },
+      {
+        "n": 2,
+        "label": "Centrale des risques",
+        "x": 377,
+        "y": 501,
+        "w": 846,
+        "h": 37
+      }
+    ],
+    "masks": 0
+  },
+  {
+    "name": "10-etape6-investissement",
+    "source": "docs/captures/originals/10-etape6-investissement.png",
+    "image": "docs/captures/annotees/10-etape6-investissement.jpg",
+    "width": 1600,
+    "height": 1149,
+    "legend": [
+      {
+        "n": 1,
+        "label": "Etape 6",
+        "x": 835,
+        "y": 145,
+        "w": 60,
+        "h": 55
+      },
+      {
+        "n": 2,
+        "label": "Equipements",
+        "x": 274,
+        "y": 510,
+        "w": 1052,
+        "h": 20
+      },
+      {
+        "n": 3,
+        "label": "Plan de financement",
+        "x": 274,
+        "y": 1172,
+        "w": 1052,
+        "h": 20
+      },
+      {
+        "n": 4,
+        "label": "Ajouter Équipement",
+        "x": 274,
+        "y": 986,
+        "w": 190,
+        "h": 36
+      }
+    ],
+    "masks": 0
+  },
+  {
+    "name": "11-etape7-marche",
+    "source": "docs/captures/originals/11-etape7-marche.png",
+    "image": "docs/captures/annotees/11-etape7-marche.jpg",
+    "width": 1600,
+    "height": 1149,
+    "legend": [
+      {
+        "n": 1,
+        "label": "Etape 7",
+        "x": 914,
+        "y": 145,
+        "w": 60,
+        "h": 55
+      },
+      {
+        "n": 2,
+        "label": "Etude de marche",
+        "x": 377,
+        "y": 501,
+        "w": 846,
+        "h": 37
+      }
+    ],
+    "masks": 0
+  },
+  {
+    "name": "12-etape8-rentabilite",
+    "source": "docs/captures/originals/12-etape8-rentabilite.png",
+    "image": "docs/captures/annotees/12-etape8-rentabilite.jpg",
+    "width": 1600,
+    "height": 1149,
+    "legend": [
+      {
+        "n": 1,
+        "label": "Etape 8",
+        "x": 1079,
+        "y": 145,
+        "w": 60,
+        "h": 55
+      },
+      {
+        "n": 2,
+        "label": "CA previsionnel",
+        "x": 274,
+        "y": 772,
+        "w": 1052,
+        "h": 20
+      },
+      {
+        "n": 3,
+        "label": "Charges de personnel",
+        "x": 274,
+        "y": 1582,
+        "w": 236,
+        "h": 20
+      }
+    ],
+    "masks": 0
+  },
+  {
+    "name": "13-etape9-ffom",
+    "source": "docs/captures/originals/13-etape9-ffom.png",
+    "image": "docs/captures/annotees/13-etape9-ffom.jpg",
+    "width": 1600,
+    "height": 1149,
+    "legend": [
+      {
+        "n": 1,
+        "label": "Etape 9",
+        "x": 1101,
+        "y": 145,
+        "w": 60,
+        "h": 55
+      }
+    ],
+    "masks": 0
+  },
+  {
+    "name": "14-etape10-conclusion",
+    "source": "docs/captures/originals/14-etape10-conclusion.png",
+    "image": "docs/captures/annotees/14-etape10-conclusion.jpg",
+    "width": 1600,
+    "height": 1149,
+    "legend": [
+      {
+        "n": 1,
+        "label": "Etape 10",
+        "x": 1193,
+        "y": 145,
+        "w": 55,
+        "h": 55
+      },
+      {
+        "n": 2,
+        "label": "Améliorer avec IA",
+        "x": 1076,
+        "y": 501,
+        "w": 147,
+        "h": 36
+      }
+    ],
+    "masks": 0
+  },
+  {
+    "name": "15-etape8-graphiques",
+    "source": "docs/captures/originals/15-etape8-graphiques.png",
+    "image": "docs/captures/annotees/15-etape8-graphiques.jpg",
+    "width": 1600,
+    "height": 1149,
+    "legend": [
+      {
+        "n": 1,
+        "label": "Graphique point mort",
+        "x": 266,
+        "y": 195,
+        "w": 501,
+        "h": 400
+      },
+      {
+        "n": 2,
+        "label": "Courbes",
+        "x": 266,
+        "y": 195,
+        "w": 501,
+        "h": 400
+      }
+    ],
+    "masks": 0
+  },
+  {
+    "name": "16-dossier-complet",
+    "source": "docs/captures/originals/16-dossier-complet.png",
+    "image": "docs/captures/annotees/16-dossier-complet.jpg",
+    "width": 1600,
+    "height": 558,
+    "legend": [
+      {
+        "n": 1,
+        "label": "Audit et conseils experts",
+        "x": 398,
+        "y": 652,
+        "w": 462,
+        "h": 18
+      },
+      {
+        "n": 2,
+        "label": "Évaluation du Business Plan",
+        "x": 958,
+        "y": 650,
+        "w": 244,
+        "h": 40
+      },
+      {
+        "n": 3,
+        "label": "Export PDF",
+        "x": 655,
+        "y": 812,
+        "w": 130,
+        "h": 40
+      },
+      {
+        "n": 4,
+        "label": "Export DOCX",
+        "x": 801,
+        "y": 812,
+        "w": 144,
+        "h": 40
+      }
+    ],
+    "masks": 0
+  },
+  {
+    "name": "17-mode-expert",
+    "source": "docs/captures/originals/17-mode-expert.png",
+    "image": "docs/captures/annotees/17-mode-expert.jpg",
+    "width": 1065,
+    "height": 1116,
+    "legend": [
+      {
+        "n": 1,
+        "label": "Titre",
+        "x": 31,
+        "y": 31,
+        "w": 550,
+        "h": 18
+      },
+      {
+        "n": 2,
+        "label": "Option Groq",
+        "x": 72,
+        "y": 120,
+        "w": 496,
+        "h": 16
+      },
+      {
+        "n": 3,
+        "label": "Option Gemini",
+        "x": 72,
+        "y": 204,
+        "w": 496,
+        "h": 16
+      },
+      {
+        "n": 4,
+        "label": "Option Puter",
+        "x": 72,
+        "y": 308,
+        "w": 299,
+        "h": 16
+      },
+      {
+        "n": 5,
+        "label": "Enregistrer la configuration",
+        "x": 366,
+        "y": 487,
+        "w": 215,
+        "h": 40
+      }
+    ],
+    "masks": 0
+  },
+  {
+    "name": "18-audit",
+    "source": "docs/captures/originals/18-audit.png",
+    "image": "docs/captures/annotees/18-audit.jpg",
+    "width": 1357,
+    "height": 770,
+    "legend": [],
+    "masks": 0
+  },
+  {
+    "name": "19-mode-sombre",
+    "source": "docs/captures/originals/19-mode-sombre.png",
+    "image": "docs/captures/annotees/19-mode-sombre.jpg",
+    "width": 1600,
+    "height": 1149,
+    "legend": [
+      {
+        "n": 1,
+        "label": "Bouton de theme",
+        "x": 1194,
+        "y": 14,
+        "w": 36,
+        "h": 36
+      }
+    ],
+    "masks": 0
+  }
+]
