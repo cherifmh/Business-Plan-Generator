@@ -1,5 +1,6 @@
 import { useFixedText, useLanguage, useMessages } from "@/i18n/languageContext";
 import { useRef, useState, type ReactNode } from "react";
+import { detailedCreditOutsideModel, isSimplified } from "@/data/projectModel";
 import type { BusinessPlanData } from "@/types/businessPlan";
 import { calculateFinancialPlan } from "@/utils/financialCalculations";
 import { normalizeDecimalDigits } from "@/i18n/language";
@@ -78,7 +79,7 @@ export function CreditWorkspace({ data, updateField, purpose, justification }: C
           </div>
           <p className="mt-2 text-sm">{localized("creditWorkspace_ces_parts_decrivent_l_utilisation_du_pret_elle")}</p>
         </details>
-        {data.loanAmount > 0 && data.loanAmount <= 30000 && <p className="mt-2">{localized("creditWorkspace_le_modele_detaille_utilise_ici_concerne_les_de")}</p>}
+        {!isSimplified(data) && data.loanAmount > 0 && detailedCreditOutsideModel(data.loanAmount) && <p className="mt-2">{localized("creditWorkspace_le_modele_detaille_utilise_ici_concerne_les_de")}</p>}
         {data.loanAmount !== data.bankLoan && <p className="mt-2" role="status">{localized("creditWorkspace_le_plan_de_financement_contient_un_credit_de")} {tnd(data.bankLoan)}{localized("creditWorkspace_verifiez_le_montant_demande_et_validez_sa_sais")}</p>}
       </fieldset>
       <details ref={details} className="bpg-credit-detail">

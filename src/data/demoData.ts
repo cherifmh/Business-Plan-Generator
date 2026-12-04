@@ -1,6 +1,6 @@
-import type { BusinessPlanData } from "@/types/businessPlan";
+import type { BusinessPlanData, StudyModel } from "@/types/businessPlan";
 import type { Language } from "@/i18n/language";
-import { initialData } from "./initialData";
+import { emptyStudy, initialData } from "./initialData";
 
 // Cas fictif utilisable de la saisie du crédit à la relecture financière.
 export const demoData: BusinessPlanData = {
@@ -66,7 +66,45 @@ export const demoData: BusinessPlanData = {
   editorAdvice: "Vérifier les devis des machines et confirmer les délais de règlement avant de déposer le dossier.",
 };
 
-export function createDemoProject(language: Language): BusinessPlanData {
+export function createDemoProject(language: Language, model: StudyModel = "bts_detailed"): BusinessPlanData {
+  if (model === "bts_simplified") {
+    const fr = language === "fr";
+    return {
+      ...emptyStudy(model),
+      documentLanguage: language,
+      projectTitle: fr ? "Atelier Mosaïque" : "ورشة فسيفساء",
+      promoterName: fr ? "Promotrice fictive" : "باعثة افتراضية",
+      projectLocation: fr ? "Nabeul" : "نابل",
+      projectDescription: fr ? "Atelier de retouche textile sur commande." : "ورشة لتعديل الملابس حسب الطلب.",
+      legalStructure: "SUARL",
+      investmentCost: 15000,
+      projectRentCost: 500,
+      equipments: [{ name: fr ? "Machines de couture" : "آلات خياطة", quantity: 2, priceInputMode: "TTC",
+        priceUnitTTC: 4760, priceUnitHT: 4000, tvaRate: 19, duration: 5, simplifiedCategory: "equipment" }],
+      amenagements: 2480,
+      workingCapital: 3000,
+      workingCapitalConfirmed: true,
+      workingCapitalJustification: fr ? "Constituer le stock de tissus et de fournitures." : "تكوين المخزون الأولي من الأقمشة واللوازم.",
+      personalContribution: 9000,
+      bankLoan: 6000,
+      loanAmount: 6000,
+      loanDuration: 24,
+      loanInterestRate: 0,
+      loanPurpose: fr ? "Financer les machines de couture." : "تمويل اقتناء آلات الخياطة.",
+      creditRationale: fr ? "Préserver l’apport disponible pour le stock et l’installation." : "تخصيص جزء من المساهمة الذاتية للمخزون والتهيئة.",
+      products: [{ name: fr ? "Retouches" : "تعديل الملابس", priceUnit: 30, quantityAnnual: 1200 }],
+      rawMaterialsCostMode: "percentage",
+      rawMaterialsCostPercentage: 20,
+      externalCharges: { ...initialData.externalCharges, rent: 6000, utilities: 1200 },
+      simplified: { annual: { officeSupplies: 120, otherIncome: 0 }, externalEntered: ["fuel"], premisesNeeds: fr ? "Éclairer et aménager les postes de couture." : "تهيئة أماكن الخياطة وإنارتها." },
+      strengths: fr ? "Service de proximité sur commande." : "خدمة محلية حسب الطلب.",
+      opportunities: fr ? "Partenariats avec les commerces voisins." : "إمكان التعاون مع المحلات المجاورة.",
+      conclusion: fr ? "Nous voulons développer un service de retouche de proximité. Le financement nous aidera à équiper l’atelier. Nous suivrons les commandes et les coûts pour consolider notre activité."
+        : "نسعى إلى تطوير خدمة محلية لتعديل الملابس. وسيساعدنا التمويل على تجهيز الورشة ومتابعة الطلبات والتكاليف لتثبيت نشاطنا.",
+      editorAdvice: fr ? "Avis réservé. Le résultat prévisionnel doit être rapproché de la trésorerie disponible aux échéances. La demande pourra être réexaminée après vérification des hypothèses de vente et des devis."
+        : "الرأي متحفّظ إلى حين مقارنة النتيجة التقديرية بالسيولة المتاحة في مواعيد السداد. يمكن إعادة النظر في الطلب بعد التثبت من فرضيات المبيعات وعروض الأسعار.",
+    };
+  }
   if (language === "fr") return { ...demoData, documentLanguage: language };
   return {
     ...demoData,

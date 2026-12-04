@@ -1,13 +1,15 @@
+import { simplifiedTranslator } from "@/i18n/simplifiedMessages";
+import type { StudyModel } from "@/types/businessPlan";
 import { useFixedText, useLanguage, useMessages } from "@/i18n/languageContext";
 import { useEffect, useState } from "react";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
 import { Textarea } from "@/components/ui/textarea";
-import { initialData } from "@/data/initialData";
+import { emptyStudy } from "@/data/initialData";
 import { createProjectBackup } from "@/data/projectModel";
 import { decodeJsonText, extractJsonFromPdf, isPdfBytes, parseProjectPayload } from "@/utils/pdfAttachments";
-import { findPdfCandidates, parsePdfAmount, pdfFields, readPdfPages, type PdfCandidates, type PdfEntry, type PdfPage } from "@/utils/pdfRecovery";
+import { detectPdfStudyModel, findPdfCandidates, parsePdfAmount, pdfFields, readPdfPages, type PdfCandidates, type PdfEntry, type PdfPage } from "@/utils/pdfRecovery";
 import { prepareStructuredProject, resolveStructuredProject, type ImportedProject, type PreparedProject, type SalaryChoice } from "@/utils/projectImport";
 import { savePdfSource, type PdfSource } from "@/utils/pdfSource";
 import { toast } from "sonner";
@@ -29,6 +31,8 @@ export default function ProjectImportDialog({ file, onClose, onConfirm, currentP
   const localized = useMessages();
   const fixedText = useFixedText();
   const { language } = useLanguage();
+  const s = simplifiedTranslator(language);
+  const [pdfModel, setPdfModel] = useState<StudyModel | "">("");
   const [review, setReview] = useState<Review>();
   const [error, setError] = useState("");
   const [url, setUrl] = useState("");
@@ -46,7 +50,7 @@ export default function ProjectImportDialog({ file, onClose, onConfirm, currentP
   useEffect(() => {
     const controller = new AbortController();
     let objectUrl = "";
-    setReview(undefined); setError(""); setUrl(""); setCredit(""); setSalaries({}); setUseFileYear(false);
+    setReview(undefined); setError(""); setUrl(""); setCredit(""); setSalaries({}); setUseFileYear(false); setPdfModel("");
     const read = async () => {
       const buffer = await file.arrayBuffer();
       const bytes = new Uint8Array(buffer);
@@ -80,6 +84,7 @@ export default function ProjectImportDialog({ file, onClose, onConfirm, currentP
         values[key] = new Set(found.map((entry) => entry.value)).size === 1 ? found[0] : { value: "" };
       }
       setEntries(values);
+      setPdfModel(detectPdfStudyModel(pages) ?? "");
       setReview({ kind: "pdf", pages, candidates, warning });
     };
     read().catch((e) => { if (!controller.signal.aborted) setError(e instanceof Error ? e.message : "Fichier illisible."); });
@@ -111,7 +116,8 @@ export default function ProjectImportDialog({ file, onClose, onConfirm, currentP
         onConfirm(resolveStructuredProject(review.project, credit, salaries, year));
         return;
       }
-      const data = { ...initialData };
+      if (!pdfModel) return;
+      const data = emptyStudy(pdfModel);
       const source: PdfSource = { filename: file.name, fields: {} };
       for (const field of pdfFields) {
         const entry = entries[field.key];
@@ -152,6 +158,7 @@ export default function ProjectImportDialog({ file, onClose, onConfirm, currentP
       {review?.kind === "structured" && <>
         <div className="rounded-md bg-muted p-3 text-sm">
           <strong>{review.project.data.projectTitle || localized("projectImportDialog_projet_sans_titre")}</strong>
+          <p>{s(review.project.data.studyModel === "bts_simplified" ? "short" : "detailed")}</p>
           <p>{review.pdf ? localized("projectImportDialog_pdf_avec_donnees_integrees") : localized("projectImportDialog_sauvegarde_json")} {localized("projectImportDialog_version")} {review.version}</p>
           <p>{review.project.report.supplied.length} {localized("projectImportDialog_champs_reconnus")}{review.project.report.renamed.length ? " · " + review.project.report.renamed.length + " anciens libellés convertis" : ""}.</p>
         </div>
@@ -185,6 +192,16 @@ export default function ProjectImportDialog({ file, onClose, onConfirm, currentP
         <p className="text-sm">{review.warning || (review.pages.some((p) => p.lines.length)
           ? "Ce PDF contient du texte. Vérifiez les propositions et complétez les champs utiles. Chaque valeur reprise reste modifiable."
           : "Ce PDF contient des pages numérisées. Consultez l’original et recopiez les informations à reprendre.")}</p>
+        <label className="space-y-1 text-sm font-medium">{s("chooseImportModel")}
+          <select className={selectClass} value={pdfModel} onChange={event => {
+            const value = event.target.value;
+            setPdfModel(value === "bts_simplified" || value === "bts_detailed" ? value : "");
+          }}>
+            <option value="">—</option>
+            <option value="bts_detailed">{s("detailed")}</option>
+            <option value="bts_simplified">{s("short")}</option>
+          </select>
+        </label>
         <a href={url} target="_blank" rel="noreferrer" className="text-sm font-medium text-primary underline">{localized("projectImportDialog_ouvrir_le_pdf_d_origine_dans_un_autre_onglet")}</a>
         {pdfFields.filter((f) => entries[f.key]).map((f) => {
           const entry = entries[f.key];
@@ -219,7 +236,7 @@ export default function ProjectImportDialog({ file, onClose, onConfirm, currentP
       </div>}
       {error && <p role="alert" className="text-sm text-destructive">{language === "ar" ? localized("projectImportDialog_fichier_illisible") : error}</p>}
       <DialogFooter><Button variant="outline" disabled={saving} onClick={onClose}>{localized("projectImportDialog_annuler")}</Button>
-        {review && <Button disabled={saving || Boolean(unresolved)} onClick={confirm}>{saving ? localized("projectImportDialog_ouverture") : replacing ? localized("projectImportDialog_confirmer_le_remplacement") : localized("projectImportDialog_ouvrir_ce_dossier")}</Button>}
+        {review && <Button disabled={saving || Boolean(unresolved) || (review.kind === "pdf" && !pdfModel)} onClick={confirm}>{saving ? localized("projectImportDialog_ouverture") : replacing ? localized("projectImportDialog_confirmer_le_remplacement") : localized("projectImportDialog_ouvrir_ce_dossier")}</Button>}
       </DialogFooter>
     </DialogContent>
   </Dialog>;

@@ -1,3 +1,4 @@
+import { operatingInputs, riskEntries } from "./simplifiedStudy";
 import type { BusinessPlanData, EquipmentItem } from "@/types/businessPlan";
 import { syncEquipmentLegacyPrice } from "./financialCalculations";
 import {
@@ -827,6 +828,10 @@ function sanitizeItems(field: string, value: unknown, report: SanitizeReport): u
     const provided = new Set<string>();
 
     for (const [key, raw] of Object.entries(source)) {
+      if (field === "equipments" && key === "simplifiedCategory") {
+        if (raw === "equipment" || raw === "transport") clean[key] = raw;
+        continue;
+      }
       const normalized = normalizeKey(key);
       const canonical = index.get(normalized) ?? ITEM_ALIAS_INDEXES[field]?.get(normalized);
       // Un alias ne peut viser qu'un champ du gabarit : sans type de reference,
@@ -1064,6 +1069,47 @@ function coerceValue(key: string, value: unknown, fallback: unknown, report: San
  * @param raw    objet lu dans le fichier (JSON ou piece jointe du PDF)
  * @param schema valeurs par defaut servant de reference de types
  */
+function sanitizeSimplified(value: unknown, report: SanitizeReport): BusinessPlanData["simplified"] {
+  if (!isPlainObject(value)) return undefined;
+  const result: NonNullable<BusinessPlanData["simplified"]> = {};
+  const amount = (raw: unknown, path: string) => raw == null
+    ? undefined : toNumber(raw, NaN, report, path, path);
+  for (const key of ["nationalIdentifier", "premisesNeeds", "extensionDescription"] as const) {
+    if (typeof value[key] === "string") result[key] = value[key];
+  }
+  for (const key of ["advantagesAnswered", "authorizationsAnswered"] as const) {
+    if (typeof value[key] === "boolean") result[key] = value[key];
+  }
+  const entered = value.externalEntered;
+  if (Array.isArray(entered)) result.externalEntered = [...new Set(entered.filter(key => EXTERNAL_CHARGE_KEYS.some(field => field === key)))];
+  const fad = amount(value.fad, "simplified.fad");
+  if (fad !== undefined && Number.isFinite(fad) && fad >= 0) result.fad = fad;
+  if (isPlainObject(value.annual)) {
+    result.annual = {};
+    for (const key of operatingInputs) {
+      const parsed = amount(value.annual[key], "simplified.annual." + key);
+      if (parsed !== undefined && Number.isFinite(parsed)) result.annual[key] = parsed;
+    }
+  }
+  if (isPlainObject(value.riskEvidence)) {
+    result.riskEvidence = {};
+    for (const key of riskEntries) {
+      const item = value.riskEvidence[key];
+      if (!isPlainObject(item)) continue;
+      const source = item.source;
+      if (source !== "declared" && source !== "confirmed" && source !== "bank" && source !== "unavailable") continue;
+      const rate = amount(item.rate, "simplified.riskEvidence." + key + ".rate");
+      result.riskEvidence[key] = {
+        source,
+        ...(typeof item.period === "string" ? { period: item.period } : {}),
+        ...(typeof item.reference === "string" ? { reference: item.reference } : {}),
+        ...(rate !== undefined && Number.isFinite(rate) && rate >= 0 && rate <= 100 ? { rate } : {}),
+      };
+    }
+  }
+  return result;
+}
+
 export function sanitizeProjectData(
   raw: unknown,
   schema: BusinessPlanData
@@ -1083,11 +1129,33 @@ export function sanitizeProjectData(
   for (const field of Object.keys(template)) schemaIndex.set(normalizeKey(field), field);
 
   const data: Record<string, unknown> = { ...schema };
+  if (raw.studyModel === "bts_simplified") {
+    for (const key of ["promoterFatherIncome", "promoterMotherIncome", "promoterSpouseIncome",
+      "promoterOtherResourcesAmount", "promoterRentAmount", "promoterOtherChargesAmount", "projectRentCost"]) delete data[key];
+  }
   /** Cle canonique -> cle du fichier qui l'a alimentee. */
   const origin = new Map<string, string>();
 
   for (const [key, value] of Object.entries(raw)) {
     if (!safeKey(key) || value === undefined || value === null) continue;
+    if (key === "studyModel") {
+      if (value === "bts_simplified" || value === "bts_detailed") data[key] = value;
+      else report.ambiguous.push("Identifiant de modèle inconnu. Vérifier le parcours proposé.");
+      continue;
+    }
+    if (key === "simplified") {
+      const cleaned = sanitizeSimplified(value, report);
+      if (cleaned) data[key] = cleaned;
+      continue;
+    }
+    if (raw.studyModel === "bts_simplified" && [
+      "promoterFatherIncome", "promoterMotherIncome", "promoterSpouseIncome",
+      "promoterOtherResourcesAmount", "promoterRentAmount", "promoterOtherChargesAmount",
+    ].includes(key)) {
+      const parsed = toNumber(value, NaN, report, key, key);
+      if (Number.isFinite(parsed)) data[key] = parsed;
+      continue;
+    }
     if (key === "importedNumberReview") {
       if (Array.isArray(value)) {
         data[key] = value.filter(item => isPlainObject(item) && typeof item.field === "string"

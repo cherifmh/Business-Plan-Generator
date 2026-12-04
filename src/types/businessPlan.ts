@@ -20,6 +20,8 @@ export interface ExperienceItem {
 }
 
 export interface BusinessPlanData {
+  studyModel?: StudyModel;
+  simplified?: SimplifiedStudy;
   documentLanguage?: import("@/i18n/language").Language;
   acceptedTranslations?: Record<string, import("@/i18n/projectText").AcceptedTranslation[]>;
   // 1. Informations du Promoteur
@@ -263,6 +265,27 @@ export interface BusinessPlanData {
 
 export type ExportFormat = 'pdf' | 'pdf-share' | 'docx' | 'json';
 
+export type StudyModel = "bts_detailed" | "bts_simplified";
+export type RiskSource = "declared" | "confirmed" | "bank" | "unavailable";
+export type RiskMetric = "nationalRecovery" | "regionalRecovery" | "agencyConcentration" | "nationalConcentration";
+export type SimplifiedOperatingInput = "otherIncome" | "maintenanceSupplies" | "officeSupplies" | "smallTools" | "businessTax" | "vehicleTax";
+export interface RiskEvidence {
+  source: RiskSource;
+  period?: string;
+  reference?: string;
+}
+export interface SimplifiedStudy {
+  nationalIdentifier?: string;
+  advantagesAnswered?: boolean;
+  authorizationsAnswered?: boolean;
+  premisesNeeds?: string;
+  extensionDescription?: string;
+  fad?: number;
+  riskEvidence?: Partial<Record<RiskMetric | "btsStatus" | "bankStatus", RiskEvidence & { rate?: number }>>;
+  annual?: Partial<Record<SimplifiedOperatingInput, number>>;
+  externalEntered?: Array<keyof ExternalCharges>;
+}
+
 export interface FormStep {
   id: number;
   title: string;
@@ -274,6 +297,7 @@ export type EquipmentPriceMode = "HTVA" | "TTC";
 
 // Financial Simulator Interfaces
 export interface EquipmentItem {
+  simplifiedCategory?: "equipment" | "transport";
   name: string;
   /** Prix HTVA historique, aussi conservé pour les anciens lecteurs. */
   priceUnitHT: number | null;
@@ -389,6 +413,7 @@ export interface InvestmentResults {
 
 export interface YearlyResults {
   turnover: number;
+  otherIncome?: number;
   chargeTurnoverBasis?: number;
   materialsCost: number;
   personnelCost: number;

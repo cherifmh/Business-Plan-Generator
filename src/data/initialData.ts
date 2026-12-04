@@ -1,4 +1,4 @@
-import type { BusinessPlanData } from "@/types/businessPlan";
+import type { BusinessPlanData, StudyModel } from "@/types/businessPlan";
 import { getDefaultSMIGForYear } from "@/utils/financialCalculations";
 
 /**
@@ -202,3 +202,12 @@ import { getDefaultSMIGForYear } from "@/utils/financialCalculations";
   fundingRequired: 0,
   year1Revenue: 0,
 };
+
+export function emptyStudy(model: StudyModel): BusinessPlanData {
+  if (model === "bts_detailed") return { ...initialData, studyModel: model };
+  return {
+    ...initialData, studyModel: model, promoterFatherIncome: undefined, promoterMotherIncome: undefined,
+    promoterSpouseIncome: undefined, promoterOtherResourcesAmount: undefined, promoterRentAmount: undefined,
+    promoterOtherChargesAmount: undefined, projectRentCost: undefined,
+  };
+}

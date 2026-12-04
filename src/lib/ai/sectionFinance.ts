@@ -1,7 +1,9 @@
+import { isSimplified } from "@/data/projectModel";
 import { initialData } from "@/data/initialData";
 import type { BusinessPlanData } from "@/types/businessPlan";
 import { DEBT_COVERAGE_THRESHOLD, summarizeDebtCoverage } from "@/utils/bankingAnalysis";
 import { calculateFinancialPlan, calculateOperatingResults } from "@/utils/financialCalculations";
+import { simplifiedOperatingAccount } from "@/utils/simplifiedStudy";
 
 export interface Fact { id: string; source: string; valeur: string }
 
@@ -11,6 +13,7 @@ const notComputable = "non calculable";
 
 export function financeFacts(project: Partial<BusinessPlanData>, qualitative: boolean): Fact[] {
   const data = { ...initialData, ...project };
+  const simplified = isSimplified(data);
   const finance = calculateFinancialPlan(data);
   const salesEntered = project.products?.some(product => product.priceUnit > 0 && product.quantityAnnual > 0)
     || Object.entries(project.manualProjections ?? {}).some(([index, row]) => Number(index) >= 0 && row?.turnover !== undefined);
@@ -23,7 +26,7 @@ export function financeFacts(project: Partial<BusinessPlanData>, qualitative: bo
   const debt = summarizeDebtCoverage(data, results);
   const debtShortfalls = debt.debtYears.filter(period => period.coverage < DEBT_COVERAGE_THRESHOLD);
   const complete = salesEntered && years[0]?.turnover > 0 && finance.uses > 0 && debt.scheduleComplete
-    && !debt.coverageIncomplete && Number.isFinite(summary.van)
+    && !debt.coverageIncomplete && (simplified || Number.isFinite(summary.van))
     && !data.importedNumberReview?.some(issue => !issue.reviewed);
   const matchingLoans = Math.abs(data.loanAmount - data.bankLoan) < 0.0005;
   const facts: Fact[] = [];
@@ -60,19 +63,28 @@ export function financeFacts(project: Partial<BusinessPlanData>, qualitative: bo
   }
   if (salesEntered) {
     amount("revenueStart", "Chiffre d’affaires prévisionnel", years[0].turnover, "Année 1");
-    if (years.length > 1) amount("revenueEnd", "Chiffre d’affaires prévisionnel", years[years.length - 1].turnover, "Année " + years.length);
-    amount("netResult", "Résultat net prévisionnel", summary.cruiseYearData.netResult, "Année " + summary.cruiseYear);
+    if (!simplified && years.length > 1) amount("revenueEnd", "Chiffre d’affaires prévisionnel", years[years.length - 1].turnover, "Année " + years.length);
+    if (simplified) {
+      const account = simplifiedOperatingAccount(data, results);
+      const result = account.find(row => row.label === "result");
+      const costs = account.find(row => row.label === "totalCosts");
+      if (result?.annual !== undefined) amount("netResult", "Résultat net prévisionnel", result.annual, "Année 1");
+      if (result?.monthly !== undefined) amount("monthlyNetResult", "Résultat net prévisionnel, moyenne mensuelle", result.monthly, "Moyenne mensuelle de l’année 1");
+      if (costs?.annual !== undefined) amount("operatingCosts", "Total des charges prévisionnelles", costs.annual, "Année 1");
+    } else {
+      amount("netResult", "Résultat net prévisionnel", summary.cruiseYearData.netResult, "Année " + summary.cruiseYear);
+    }
     const firstLoss = years.findIndex(year => year.netResult < 0) + 1;
     if (years.every(year => year.netResult < 0)) {
       add("persistentLoss", "Risque prévisionnel", "Résultat net déficitaire sur tout l’horizon.");
     }
-    if (firstLoss && firstLoss !== summary.cruiseYear) {
+    if (firstLoss && firstLoss !== (simplified ? 1 : summary.cruiseYear)) {
       amount("netLoss", "Résultat net prévisionnel déficitaire", years[firstLoss - 1].netResult, "Année " + firstLoss);
     }
     amount("cashFlow", "Capacité d’autofinancement prévisionnelle (CAF)", years[0].cashFlow, "Année 1");
-    amount("breakEven", "Seuil de rentabilité prévisionnel", summary.breakEvenPoint ?? NaN, "Année " + summary.cruiseYear);
+    if (!simplified) amount("breakEven", "Seuil de rentabilité prévisionnel", summary.breakEvenPoint ?? NaN, "Année " + summary.cruiseYear);
   }
-  if (finance.uses > 0 && salesEntered) {
+  if (!simplified && finance.uses > 0 && salesEntered) {
     const horizon = years.length === 1 ? "Année 1" : "Années 1 à " + years.length;
     const valueAtStake = debt.scheduleComplete && Number.isFinite(summary.van);
     amount("npv", "VAN prévisionnelle", valueAtStake ? summary.van : NaN, horizon);

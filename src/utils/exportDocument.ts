@@ -1,11 +1,13 @@
+import { hasValidSimplifiedConclusion } from "@/lib/ai/sectionDraft";
+import { simplifiedTranslator } from "@/i18n/simplifiedMessages";
 import { documentTranslator, type DocumentTranslator } from "@/i18n/documentMessages";
 import { projectLanguage } from "@/i18n/language";
 import jsPDF from "jspdf";
 import { drawDocumentTable, pdfMargin } from "./documentPdf";
 import { setupUnicodePdf, startsRightToLeft } from "./documentUnicode";
 import { documentAmortizationTables, documentAnnualTables, documentChargeTables, documentEquipmentTable, documentOperatingTables, documentPalette, formatAmount as formatDocumentAmount, formatCurrency as formatDocumentCurrency, promoterDocumentFields, splitDocumentYearTable, type DocumentChargeTable } from "./documentData";
-import { DocumentParagraph as Paragraph, DocumentTable as Table, wordRuns, wordCellMargins, wordTotalShading } from "./documentWord";
-import { Document, Packer, TextRun, HeadingLevel, Footer, PageNumber, TableRow, TableCell, WidthType, AlignmentType, ShadingType, ImageRun, PageBreak, type ITableOptions } from "docx";
+import { DocumentParagraph as Paragraph, DocumentTable as Table, wordRuns, wordCellMargins, wordTotalShading, wordBidiNumbers } from "./documentWord";
+import { Document, Packer, TextRun, HeadingLevel, Footer, PageNumber, TableRow, TableCell, TableLayoutType, BorderStyle, WidthType, AlignmentType, ShadingType, ImageRun, PageBreak, type ITableOptions } from "docx";
 import { saveAs } from "file-saver";
 import { BusinessPlanData, ExportFormat } from "@/types/businessPlan";
 import {
@@ -21,7 +23,8 @@ import {
 } from "./financialCalculations";
 import { effectiveAmortizationDuration } from "@/data/amortizationCategories";
 import { creditDocumentFields, workingCapitalDocumentFields, workingCapitalDisplay } from "./projectReview";
-import { createProjectBackup } from "@/data/projectModel";
+import { createProjectBackup, isSimplified } from "@/data/projectModel";
+import { simplifiedDocument } from "./simplifiedDocument";
 import { extractJsonFromPdf, embedJsonInPdf, downloadBytes, SavedProjectFile } from "./pdfAttachments";
 
 interface jsPDFWithAutoTable extends jsPDF {
@@ -139,8 +142,9 @@ const documentFileName = (data: BusinessPlanData, t: DocumentTranslator) =>
 
 export const exportToPDF = async (data: BusinessPlanData, payload?: SavedProjectFile): Promise<void> => {
   const { t, language, rtl, formatAmount, reference, reconciliationText, summaryBreakEven, flowNote, paybackText } = documentPresentation(data);
+  const short = isSimplified(data) ? simplifiedDocument(data) : undefined;
   const pdf = new jsPDF({ format: "a4", compress: true, putOnlyUsedFonts: true });
-  await setupUnicodePdf(pdf, jsPDF, [data, t("title")]);
+  await setupUnicodePdf(pdf, jsPDF, [data, t("title"), short]);
   const pageWidth = pdf.internal.pageSize.width;
   const margin = pdfMargin;
   let yPosition = 20;
@@ -179,7 +183,7 @@ export const exportToPDF = async (data: BusinessPlanData, payload?: SavedProject
       pdf.setPage(i);
       pdf.setDrawColor("#" + documentPalette.line);
       pdf.line(margin, 282, pageWidth - margin, 282);
-      textAtMargin(t("title"), 288);
+      textAtMargin(short?.title ?? t("title"), 288);
       pdf.text(i + " / " + pageCount, rtl ? margin : pageWidth - margin, 288, { align: rtl ? "left" : "right" });
     }
   };
@@ -213,7 +217,7 @@ export const exportToPDF = async (data: BusinessPlanData, payload?: SavedProject
     pdf.setFont("helvetica", "normal");
     addTextLines(value?.toString() || t("notProvided"), 4.7, labelWidth);
     if (page === pdf.getCurrentPageInfo().pageNumber) yPosition = Math.max(yPosition, afterLabel);
-    yPosition += 2;
+    yPosition += short ? 1 : 2;
   };
 
   const addLongText = (label: string, value: string | undefined) => {
@@ -231,7 +235,7 @@ export const exportToPDF = async (data: BusinessPlanData, payload?: SavedProject
 
   const drawFinancialTable = (table: DocumentChargeTable, section = true) => {
     if (section) addHeader(table.title);
-    else {
+    else if (table.title) {
       keepWithNextRow();
       pdf.setFont("helvetica", "bold");
       pdf.setFontSize(10);
@@ -246,19 +250,57 @@ export const exportToPDF = async (data: BusinessPlanData, payload?: SavedProject
       addTextLines(table.note, 4);
       yPosition += 2;
     }
+    if (short && yPosition > 244) { pdf.addPage(); yPosition = 20; }
     drawTable({
       startY: yPosition,
       head: [table.head],
       body: table.body,
       foot: table.total ? [table.total] : undefined,
-      columnStyles: Object.fromEntries(table.head.slice(1).map((label, index) => [index + 1, {
+      ...(short && !table.title ? { styles: { cellPadding: 1.4 } } : {}),
+      columnStyles: Object.fromEntries((table.numericColumns ?? table.head.slice(1).map((_, index) => index + 1)).map(index => [index, {
         halign: "right",
-        ...(rtl && label === t("category") ? { minCellWidth: 15 } : {}),
-        ...(rtl && label === t("rate") ? { minCellWidth: 13 } : {}),
+        ...(rtl && table.head[index] === t("category") ? { minCellWidth: 15 } : {}),
+        ...(rtl && table.head[index] === t("rate") ? { minCellWidth: 13 } : {}),
       }])),
+      ...(table.highlightedRows ? { didParseCell: cell => {
+        if (cell.section === "body" && table.highlightedRows.includes(cell.row.index)) {
+          cell.cell.styles.fillColor = "#" + documentPalette.tint;
+          cell.cell.styles.fontStyle = "bold";
+        }
+      } } : {}),
     });
     yPosition = (pdf as jsPDFWithAutoTable).lastAutoTable.finalY + 8;
   };
+
+  const savePdf = async () => {
+    addFooter();
+    const filename = t("pdfFilePrefix") + "_" + documentFileName(data, t) + ".pdf";
+    const rawBytes = new Uint8Array(pdf.output("arraybuffer"));
+    if (!payload) {
+      downloadBytes(rawBytes, filename.slice(0, -4) + t("presentationSuffix") + ".pdf", "application/pdf");
+      return;
+    }
+    const finalBytes = await embedJsonInPdf(rawBytes, payload);
+    const attached = await extractJsonFromPdf(finalBytes);
+    if (!attached || JSON.stringify(JSON.parse(attached)) !== JSON.stringify(payload)) {
+      throw new Error(t("pdfBackupError"));
+    }
+    downloadBytes(finalBytes, filename, "application/pdf");
+  };
+
+  if (short) {
+    addHeader(short.title);
+    addLongText(t("projectTitle"), data.projectTitle);
+    for (const section of short.sections) {
+      const pageLimit = section.key === "operating" ? 70 : section.key === "investment" || section.key === "swot" ? 192 : 243;
+      if (yPosition > pageLimit) { pdf.addPage(); yPosition = 20; }
+      addHeader(section.heading);
+      for (const [label, value] of section.fields ?? []) addField(label, value);
+      for (const table of section.tables ?? []) drawFinancialTable(table, false);
+      for (const [label, value] of section.after ?? []) addLongText(label, value);
+    }
+    return savePdf();
+  }
 
   pdf.setFillColor("#" + documentPalette.primary);
   pdf.rect(margin, 33, pageWidth - 2 * margin, 2, "F");
@@ -624,26 +666,12 @@ export const exportToPDF = async (data: BusinessPlanData, payload?: SavedProject
   addField(t("branchOpinion"), "________________________________");
   addField(t("signatureStamp"), "________________________________");
 
-  // --- FOOTERS ---
-  addFooter();
-
-  // --- SAVE (avec JSON embarqué en pièce jointe si payload fourni) ---
-  const filename = t("pdfFilePrefix") + "_" + documentFileName(data, t) + ".pdf";
-  const rawBytes = new Uint8Array(pdf.output("arraybuffer"));
-  if (!payload) {
-    downloadBytes(rawBytes, filename.slice(0, -4) + t("presentationSuffix") + ".pdf", "application/pdf");
-    return;
-  }
-  const finalBytes = await embedJsonInPdf(rawBytes, payload);
-  const attached = await extractJsonFromPdf(finalBytes);
-  if (!attached || JSON.stringify(JSON.parse(attached)) !== JSON.stringify(payload)) {
-    throw new Error(t("pdfBackupError"));
-  }
-  downloadBytes(finalBytes, filename, "application/pdf");
+  return savePdf();
 };
 
 export const exportToDocx = async (data: BusinessPlanData): Promise<void> => {
   const { t, language, rtl, formatAmount, formatCurrency, reference, reconciliationText, summaryBreakEven, flowNote, paybackText } = documentPresentation(data);
+  const short = isSimplified(data) ? simplifiedDocument(data) : undefined;
   const invRes = calculateInvestment(data.equipments || []);
   const finPlan = calculateFinancialPlan(data);
   const results = calculateOperatingResults(data);
@@ -663,14 +691,16 @@ export const exportToDocx = async (data: BusinessPlanData): Promise<void> => {
     ...options,
   });
 
-  const createHeading = (text: string, level: (typeof HeadingLevel)[keyof typeof HeadingLevel]) => {
+  const createHeading = (text: string, level: (typeof HeadingLevel)[keyof typeof HeadingLevel], pageBreakBefore = false) => {
     let size = 24; // Default Heading 3 (12pt)
-    if (level === HeadingLevel.HEADING_1) size = 32; // Heading 1 (16pt)
+    if (level === HeadingLevel.TITLE) size = 46;
+    else if (level === HeadingLevel.HEADING_1) size = 32; // Heading 1 (16pt)
     else if (level === HeadingLevel.HEADING_2) size = 28; // Heading 2 (14pt)
 
     return createParagraph({
       children: [...wordRuns(formatText(text), { bold: true, color: documentPalette.primary, size: size, font: "Calibri" })],
       heading: level,
+      pageBreakBefore,
       keepNext: true,
       keepLines: true,
       spacing: { before: 330, after: 135 },
@@ -680,7 +710,7 @@ export const exportToDocx = async (data: BusinessPlanData): Promise<void> => {
   const createLabelValue = (label: string, value: string | number | undefined) => createParagraph({
     children: [
       ...wordRuns(formatText(label) + " : ", { bold: true, size: 21, font: "Calibri" }),
-      ...wordRuns(formatText(value?.toString() || t("notProvided")), { size: 21 }), // 11pt
+      ...wordRuns(formatText(value?.toString() || t("notProvided")), { size: 21 }),
     ],
     spacing: { after: 150 },
   });
@@ -704,7 +734,7 @@ export const exportToDocx = async (data: BusinessPlanData): Promise<void> => {
   });
 
   const wordFinancialTable = (data: DocumentChargeTable) => splitDocumentYearTable(data, language).flatMap(table => [
-    createHeading(table.title, HeadingLevel.HEADING_2),
+    ...(table.title ? [createHeading(table.title, HeadingLevel.HEADING_2)] : []),
     ...(table.note ? [createParagraph({ text: table.note, keepNext: true })] : []),
     createTable({
       width: { size: 100, type: WidthType.PERCENTAGE },
@@ -712,9 +742,9 @@ export const exportToDocx = async (data: BusinessPlanData): Promise<void> => {
         new TableRow({ tableHeader: true, children: table.head.map(cell => createTableHeaderCell(cell)) }),
         ...table.body.map((row, index) => new TableRow({
           children: row.map((cell, column) => createTableCell(cell,
-            column ? AlignmentType.RIGHT : bodyAlignment,
+            (table.numericColumns ? table.numericColumns.includes(column) : column > 0) ? AlignmentType.RIGHT : bodyAlignment,
             index === table.body.length - 1 && Boolean(table.total),
-            [t("total"), t("net"), t("totalCharges")].includes(row[0]))),
+            table.highlightedRows?.includes(index) ?? [t("total"), t("net"), t("totalCharges")].includes(row[0]))),
         })),
         ...(table.total ? [new TableRow({
           children: table.total.map((cell, column) => createTableCell(cell,
@@ -729,6 +759,32 @@ export const exportToDocx = async (data: BusinessPlanData): Promise<void> => {
       const inputRtl = startsRightToLeft(text);
       return createParagraph({ text, bidirectional: inputRtl, alignment: rtl && !inputRtl ? AlignmentType.RIGHT : undefined, spacing: { after: 135 } });
     });
+
+  const shortFields = (fields: Array<[string, string?]>) => {
+    if (!fields.length) return [];
+    const noBorder = { style: BorderStyle.NONE };
+    return [createTable({
+      width: { size: 100, type: WidthType.PERCENTAGE },
+      columnWidths: [3850, 6016],
+      layout: TableLayoutType.FIXED,
+      borders: { top: noBorder, bottom: noBorder, left: noBorder, right: noBorder,
+        insideHorizontal: noBorder, insideVertical: noBorder },
+      rows: fields.map(([label, value]) => new TableRow({
+        cantSplit: true,
+        children: [label, value || t("notProvided")].map((text, index) => new TableCell({
+          width: { size: index === 0 ? 3850 : 6016, type: WidthType.DXA },
+          margins: { ...wordCellMargins, top: 48, bottom: 48 },
+          children: [createParagraph({
+            alignment: bodyAlignment,
+            bidirectional: rtl || startsRightToLeft(text),
+            spacing: { after: 0, line: 245 },
+            children: wordRuns(formatText(rtl && /^[+−-]?\d[\d.,\s]*%$/u.test(text)
+              ? wordBidiNumbers(text.replace(/ (?!.* )/u, "\u00a0")) : text), { size: 21, bold: index === 0 }),
+          })],
+        })),
+      })),
+    })];
+  };
 
   const doc = new Document({
     styles: {
@@ -772,11 +828,21 @@ export const exportToDocx = async (data: BusinessPlanData): Promise<void> => {
         children: [createParagraph({
           alignment: rtl ? AlignmentType.END : AlignmentType.RIGHT,
           bidirectional: rtl,
-          children: [...wordRuns(t("title") + "   ", { size: 17, color: documentPalette.muted }),
+          children: [...wordRuns((short?.title ?? t("title")) + "   ", { size: 17, color: documentPalette.muted }),
             new TextRun({ children: [PageNumber.CURRENT, " / ", PageNumber.TOTAL_PAGES], size: 17, color: documentPalette.muted })],
         })],
       }) },
-      children: [
+      children: short ? [
+        createHeading(short.title, HeadingLevel.TITLE),
+        createLabelValue(t("projectTitle"), data.projectTitle),
+        ...short.sections.flatMap(section => [
+          createHeading(section.heading, HeadingLevel.HEADING_1, ["project", "investment", "operating", "swot"].includes(section.key)),
+          ...(section.key === "conclusion" ? (section.fields ?? []).flatMap(([label, value]) =>
+            [createHeading(label, HeadingLevel.HEADING_2), ...wordNarrative(value)]) : shortFields(section.fields ?? [])),
+          ...(section.tables ?? []).flatMap(wordFinancialTable),
+          ...shortFields(section.after ?? []),
+        ]),
+      ] : [
         createParagraph({
           children: [...wordRuns(t("coverTitle"), { size: 54, bold: true, color: documentPalette.primary })],
           alignment: AlignmentType.CENTER, keepNext: true, spacing: { before: 2500, after: 380 },
@@ -1121,9 +1187,12 @@ export const exportToJson = (data: BusinessPlanData, auditReport?: string | null
 };
 
 export const exportBusinessPlan = async (data: BusinessPlanData, format: ExportFormat, auditReport?: string | null): Promise<void> => {
-  const t = documentTranslator(projectLanguage(data.documentLanguage));
-  if ((format === "pdf-share" || format === "docx") && !equipmentInputsComplete(data.equipments ?? [])) {
-    throw new Error(t("investmentValidation"));
+  if (format === "pdf-share" || format === "docx") {
+    const language = projectLanguage(data.documentLanguage);
+    if (!equipmentInputsComplete(data.equipments ?? [])) throw new Error(documentTranslator(language)("investmentValidation"));
+    if (isSimplified(data) && !hasValidSimplifiedConclusion(data.conclusion, language)) {
+      throw new Error(simplifiedTranslator(language)("conclusionReview"));
+    }
   }
   if (format === "pdf") return exportToPDF(data, createProjectBackup(data, auditReport));
   if (format === "pdf-share") return exportToPDF(data);

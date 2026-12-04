@@ -93,6 +93,14 @@ export const sectionCatalogue = {
     "label": "Menaces",
     "instruction": "Présente jusqu’à trois menaces externes, par puces, en indiquant leur mécanisme et l’élément d’appui."
   },
+  "premisesNeeds": {
+    "label": "Description des besoins en aménagement",
+    "instruction": "Décris les aménagements et leur utilité d’après les seules notes du promoteur. Garde chaque montant attaché à son poste."
+  },
+  "extensionDescription": {
+    "label": "Description détaillée du projet d’extension",
+    "instruction": "Distingue l’activité existante et les changements prévus. Garde les capacités, achats et échéances confirmés et formule les hypothèses comme telles."
+  },
   "conclusion": {
     "label": "Conclusion générale",
     "instruction": "Écris à la première personne du pluriel au nom du promoteur, en deux ou trois paragraphes sans titre ni liste (environ 120–180 mots selon les faits). Relie l’offre et les atouts documentés à notre préparation, aux perspectives et à notre engagement pour la pérennité. Explique le rôle du financement s’il est demandé. Évoque les conditions de réussite et risques significatifs. Reste exclusivement qualitatif : aucun nombre, même en lettres, aucun montant, date chiffrée, ratio, avis de financement, décision bancaire ou garantie de réussite."

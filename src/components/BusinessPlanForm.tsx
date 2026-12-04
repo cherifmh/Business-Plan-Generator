@@ -10,7 +10,7 @@ import { Button } from "@/components/ui/button";
 import { useIsMobile } from "@/hooks/use-mobile";
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
-import { projectSteps as STEPS, readProjectStep, saveProjectStep } from "@/data/projectSteps";
+import { stepsForModel, readProjectStep, saveProjectStep } from "@/data/projectSteps";
 import { CreditWorkspace } from "./CreditWorkspace";
 import { BusinessPlanData, ExportFormat, DiplomaItem, ExperienceItem, EquipmentItem, ExistingEquipmentItem, PersonnelItem, RawMaterialItem, ProductItem, ExternalCharges, YearlyResults } from "@/types/businessPlan";
 import { createDemoProject } from "@/data/demoData";
@@ -36,7 +36,7 @@ import {
 } from "@/data/amortizationCategories";
 import { aiManager, grantAIConsent, revokeAIConsent } from "@/lib/ai/manager";
 import { classifyEquipment, classifyEquipmentLocally } from "@/lib/ai/equipmentClassifier";
-import { createProjectBackup } from "@/data/projectModel";
+import { createProjectBackup, detailedCreditOutsideModel, isSimplified, studyModel } from "@/data/projectModel";
 import { readProjectDraft, useProjectAutosave } from "@/hooks/useProjectDraft";
 import { readDraftRecord } from "@/data/projectDraftStorage";
 import type { ImportedProject } from "@/utils/projectImport";
@@ -48,6 +48,9 @@ import { toast } from "sonner";
 import { ExpandableTableInput } from "./ui/expandable-table-input";
 import { useTheme } from "@/hooks/useTheme";
 import { useFixedText, useLanguage, useMessages } from "@/i18n/languageContext";
+import { hasValidSimplifiedConclusion } from "@/lib/ai/sectionDraft";
+import { simplifiedTranslator } from "@/i18n/simplifiedMessages";
+import { OperatingAssumptions, OptionalStudyAmount, SimplifiedInvestmentTables, SimplifiedOperatingFields, SimplifiedRisks, StudyThreshold } from "./SimplifiedStudyFields";
 import { projectLanguage } from "@/i18n/language";
 import { likelyDifferentLanguage } from "@/i18n/projectText";
 import { sectionCatalogue } from "@/lib/ai/sectionCatalogue";
@@ -155,6 +158,10 @@ function RatioTooltipLabel({
   );
 }
 
+function readDemoModel() {
+  try { return studyModel(sessionStorage.getItem("bpg_demo_model")); } catch { return "bts_detailed"; }
+}
+
 export function BusinessPlanForm({ onExport, isExporting, initialValues, initialAuditReport, isDemoMode = false, onExitDemoMode, onImportExitDemo }: BusinessPlanFormProps) {
   const localized = useMessages();
   const { language } = useLanguage();
@@ -171,7 +178,13 @@ export function BusinessPlanForm({ onExport, isExporting, initialValues, initial
     saveProjectStep(currentStep, isDemoMode);
   }, [currentStep, isDemoMode]);
   const [openedDraft] = useState(() => initialValues || isDemoMode ? undefined : readProjectDraft());
-  const [data, setData] = useState<BusinessPlanData>(initialValues ?? (isDemoMode ? createDemoProject(language) : openedDraft?.data ?? initialData));
+  const [data, setData] = useState<BusinessPlanData>(initialValues ?? (isDemoMode ? createDemoProject(language, readDemoModel()) : openedDraft?.data ?? initialData));
+  const simplified = isSimplified(data);
+  const s = simplifiedTranslator(language);
+  const steps = stepsForModel(data.studyModel);
+  const stepIndex = Math.max(0, steps.findIndex(step => step.id === currentStep));
+  const stepName = (step: (typeof steps)[number]) => step.message ? s(step.message) : fixedText(step.title);
+  const stepNumber = (id: number) => Math.max(0, steps.findIndex(step => step.id === id)) + 1;
   const [auditReport, setAuditReport] = useState<string | null>(initialAuditReport ?? openedDraft?.audit ?? null);
   const [importFile, setImportFile] = useState<File | null>(openedDraft?.pending ?? null);
   const [draftBlocked, setDraftBlocked] = useState(Boolean(openedDraft?.pending || openedDraft?.damaged));
@@ -187,7 +200,10 @@ export function BusinessPlanForm({ onExport, isExporting, initialValues, initial
         .map(field => ({ field, label: fixedText(sectionCatalogue[field].label) })),
       ...(Object.keys(exportTextFields) as Array<keyof typeof exportTextFields>)
         .map(field => ({ field, label: localized(exportTextFields[field]) })),
-    ].filter(({ field }) => likelyDifferentLanguage(data[field] ?? "", documentLanguage));
+    ].filter(({ field }) => {
+      const nested = field === "premisesNeeds" || field === "extensionDescription";
+      return likelyDifferentLanguage((nested ? data.simplified?.[field] : data[field]) ?? "", documentLanguage);
+    });
   }
 
   const [isDemoActive, setIsDemoActive] = useState(isDemoMode);
@@ -283,6 +299,12 @@ export function BusinessPlanForm({ onExport, isExporting, initialValues, initial
   const handleExportClick = async (format: ExportFormat, keepMixedText = false) => {
     if (capturingFor || isExporting) return;
     if (format === "pdf-share" || format === "docx") {
+      if (simplified && !hasValidSimplifiedConclusion(data.conclusion, documentLanguage)) {
+        toast.error(s("conclusionReview"));
+        setCurrentStep(10);
+        document.getElementById("conclusion")?.focus();
+        return;
+      }
       if (!equipmentInputsComplete(data.equipments || [])) {
         toast.error(localized("businessPlanForm_completez_les_investissements_avant_de_prepare"));
         setCurrentStep(6);
@@ -293,11 +315,11 @@ export function BusinessPlanForm({ onExport, isExporting, initialValues, initial
         document.getElementById("imported-number-review")?.focus();
         return;
       }
-      if (data.loanAmount <= 30000 && !data.historicalProject) {
+      if (!simplified && detailedCreditOutsideModel(data.loanAmount) && !data.historicalProject) {
         toast.error(localized("businessPlanForm_ce_modele_de_presentation_concerne_les_credits"));
         return;
       }
-      if (!data.creditRationale?.trim()) {
+      if ((!simplified || data.loanAmount > 0) && !data.creditRationale?.trim()) {
         toast.error(localized("businessPlanForm_confirmez_le_motif_du_recours_au_credit_dans_c"));
         document.getElementById("creditRationale")?.focus();
         return;
@@ -310,7 +332,7 @@ export function BusinessPlanForm({ onExport, isExporting, initialValues, initial
     setCapturingFor(format);
     try {
       const images: NonNullable<BusinessPlanData["chartImages"]> = {};
-      if (format !== "json") {
+      if (!simplified && format !== "json") {
         try {
           const { default: capture } = await import("html2canvas");
           await document.fonts.ready;
@@ -348,6 +370,10 @@ export function BusinessPlanForm({ onExport, isExporting, initialValues, initial
       return { ...prev, [field]: value };
     });
   };
+
+  const updateSimplified = <K extends keyof NonNullable<BusinessPlanData["simplified"]>>(
+    field: K, value: NonNullable<BusinessPlanData["simplified"]>[K],
+  ) => setData(prev => ({ ...prev, simplified: { ...prev.simplified, [field]: value } }));
 
   const toggleCustomerType = (value: "B2C" | "B2B" | "B2G") => {
     const current = data.customerType || [];
@@ -436,17 +462,19 @@ export function BusinessPlanForm({ onExport, isExporting, initialValues, initial
   }, [currentStep]);
 
   const renderSection = (
-    field: keyof BusinessPlanData,
+    field: keyof BusinessPlanData | "premisesNeeds" | "extensionDescription",
     label: string,
     placeholder: string,
     description?: string,
     context?: string
-  ) => (
-    <SectionGenerator
+  ) => {
+    const nested = field === "premisesNeeds" || field === "extensionDescription";
+    const change = (val: string) => nested ? updateSimplified(field, val) : updateField(field, val);
+    return <SectionGenerator
       id={field}
       label={label}
-      value={data[field] as string}
-      onChange={(val) => updateField(field, val)}
+      value={(nested ? data.simplified?.[field] ?? "" : data[field]) as string}
+      onChange={change}
       placeholder={placeholder}
       description={description}
       context={context}
@@ -454,14 +482,14 @@ export function BusinessPlanForm({ onExport, isExporting, initialValues, initial
       isDemoMode={isDemoActive}
       onAcceptTranslation={translation => setData(previous => ({
         ...previous,
-        [field]: translation.text,
+        ...(nested ? { simplified: { ...previous.simplified, [field]: translation.text } } : { [field]: translation.text }),
         acceptedTranslations: {
           ...previous.acceptedTranslations,
           [field]: [...(previous.acceptedTranslations?.[field] ?? []), translation],
         },
       }))}
-    />
-  );
+    />;
+  };
 
   // List Helpers
   const equipmentRowKey = (kind: EquipmentKind, index: number) => `${kind}-${index}`;
@@ -766,11 +794,10 @@ export function BusinessPlanForm({ onExport, isExporting, initialValues, initial
   const removeProduct = (index: number) => { const n = [...(data.products || [])]; n.splice(index, 1); updateField('products', n); };
 
   const nextStep = () => {
-    if (currentStep < STEPS.length) {
-      setCurrentStep(currentStep + 1);
-    }
+    const next = steps[stepIndex + 1];
+    if (next) setCurrentStep(next.id);
   };
-  const prevStep = () => { if (currentStep > 1) setCurrentStep(currentStep - 1); };
+  const prevStep = () => { if (stepIndex > 0) setCurrentStep(steps[stepIndex - 1].id); };
 
   const handleStepClick = (stepId: number) => {
     setCurrentStep(stepId);
@@ -783,7 +810,7 @@ export function BusinessPlanForm({ onExport, isExporting, initialValues, initial
       const text = currency.format(amount);
       return language === "ar" ? text.replace(/DT$/u, "د.ت") : text;
     };
-    switch (currentStep) {
+    switch (steps[stepIndex].id) {
       case 1: // Promoter
         return (
           <div className="space-y-6">
@@ -801,6 +828,9 @@ export function BusinessPlanForm({ onExport, isExporting, initialValues, initial
                 <div><Label>{localized("businessPlanForm_n_cin")}</Label><Input value={data.promoterCin} onChange={(e) => updateField("promoterCin", e.target.value)} /></div>
                 <div><Label>{localized("businessPlanForm_date_de_livraison")}</Label><Input type="date" value={data.promoterCinDate} onChange={(e) => updateField("promoterCinDate", e.target.value)} /></div>
               </div>
+              {simplified && <label className="grid gap-1 text-sm">{s("nationalIdentifier")}
+                <Input value={data.simplified?.nationalIdentifier ?? ""} onChange={event => updateSimplified("nationalIdentifier", event.target.value)} />
+              </label>}
               <div className="space-y-2"><Label>{localized("businessPlanForm_adresse_personnelle")}</Label><Input value={data.promoterAddress} onChange={(e) => updateField("promoterAddress", e.target.value)} /></div>
               <div className="space-y-2"><Label>{localized("businessPlanForm_telephone")}</Label><Input value={data.promoterPhone} onChange={(e) => updateField("promoterPhone", e.target.value)} /></div>
               <div className="space-y-2"><Label>{localized("businessPlanForm_email")}</Label><Input type="email" value={data.promoterEmail || ""} onChange={(e) => updateField("promoterEmail", e.target.value)} /></div>
@@ -850,6 +880,22 @@ export function BusinessPlanForm({ onExport, isExporting, initialValues, initial
                   <SelectContent><SelectItem value="propriete">{localized("businessPlanForm_propriete")}</SelectItem><SelectItem value="location">{localized("businessPlanForm_location")}</SelectItem><SelectItem value="famille">{localized("businessPlanForm_famille")}</SelectItem></SelectContent>
                 </Select>
               </div>
+              {simplified && <>
+                {([
+                  ...(data.promoterMaritalStatus === "celibataire" ? [["fatherOccupation", "promoterFatherFunction"], ["motherOccupation", "promoterMotherFunction"]] as const : []),
+                  ...(data.promoterMaritalStatus === "marie" ? [["spouseOccupation", "promoterSpouseFunction"]] as const : []),
+                  ["additionalResources", "promoterOtherResources"], ["personalCharges", "promoterOtherCharges"], ["guarantees", "promoterGuarantee"],
+                ] as const).map(([label, key]) => <label key={key} className="grid gap-1 text-sm">{s(label)}
+                  <Input value={data[key] ?? ""} onChange={event => updateField(key, event.target.value)} />
+                </label>)}
+                {([
+                  ...(data.promoterMaritalStatus === "celibataire" ? [["fatherIncome", "promoterFatherIncome"], ["motherIncome", "promoterMotherIncome"]] as const : []),
+                  ...(data.promoterMaritalStatus === "marie" ? [["spouseIncome", "promoterSpouseIncome"]] as const : []),
+                  ...(data.promoterHousingStatus === "location" ? [["housingRent", "promoterRentAmount"]] as const : []),
+                  ["additionalIncome", "promoterOtherResourcesAmount"], ["personalAmount", "promoterOtherChargesAmount"],
+                ] as const).map(([label, key]) => <OptionalStudyAmount key={key} label={s(label)} value={data[key]} min={0}
+                  update={value => updateField(key, value)} />)}
+              </>}
             </div>
           </div>
         );
@@ -1038,11 +1084,23 @@ export function BusinessPlanForm({ onExport, isExporting, initialValues, initial
               <div className="space-y-2"><Label>{localized("businessPlanForm_cout_investissement_global")}</Label><MonetaryInput value={data.investmentCost} onChange={(v) => updateField("investmentCost", v)} /></div>
             </div>
             <div className="space-y-4 p-4 border rounded-md">
-              <div className="flex items-center gap-2 mb-2"><Switch checked={data.hasProjectAdvantages} onCheckedChange={(c) => updateField("hasProjectAdvantages", c)} /><Label>{localized("businessPlanForm_avantages_code_investissement")} {data.hasProjectAdvantages ? localized("businessPlanForm_oui") : localized("businessPlanForm_non")}</Label></div>
+              <div className="flex items-center gap-2 mb-2">{simplified ? <label className="grid gap-1 text-sm">{localized("businessPlanForm_avantages_code_investissement")}
+                <select className="h-9 w-fit rounded border bg-background px-2" value={data.hasProjectAdvantages ? "yes" : data.simplified?.advantagesAnswered ? "no" : ""}
+                  onChange={event => { updateField("hasProjectAdvantages", event.target.value === "yes"); updateSimplified("advantagesAnswered", event.target.value !== ""); }}>
+                  <option value="">—</option><option value="yes">{localized("businessPlanForm_oui")}</option><option value="no">{localized("businessPlanForm_non")}</option>
+                </select>
+              </label> : <><Switch checked={data.hasProjectAdvantages} onCheckedChange={(c) => updateField("hasProjectAdvantages", c)} />
+                <Label>{localized("businessPlanForm_avantages_code_investissement")} {data.hasProjectAdvantages ? localized("businessPlanForm_oui") : localized("businessPlanForm_non")}</Label></>}</div>
               {data.hasProjectAdvantages && (<div className="space-y-2"><Label>{localized("businessPlanForm_si_oui_lesquels")}</Label><Textarea value={data.projectAdvantages || ""} onChange={(e) => updateField("projectAdvantages", e.target.value)} /></div>)}
             </div>
             <div className="space-y-4 p-4 border rounded-md">
-              <div className="flex items-center gap-2 mb-2"><Switch checked={data.hasProjectAuthorizations} onCheckedChange={(c) => updateField("hasProjectAuthorizations", c)} /><Label>{localized("businessPlanForm_autorisations_cahier_des_charges")} {data.hasProjectAuthorizations ? localized("businessPlanForm_oui") : localized("businessPlanForm_non")}</Label></div>
+              <div className="flex items-center gap-2 mb-2">{simplified ? <label className="grid gap-1 text-sm">{localized("businessPlanForm_autorisations_cahier_des_charges")}
+                <select className="h-9 w-fit rounded border bg-background px-2" value={data.hasProjectAuthorizations ? "yes" : data.simplified?.authorizationsAnswered ? "no" : ""}
+                  onChange={event => { updateField("hasProjectAuthorizations", event.target.value === "yes"); updateSimplified("authorizationsAnswered", event.target.value !== ""); }}>
+                  <option value="">—</option><option value="yes">{localized("businessPlanForm_oui")}</option><option value="no">{localized("businessPlanForm_non")}</option>
+                </select>
+              </label> : <><Switch checked={data.hasProjectAuthorizations} onCheckedChange={(c) => updateField("hasProjectAuthorizations", c)} />
+                <Label>{localized("businessPlanForm_autorisations_cahier_des_charges")} {data.hasProjectAuthorizations ? localized("businessPlanForm_oui") : localized("businessPlanForm_non")}</Label></>}</div>
               {data.hasProjectAuthorizations && (<div className="space-y-2"><Label>{localized("businessPlanForm_si_oui_nature")}</Label><Textarea value={data.projectAuthorizations || ""} onChange={(e) => updateField("projectAuthorizations", e.target.value)} /></div>)}
             </div>
             <div className="space-y-4 p-4 border rounded-md">
@@ -1058,7 +1116,7 @@ export function BusinessPlanForm({ onExport, isExporting, initialValues, initial
         return (
           <CreditWorkspace data={data} updateField={updateField}
             purpose={renderSection("loanPurpose", localized("businessPlanForm_objet_du_credit"), localized("businessPlanForm_indiquez_les_depenses_que_le_pret_doit_finance"), localized("businessPlanForm_quelles_depenses_seront_financees_par_ce_pret"))}
-            justification={renderSection("workingCapitalJustification", localized("businessPlanForm_justification_du_fonds_de_roulement"), localized("businessPlanForm_decrivez_les_achats_a_avancer_et_les_delais_de"), localized("businessPlanForm_pourquoi_votre_activite_a_t_elle_besoin_de_ce"))}
+            justification={simplified ? renderSection("creditRationale", s("creditRationale"), s("creditRationale")) : renderSection("workingCapitalJustification", localized("businessPlanForm_justification_du_fonds_de_roulement"), localized("businessPlanForm_decrivez_les_achats_a_avancer_et_les_delais_de"), localized("businessPlanForm_pourquoi_votre_activite_a_t_elle_besoin_de_ce"))}
           />
         );
 
@@ -1076,6 +1134,7 @@ export function BusinessPlanForm({ onExport, isExporting, initialValues, initial
             </select>
             {data[key] && <label className="block text-sm">{localized("businessPlanForm_precisions")}<Textarea className="mt-1" value={data[details] || ""} onChange={event => updateField(details, event.target.value)} /></label>}
           </div>)}
+          {simplified && <SimplifiedRisks data={data} update={value => updateSimplified("riskEvidence", value)} />}
         </div>;
 
       case 6: { // Investissement (New Logic)
@@ -1086,6 +1145,8 @@ export function BusinessPlanForm({ onExport, isExporting, initialValues, initial
 
         return (
           <div className="space-y-8">
+
+            {simplified && <SimplifiedInvestmentTables data={data} />}
 
             {/* ── Bandeau après import d'une sauvegarde : détection des taux ── */}
             {importAmortHintCount > 0 && (
@@ -1337,6 +1398,15 @@ export function BusinessPlanForm({ onExport, isExporting, initialValues, initial
                                 }}
                                 placeholder={localized("businessPlanForm_machine_x")}
                               />
+                              {simplified && <select className="mt-2 w-full rounded-md border bg-background p-2 text-xs" aria-label={s("category")}
+                                value={item.simplifiedCategory ?? ""} onChange={event => {
+                                  const value = event.target.value;
+                                  updateEquipment(index, old => ({ ...old, simplifiedCategory: value === "equipment" || value === "transport" ? value : undefined }));
+                                }}>
+                                <option value="">{s("uncategorized")}</option>
+                                <option value="equipment">{s("equipment")}</option>
+                                <option value="transport">{s("transport")}</option>
+                              </select>}
                             </TableCell>
                             <TableCell data-label={localized("businessPlanForm_categorie")}>
                               <div className="flex items-center gap-1">
@@ -1455,6 +1525,7 @@ export function BusinessPlanForm({ onExport, isExporting, initialValues, initial
                   <div className="space-y-4">
                     <h4 className="font-semibold text-primary border-b pb-2">{localized("businessPlanForm_emplois_besoins")}</h4>
                     <div className="flex justify-between items-center text-sm"><span>{localized("businessPlanForm_investissements_ttc")}</span><span className="font-medium">{formatCurrency(investmentComplete ? investmentResults.totalTTC : null)}</span></div>
+                    {simplified && <OptionalStudyAmount label={s("fad")} value={data.simplified?.fad} min={0} update={value => updateSimplified("fad", value)} />}
                     <div className="space-y-2 border p-3 rounded bg-muted/20"><Label>{localized("businessPlanForm_frais_d_etablissement")}</Label><MonetaryInput value={data.startupCosts} onChange={(v) => updateField('startupCosts', v)} /></div>
                     <div className="space-y-2 border p-3 rounded bg-muted/20"><Label>{localized("businessPlanForm_amenagements")}</Label><MonetaryInput value={data.amenagements ?? 0} onChange={(v) => updateField('amenagements', v)} /></div>
                     <div className="space-y-2 border p-3 rounded bg-muted/20"><Label>{localized("businessPlanForm_fonds_de_roulement")}</Label><MonetaryInput value={data.workingCapital} onChange={(v) => updateField('workingCapital', v)} />
@@ -1477,6 +1548,11 @@ export function BusinessPlanForm({ onExport, isExporting, initialValues, initial
                 </div>
               </CardContent>
             </Card>
+            {simplified && <>
+              {renderSection("workingCapitalJustification", localized("businessPlanForm_justification_du_fonds_de_roulement"), localized("businessPlanForm_decrivez_les_achats_a_avancer_et_les_delais_de"))}
+              {renderSection("premisesNeeds", s("premisesNeeds"), s("premisesNeeds"))}
+              {data.projectNature === "extension" && renderSection("extensionDescription", s("extensionDescription"), s("extensionDescription"))}
+            </>}
           </div>
         );
       }
@@ -1530,6 +1606,8 @@ export function BusinessPlanForm({ onExport, isExporting, initialValues, initial
 
         return (
           <div className="bpg-profitability space-y-8 w-full">
+            {simplified && <SimplifiedOperatingFields data={data} results={results} update={value => updateSimplified("annual", value)} />}
+            <OperatingAssumptions simplified={simplified}>
             {!equipmentInputsComplete(data.equipments || []) && (
               <div className="flex flex-wrap items-center justify-between gap-2 rounded-md border p-3 text-sm">
                 <p>{localized("businessPlanForm_previsions_provisoires_completez_les_investiss")}</p>
@@ -1986,14 +2064,22 @@ export function BusinessPlanForm({ onExport, isExporting, initialValues, initial
                           <TableRow key={key}>
                             <TableCell className=" border-r font-medium text-xs">{fixedText(chargeLabels[key])}</TableCell>
                             <TableCell>
-                              <MonetaryInput
+                              {simplified ? <MonetaryInput allowEmpty
+                                value={data.externalCharges[key] || (data.simplified?.externalEntered?.includes(key) ? 0 : null)}
+                                onChange={value => setData(previous => {
+                                  const entered = previous.simplified?.externalEntered ?? [];
+                                  return { ...previous, externalCharges: { ...previous.externalCharges, [key]: value ?? 0 },
+                                    simplified: { ...previous.simplified, externalEntered: value === null
+                                      ? entered.filter(field => field !== key) : [...new Set([...entered, key])] } };
+                                })} className="h-10 w-full text-sm"
+                              /> : <MonetaryInput
                                 value={data.externalCharges[key]}
                                 onChange={(v) => {
                                   const newCharges: ExternalCharges = { ...data.externalCharges, [key]: v };
                                   updateField('externalCharges', newCharges);
                                 }}
                                 className="h-10 w-full text-sm"
-                              />
+                              />}
                             </TableCell>
                             {operatingYears.map((y, i) => {
                               const growth = Math.pow(1 + (data.expensesGrowthRate || 0) / 100, i);
@@ -2595,6 +2681,7 @@ export function BusinessPlanForm({ onExport, isExporting, initialValues, initial
             <div className="pt-4 text-center">
               <p className="text-xs text-muted-foreground italic">{localized("businessPlanForm_note_les_projections_sont_calculees_automatiqu")} {data.projectionYears} {localized("businessPlanForm_ans_selon_les_taux_de_croissance_saisis")}</p>
             </div>
+            </OperatingAssumptions>
           </div >
         );
       }
@@ -2602,6 +2689,8 @@ export function BusinessPlanForm({ onExport, isExporting, initialValues, initial
       case 9: // FFOM
         return (
           <div className="space-y-6">
+            {simplified && <label className="grid gap-1 text-sm">{s("commercial")}<Textarea value={data.marketStudy}
+              placeholder={s("commercialHelp")} onChange={event => updateField("marketStudy", event.target.value)} /></label>}
             <div className="grid gap-4 md:grid-cols-2">
               {renderSection("strengths", localized("businessPlanForm_forces"), localized("businessPlanForm_points_forts"))}
               {renderSection("weaknesses", localized("businessPlanForm_faiblesses"), localized("businessPlanForm_points_faibles"))}
@@ -2614,7 +2703,7 @@ export function BusinessPlanForm({ onExport, isExporting, initialValues, initial
       case 10: // Conclusion
         return (
           <div className="space-y-6">
-            {renderSection("creditRationale", localized("businessPlanForm_motif_du_recours_au_credit"), localized("businessPlanForm_pourquoi_votre_projet_a_t_il_besoin_de_ce_pret"), localized("businessPlanForm_confirmez_ici_le_motif_general_qui_figurera_da"))}
+            {!simplified && renderSection("creditRationale", localized("businessPlanForm_motif_du_recours_au_credit"), localized("businessPlanForm_pourquoi_votre_projet_a_t_il_besoin_de_ce_pret"), localized("businessPlanForm_confirmez_ici_le_motif_general_qui_figurera_da"))}
             {renderSection("conclusion", localized("businessPlanForm_conclusion_generale"), localized("businessPlanForm_synthese_globale_du_projet"), localized("businessPlanForm_une_synthese_professionnelle_des_points_cles_d"))}
             {renderSection("editorAdvice", localized("businessPlanForm_avis_du_conseiller"), localized("businessPlanForm_recommandations_et_avis_technique"), localized("businessPlanForm_l_avis_critique_et_les_recommandations_strateg"))}
 
@@ -2629,7 +2718,7 @@ export function BusinessPlanForm({ onExport, isExporting, initialValues, initial
             </section>}
             <div className="rounded-lg border p-4"><h3 className="font-semibold">{localized("businessPlanForm_avant_la_remise_a_la_banque")}</h3>
               {reviewProject(data).length ? <ul className="mt-2 space-y-1 text-sm">{reviewProject(data).map(issue =>
-                <li key={issue.text}><button className="text-start underline underline-offset-2" type="button" onClick={() => setCurrentStep(issue.step)}>{localized("businessPlanForm_etape")} {issue.step} · {fixedText(issue.text)}</button></li>
+                <li key={issue.text}><button className="text-start underline underline-offset-2" type="button" onClick={() => setCurrentStep(issue.step)}>{localized("businessPlanForm_etape")} {stepNumber(issue.step)} · {fixedText(issue.text)}</button></li>
               )}</ul> : <p className="mt-2 text-sm">{localized("businessPlanForm_les_controles_de_saisie_sont_satisfaits_relise")}</p>}
             </div>
 
@@ -2704,21 +2793,21 @@ export function BusinessPlanForm({ onExport, isExporting, initialValues, initial
       <nav className="bpg-sidebar" aria-label={localized("businessPlanForm_etapes_du_dossier")}>
         <p className="bpg-eyebrow">{localized("businessPlanForm_mon_dossier")}</p>
         <p className="bpg-nav-title">{data.projectTitle || localized("businessPlanForm_dossier_sans_titre")}</p>
-        <ol>{STEPS.map(step => <li key={step.id}>
+        <ol>{steps.map(step => <li key={step.id}>
           <button type="button" aria-current={currentStep === step.id ? "step" : undefined} onClick={() => handleStepClick(step.id)}>
-            <span>{step.id}</span>{fixedText(step.title)}
+            <span>{stepNumber(step.id)}</span>{stepName(step)}
           </button>
         </li>)}</ol>
         <label className="bpg-step-mobile">{localized("businessPlanForm_rubrique")}
           <select value={currentStep} onChange={event => handleStepClick(Number(event.target.value))}>
-            {STEPS.map(step => <option key={step.id} value={step.id}>{step.id}. {fixedText(step.title)}</option>)}
+            {steps.map(step => <option key={step.id} value={step.id}>{stepNumber(step.id)}. {stepName(step)}</option>)}
           </select>
         </label>
       </nav>
       <Card className="bpg-editor-card">
         <CardHeader>
-          <CardDescription className="bpg-step-caption">{localized("businessPlanForm_etape")} {currentStep} {localized("businessPlanForm_sur")} {STEPS.length}</CardDescription>
-          <h1 className="bpg-step-heading">{fixedText(STEPS[currentStep - 1].title)}</h1>
+          <CardDescription className="bpg-step-caption">{localized("businessPlanForm_etape")} {stepIndex + 1} {localized("businessPlanForm_sur")} {steps.length}</CardDescription>
+          <h1 className="bpg-step-heading">{stepName(steps[stepIndex])}</h1>
           <PdfSourceLink source={(data as BusinessPlanData & { pdfRecoverySource?: PdfSource }).pdfRecoverySource} />
         </CardHeader>
         <CardContent>
@@ -2764,7 +2853,7 @@ export function BusinessPlanForm({ onExport, isExporting, initialValues, initial
                 <div>
                   <p className="text-sm font-semibold text-amber-800 dark:text-amber-300">{localized("businessPlanForm_dossier_de_demonstration")}</p>
                   <p className="text-xs text-amber-700 dark:text-amber-400 mt-0.5">
-                    {localized("businessPlanForm_vous_explorez")} <strong>{localized("businessPlanForm_atelier_atlas")}</strong> {localized("businessPlanForm_avec_des_donnees_fictives_vos_essais_dans_cet")}
+                    {localized("businessPlanForm_vous_explorez")} <strong dir="auto">{simplified ? data.projectTitle : localized("businessPlanForm_atelier_atlas")}</strong> {localized("businessPlanForm_avec_des_donnees_fictives_vos_essais_dans_cet")}
                   </p>
                 </div>
               </div>
@@ -2773,20 +2862,21 @@ export function BusinessPlanForm({ onExport, isExporting, initialValues, initial
               </Button>
             </div>
           )}
+          <StudyThreshold data={data} />
           {renderStep()}
           <div className="bpg-form-navigation mt-8 grid grid-cols-2 items-center gap-3 border-t pt-5 md:grid-cols-3">
             <Button type="button" variant="outline" className="justify-self-start" onClick={prevStep} disabled={currentStep === 1}>
               <ArrowLeft data-directional="" /> {localized("businessPlanForm_precedent")}
             </Button>
             <nav aria-label={localized("businessPlanForm_acces_direct_aux_etapes")} className="hidden min-w-0 flex-wrap justify-center md:flex">
-              {STEPS.map(step => (
-                <button key={step.id} type="button" aria-label={fixedText(step.title)} title={fixedText(step.title)}
+              {steps.map(step => (
+                <button key={step.id} type="button" aria-label={stepName(step)} title={stepName(step)}
                   aria-current={currentStep === step.id ? "step" : undefined}
                   className="bpg-step-shortcut grid min-h-6 min-w-5 place-items-center rounded"
                   onClick={() => handleStepClick(step.id)}><span aria-hidden="true" /></button>
               ))}
             </nav>
-            {currentStep < STEPS.length ? (
+            {stepIndex < steps.length - 1 ? (
               <Button type="button" className="justify-self-end" onClick={nextStep}>
                 {localized("businessPlanForm_suivant")} <ArrowRight data-directional="" />
               </Button>
@@ -2800,7 +2890,7 @@ export function BusinessPlanForm({ onExport, isExporting, initialValues, initial
 
       {/* Hidden Charts for Export Capture */}
       {
-        capturingFor !== null && capturingFor !== "json" && (
+        !simplified && capturingFor !== null && capturingFor !== "json" && (
           <div
             ref={chartContainerRef}
             lang={documentLanguage}

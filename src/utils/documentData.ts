@@ -39,6 +39,8 @@ export interface DocumentChargeTable {
   head: string[];
   body: string[][];
   total?: string[];
+  numericColumns?: number[];
+  highlightedRows?: number[];
 }
 
 export function documentChargeTables(

@@ -1,7 +1,7 @@
-import { initialData } from "@/data/initialData";
+import { emptyStudy } from "@/data/initialData";
 import { createDemoProject } from "@/data/demoData";
 import { useFixedText, useLanguage, useMessages } from "@/i18n/languageContext";
-import { createProjectBackup } from "@/data/projectModel";
+import { createProjectBackup, studyModel } from "@/data/projectModel";
 import { lazy, Suspense, useEffect, useRef, useState } from "react";
 import { ArrowLeft, Loader2 } from "lucide-react";
 import { toast } from "sonner";
@@ -12,7 +12,8 @@ import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, D
 import { Button } from "@/components/ui/button";
 import { readProjectStep, saveProjectStep } from "@/data/projectSteps";
 import { draftKey, getDraftRecoveries, readDraftRecord } from "@/data/projectDraftStorage";
-import type { BusinessPlanData, ExportFormat } from "@/types/businessPlan";
+import { simplifiedTranslator } from "@/i18n/simplifiedMessages";
+import type { BusinessPlanData, ExportFormat, StudyModel } from "@/types/businessPlan";
 import { calculateFinancialPlan } from "@/utils/financialCalculations";
 import "./workspace.css";
 
@@ -33,7 +34,7 @@ function readDraft(): DraftOverview | null {
       const savedAt = new Date(record.exportedAt);
       const title = typeof data.projectTitle === "string" ? data.projectTitle : "";
       const cost = data.investmentCost || calculateFinancialPlan(data).uses;
-      return { title, step, cost, loan: data.loanAmount || data.bankLoan,
+      return { title, step, cost, model: studyModel(data.studyModel), loan: data.loanAmount || data.bankLoan,
         savedAt: Number.isNaN(savedAt.getTime()) ? undefined : savedAt.toISOString() };
     } catch {
       return { title: "", step: 1, damaged: true };
@@ -61,6 +62,8 @@ export default function Index() {
   const localized = useMessages();
   const { language } = useLanguage();
   const fixedText = useFixedText();
+  const s = simplifiedTranslator(language);
+  const [pendingModel, setPendingModel] = useState<StudyModel>("bts_detailed");
   const [showForm, setShowForm] = useState(() => sessionFlag("bpg_show_form") && !readDraft()?.damaged);
   const [demo, setDemo] = useState(() => sessionFlag("bpg_demo_mode"));
   const [imported, setImported] = useState<ImportedProject>();
@@ -100,12 +103,15 @@ export default function Index() {
     window.scrollTo(0, 0);
   };
 
-  const openForm = (mode: "resume" | "new" | "demo" | "import", project?: ImportedProject) => {
+  const openForm = (mode: "resume" | "new" | "demo" | "import", project?: ImportedProject, model: StudyModel = "bts_detailed") => {
     if (mode !== "resume") saveProjectStep(1, mode === "demo");
     setPanel(null);
     setFile(null);
+    if (mode === "demo") {
+      try { sessionStorage.setItem("bpg_demo_model", model); } catch { /* Préférence de session facultative. */ }
+    }
     setImported(project ?? (mode === "new" || mode === "demo" ? {
-      data: mode === "demo" ? createDemoProject(language) : { ...initialData, documentLanguage: language },
+      data: mode === "demo" ? createDemoProject(language, model) : { ...emptyStudy(model), documentLanguage: language },
       auditReport: null,
     } : undefined));
     setDemo(mode === "demo");
@@ -114,12 +120,13 @@ export default function Index() {
     window.scrollTo(0, 0);
   };
 
-  const startNew = () => {
+  const startNew = (model: StudyModel) => {
+    setPendingModel(model);
     if (readDraft()) setPanel("new");
-    else openForm("new");
+    else openForm("new", undefined, model);
   };
 
-  const replaceDraft = () => openForm("new");
+  const replaceDraft = () => openForm("new", undefined, pendingModel);
 
   const keepRawDraft = () => {
     try {
@@ -167,8 +174,21 @@ export default function Index() {
           onImportExitDemo={() => { setDemo(false); setImported(undefined); }} />
       </Suspense>
     </main> : <main id="bpg-main" className="bpg-home">
-      <Hero draft={draft} onStart={() => draft?.damaged ? setPanel("recovery") : draft ? openForm("resume") : startNew()} />
-      <Features hasDraft={Boolean(draft)} onOpen={openFile} onCreate={startNew} onDemo={() => openForm("demo")}
+      <Hero draft={draft} onStart={() => draft?.damaged ? setPanel("recovery") : draft ? openForm("resume") : startNew("bts_detailed")} />
+      <section id="study-models" className="bpg-choices" aria-label={s("choose")}>
+        <div className="bpg-choice-grid">
+          {(["bts_simplified", "bts_detailed"] as const).map(model => {
+            const short = model === "bts_simplified";
+            return <article key={model} className="grid content-start gap-3 rounded-xl border bg-card p-5">
+              <h2 className="text-lg font-semibold">{s(short ? "shortTitle" : "detailedTitle")}</h2>
+              <p className="text-sm text-muted-foreground">{s(short ? "shortHint" : "detailedHint")}</p>
+              <Button onClick={() => startNew(model)} className="w-fit whitespace-normal">{s(short ? "createShort" : "createDetailed")}</Button>
+              {short && <Button variant="link" className="w-fit px-0" onClick={() => openForm("demo", undefined, model)}>{s("demoShort")}</Button>}
+            </article>;
+          })}
+        </div>
+      </section>
+      <Features onOpen={openFile} onDemo={() => openForm("demo")}
         onPrivacy={() => setPanel("privacy")} onHelp={() => setPanel("help")} />
       {recoveries.length > 0 && <section className="my-5 rounded-lg border p-4">
         <h2 className="font-semibold">{localized("index_versions_de_brouillon_a_recuperer")}</h2>
@@ -185,7 +205,7 @@ export default function Index() {
           <DialogDescription>{panel === "new" ? localized("index_un_brouillon_est_deja_enregistre_sur_cet_appar") : panel === "privacy" ? localized("index_ou_se_trouvent_les_donnees_de_votre_dossier") : panel === "recovery" ? localized("index_le_navigateur_ne_peut_pas_lire_le_contenu_de_c") : panel === "help" ? localized("index_choisissez_le_fichier_que_vous_aviez_conserve") : localized("index_du_projet_au_dossier_de_financement_bts")}</DialogDescription>
         </DialogHeader>
         <div className="bpg-guide-content">
-          {panel === "guide" && <><ol><li><strong>{localized("index_decrivez_le_projet_et_votre_parcours")}</strong> {localized("index_les_dix_rubriques_sont_accessibles_dans_l_ordr")}</li><li><strong>{localized("index_renseignez_les_hypotheses")}</strong> {localized("index_detaillez_l_objet_du_credit_le_fonds_de_roulem")}</li><li><strong>{localized("index_relisez_et_exportez")}</strong> {localized("index_verifiez_les_montants_et_les_textes_proposes_a")}</li></ol>{!showForm && <Button variant="outline" onClick={() => openForm("demo")}>{localized("index_explorer_un_exemple")}</Button>}</>}
+          {panel === "guide" && <><ol><li><strong>{localized("index_decrivez_le_projet_et_votre_parcours")}</strong> {s("guideSteps")}</li><li><strong>{localized("index_renseignez_les_hypotheses")}</strong> {localized("index_detaillez_l_objet_du_credit_le_fonds_de_roulem")}</li><li><strong>{localized("index_relisez_et_exportez")}</strong> {localized("index_verifiez_les_montants_et_les_textes_proposes_a")}</li></ol>{!showForm && <Button variant="outline" onClick={() => openForm("demo")}>{localized("index_explorer_un_exemple")}</Button>}</>}
           {panel === "help" && <><p>{localized("index_un_fichier_json_de_la_plateforme_permet_de_ret")}</p><p>{localized("index_apres_la_lecture_du_fichier_verifiez_l_apercu")}</p><p lang="ar" dir="rtl">{localized("index_pdf_json")}</p><Button onClick={openFile}>{localized("index_choisir_un_pdf_ou_un_json")}</Button></>}
           {panel === "privacy" && <><p>{localized("index_le_brouillon_est_enregistre_dans_le_stockage_d")}</p><p>{localized("index_la_generation_locale_traite_le_texte_sur_l_app")}</p></>}
           {panel === "new" && <><p>{localized("index_le_nouveau_dossier_remplacera_le_brouillon_loc")}</p><Button variant="outline" onClick={keepRawDraft}>{localized("index_telecharger_une_copie_json")}</Button></>}

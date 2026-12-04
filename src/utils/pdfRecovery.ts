@@ -38,6 +38,14 @@ export type PdfEntry = { page?: number; value: string };
 export type PdfCandidates = Record<string, PdfEntry[]>;
 export type PdfPage = { page: number; lines: string[] };
 
+export function detectPdfStudyModel(pages: PdfPage[]) {
+  const header = pages.slice(0, 2).flatMap(page => page.lines).slice(0, 20).join(" ").normalize("NFC");
+  const short = /étude (?:de projet )?succincte|(?:projet|co[uû]t).{0,45}moins de 30\s*(?:000|mdt)|دراسة مختصرة|كلفة تقل عن 30/iu.test(header);
+  const detailed = /(?:modèle BTS|crédit|projet).{0,45}(?:supérieur à|plus de) 30\s*(?:000|mdt)|دراسة مشروع تفصيلية|يفوق 30/iu.test(header);
+  if (short === detailed) return undefined;
+  return short ? "bts_simplified" as const : "bts_detailed" as const;
+}
+
 const fold = (s: string) => s.normalize("NFD").replace(/[\u0300-\u036f]/g, "").replace(/[’‘]/g, "'").toLowerCase();
 const isMissing = (s: string) => /^(?:[-—–]|non (?:renseigne|specifie|precise)|a (?:renseigner|completer|confirmer)|motif a confirmer en relecture|sans titre|n\/?a)[.\s]*$/i.test(fold(s));
 const amountPattern = /^(\d{1,3}(?:[ \u00a0\u202f]\d{3})+|\d+)([.,]\d{1,3})?(?:\s*(?:TND|DT))?(?=\s|$)/i;

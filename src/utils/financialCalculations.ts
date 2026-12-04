@@ -324,7 +324,8 @@ export const calculateCNSS_TNS = (
 
 export const calculateFinancialPlan = (data: BusinessPlanData) => {
     const { totalTTC } = calculateInvestment(data.equipments || []);
-    const uses = totalTTC + (data.startupCosts || 0) + (data.amenagements || 0) + (data.workingCapital || 0);
+    const fad = data.studyModel === "bts_simplified" ? data.simplified?.fad ?? 0 : 0;
+    const uses = totalTTC + (data.startupCosts || 0) + (data.amenagements || 0) + (data.workingCapital || 0) + fad;
 
     const personal = data.personalContribution || 0;
     const grant = data.grantAmount || 0;
@@ -554,7 +555,8 @@ export const calculateOperatingResults = (data: BusinessPlanData): OperatingResu
     const workingCapital = data.workingCapital || 0;
     // Initial Investment (Excluding WC) = Total Investment (TTC) + Startup Costs + Amenagements
     const { totalTTC } = calculateInvestment(data.equipments || []);
-    const investmentExclWC = totalTTC + (data.startupCosts || 0) + (data.amenagements || 0);
+    const investmentExclWC = totalTTC + (data.startupCosts || 0) + (data.amenagements || 0) +
+        (data.studyModel === "bts_simplified" ? data.simplified?.fad ?? 0 : 0);
 
     const discountRate = (data.discountRate ?? 12) / 100;
 
@@ -939,11 +941,14 @@ const calculateYearlyResults = (data: BusinessPlanData, yearOffset: number, loan
     }
 
     const tcl = turnover * (data.tclRate / 100);
-    const itemizedTaxes = tcl + (data.stampsAndRegistration || 0);
+    const extras = data.studyModel === "bts_simplified" && yearOffset === 0 ? data.simplified?.annual : undefined;
+    const otherIncome = extras?.otherIncome ?? 0;
+    const additionalSupplies = (extras?.maintenanceSupplies ?? 0) + (extras?.officeSupplies ?? 0) + (extras?.smallTools ?? 0);
+    const itemizedTaxes = tcl + (data.stampsAndRegistration || 0) + (extras?.businessTax ?? 0) + (extras?.vehicleTax ?? 0);
     const externalChargesTotal = servicesExterieursTotal + autresServicesExterieursTotal;
 
-    const totalExpenses = materialsCost + yearlyPersonnelCost + externalChargesTotal + amortization + financialCharges;
-    const preTaxIncome = turnover - totalExpenses;
+    const totalExpenses = materialsCost + yearlyPersonnelCost + externalChargesTotal + amortization + financialCharges + additionalSupplies;
+    const preTaxIncome = turnover + otherIncome - totalExpenses;
 
     // Fiscalité
     let corporateTax = 0;
@@ -1004,6 +1009,7 @@ const calculateYearlyResults = (data: BusinessPlanData, yearOffset: number, loan
     return {
         turnover,
         chargeTurnoverBasis,
+        ...(extras?.otherIncome !== undefined ? { otherIncome } : {}),
         materialsCost,
         personnelCost: yearlyPersonnelCost,
         totalGrossSalary: yearlyGrossSalary,

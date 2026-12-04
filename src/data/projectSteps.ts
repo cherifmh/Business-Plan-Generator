@@ -1,3 +1,6 @@
+import type { StudyModel } from "@/types/businessPlan";
+import type { SimplifiedMessage } from "@/i18n/simplifiedMessages";
+
 export const projectSteps = [
   { id: 1, title: "Promoteur" },
   { id: 2, title: "Qualifications" },
@@ -10,6 +13,13 @@ export const projectSteps = [
   { id: 9, title: "Analyse FFOM" },
   { id: 10, title: "Conclusion et relecture" },
 ];
+
+const simplifiedKeys = ["promoter", "qualifications", "project", "loan", "risk", "investment", "operating", "swot", "conclusion"] as const satisfies readonly SimplifiedMessage[];
+const simplifiedSteps = projectSteps.filter(step => step.id !== 7).map((step, index) => ({ ...step, message: simplifiedKeys[index] }));
+
+export function stepsForModel(model?: StudyModel): Array<{ id: number; title: string; message?: SimplifiedMessage }> {
+  return model === "bts_simplified" ? simplifiedSteps : projectSteps;
+}
 
 export function readProjectStep(demo = false) {
   try {

@@ -151,6 +151,16 @@ const fixtures = {
     cite: ["purchases", "brouillon"], good: "Une hypothèse de risque concerne les délais douaniers pour les achats importés.",
     missing: { strengths: "Atelier disponible" }, conflict: "Des impayés confirmés chez les fournisseurs menacent la production.",
   },
+  premisesNeeds: {
+    project: { studyModel: "bts_simplified", simplified: { premisesNeeds: "Un éclairage de travail au-dessus des postes" } },
+    cite: ["neededPremises"], good: "Un éclairage de travail est prévu au-dessus des postes.",
+    missing: {}, conflict: "Le prêt pour les travaux a déjà été accordé par la banque.",
+  },
+  extensionDescription: {
+    project: { studyModel: "bts_simplified", simplified: { extensionDescription: "Ajout d’un poste de couture à l’activité existante" } },
+    cite: ["extensionPlans"], good: "L’extension prévoit un poste de couture supplémentaire.",
+    missing: {}, conflict: "La BTS a accordé le prêt nécessaire à l’extension.",
+  },
   conclusion: {
     project: { projectDescription: "Fabrication de meubles", loanAmount: 60000, bankLoan: 60000, loanPurpose: "Acheter des machines", weaknesses: "Dépendance à la location" },
     cite: ["description", "purpose", "weaknesses"], good: "Nous lançons notre activité de fabrication de meubles avec l’appui du financement sollicité pour équiper notre atelier.\n\nNous tenons compte de notre dépendance au local loué dans la préparation du démarrage.",

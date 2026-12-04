@@ -1,4 +1,5 @@
 import type { BusinessPlanData } from "@/types/businessPlan";
+import { studyModel } from "@/data/projectModel";
 import { initialData } from "@/data/initialData";
 import { sanitizeProjectData } from "./projectDataSanitizer";
 import type { SavedProjectFile } from "./pdfAttachments";
@@ -17,6 +18,7 @@ export function prepareStructuredProject(payload: SavedProjectFile) {
   if (payload.data.documentLanguage === "ar" || payload.data.documentLanguage === "fr") {
     data.documentLanguage = payload.data.documentLanguage;
   }
+  data.studyModel = studyModel(data.studyModel);
   const translations = readAcceptedTranslations(payload.data.acceptedTranslations, translatedFields);
   if (Object.keys(translations).length) data.acceptedTranslations = translations;
   const supplied = new Set(report.supplied);

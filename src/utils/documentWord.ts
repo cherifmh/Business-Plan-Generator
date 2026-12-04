@@ -4,8 +4,13 @@ import { documentPalette } from "./documentData";
 
 const arabicFont = { ascii: "Calibri", hAnsi: "Calibri", cs: "Arial", hint: "cs" };
 
+export function wordBidiNumbers(text: string) {
+  return text.replace(/[+−-]?\d+(?:\u00a0\d{3})*(?:[.,]\d+)?(?:\u00a0?%)?/gu, number => "\u200e" + number + "\u200e");
+}
+
 export function wordRuns(text: string, style: IRunOptions = {}): TextRun[] {
   text = keepDocumentMeasuresTogether(text);
+  if (containsArabic(text)) text = wordBidiNumbers(text);
   if (!containsArabic(text) && !text.includes("\n")) return [new TextRun({ ...style, text })];
   const runs: TextRun[] = [];
   for (const [index, line] of text.split(/\r?\n/u).entries()) {

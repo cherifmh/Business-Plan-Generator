@@ -1,4 +1,5 @@
-import type { BusinessPlanData } from "@/types/businessPlan";
+import { studyModel } from "@/data/projectModel";
+import type { BusinessPlanData, StudyModel } from "@/types/businessPlan";
 import { commonInstruction, sectionCatalogue, type SectionId } from "./sectionCatalogue";
 import { financeFacts, format, money, type Fact } from "./sectionFinance";
 
@@ -9,7 +10,7 @@ import { glossaryArabic } from "../../i18n/glossary";
 
 export type Intent = "proposer" | "reformuler" | "traduire";
 export type { Fact } from "./sectionFinance";
-export interface DraftRequest { champ: SectionId; mode: Intent; faits: Fact[]; langue?: Language; langueQuestion?: Language }
+export interface DraftRequest { champ: SectionId; mode: Intent; faits: Fact[]; modele?: StudyModel; langue?: Language; langueQuestion?: Language }
 export interface DraftResult {
   statut: "proposition" | "a_completer" | "conflit";
   texte: string;
@@ -41,6 +42,8 @@ const allowed = {
   weaknesses: ["process", "purchases", "sales"],
   opportunities: ["study", "target"],
   threats: ["study", "purchases", "suppliers"],
+  premisesNeeds: ["neededPremises"],
+  extensionDescription: ["extensionPlans"],
   conclusion: ["description", "activity", "nature", "offer", "products", "target", "audience", "qualifications", "experience", "equipment", "advantages", "strengths", "opportunities", "purpose", "weaknesses", "threats"],
   editorAdvice: ["description", "activity", "nature", "qualifications", "experience", "process", "equipment", "target", "study", "sales", "strengths", "weaknesses", "threats", "purpose"],
 } as const satisfies Record<SectionId, readonly string[]>;
@@ -57,6 +60,8 @@ function cycle(p: Project) {
   return (Math.round(stock * 1000) + Math.round(clients * 1000) - Math.round(fournisseurs * 1000)) / 1000;
 }
 const sources: Record<FactKey, [string, (p: Project) => string | undefined]> = {
+  neededPremises: ["Besoins d’aménagement déclarés", p => p.simplified?.premisesNeeds],
+  extensionPlans: ["Description d’extension déclarée", p => p.simplified?.extensionDescription],
   activity: ["Type d’activité", p => p.activityType],
   nature: ["Nature du projet", p => p.projectNature],
   place: ["Lieu d’implantation du projet", p => p.projectLocation],
@@ -117,11 +122,12 @@ function containsPersonalData(value: string, p: Project) {
   if (/(?:revenu|salaire|ressources?)[^\n.!?]{0,35}(?:père|mère|conjoint|époux|épouse)|(?:دخل|راتب)[^\n.!?]{0,25}(?:الأب|الأم|الزوج)/iu.test(value)) return true;
   if (/[\w.+-]+@[\w.-]+\.[a-z]{2,}/i.test(value)) return true;
   const compact = value.replace(/[\s().-]/g, "");
-  if ([p.promoterPhone, p.promoterCin].some(v => v && v.trim().length >= 6 && compact.includes(v.replace(/[\s().-]/g, "")))) return true;
+  if ([p.promoterPhone, p.promoterCin, p.simplified?.nationalIdentifier].some(v => v && v.trim().length >= 6 && compact.includes(v.replace(/[\s().-]/g, "")))) return true;
   return [p.promoterName, p.promoterAddress, p.promoterEmail].some(v => v && v.trim().length > 3 && value.toLocaleLowerCase().includes(v.trim().toLocaleLowerCase()));
 }
 
 export function prepareDraft(champ: SectionId, mode: Intent, original: string, p: Project, target?: Language, interfaceLanguage?: Language): { request?: DraftRequest; question?: string } {
+  const modele = studyModel(p.studyModel);
   const langue = target ?? projectLanguage(p.documentLanguage);
   const langueQuestion = interfaceLanguage ?? langue;
   const ask = (fr: string, ar: string) => ({ question: langueQuestion === "ar" ? ar : fr });
@@ -129,7 +135,7 @@ export function prepareDraft(champ: SectionId, mode: Intent, original: string, p
     if (!original.trim() || original.length > 14000 || containsPersonalData(original, p)) {
       return ask("Utilisez un texte de 14 000 caractères au plus et retirez ses données personnelles avant l’envoi.", "استخدم نصاً لا يتجاوز 14 000 حرف واحذف البيانات الشخصية قبل الإرسال.");
     }
-    return { request: { champ, mode, langue, langueQuestion, faits: [{ id: "brouillon", source: "Texte original", valeur: original }] } };
+    return { request: { champ, mode, modele, langue, langueQuestion, faits: [{ id: "brouillon", source: "Texte original", valeur: original }] } };
   }
   if (mode === "proposer" && sectionUsesDraftNotes(champ) && original.trim()) mode = "reformuler";
   const facts: Fact[] = [];
@@ -167,7 +173,13 @@ export function prepareDraft(champ: SectionId, mode: Intent, original: string, p
   const financial = prioritySection ? financeFacts(p, champ === "conclusion") : [];
   const hasProjectFacts = Boolean(p.projectTitle?.trim() || p.projectDescription?.trim() || p.productsDescription?.trim()
     || p.products?.some(product => product?.name?.trim()));
-  for (const key of allowed[champ]) {
+  const specificFacts: Partial<Record<SectionId, readonly FactKey[]>> = modele === "bts_simplified" ? {
+    strengths: ["advantages", "offer", "qualifications", "experience"],
+    weaknesses: ["study", "process", "purchases", "sales"],
+    opportunities: ["study", "target"],
+    threats: ["study", "purchases"],
+  } : {};
+  for (const key of specificFacts[champ] ?? allowed[champ]) {
     if (prioritySection && !hasProjectFacts && (key === "activity" || key === "nature" || key === "audience")) continue;
     const [source, read] = sources[key];
     const valeur = read(p)?.trim();
@@ -189,8 +201,13 @@ export function prepareDraft(champ: SectionId, mode: Intent, original: string, p
   }
   if (!facts.length) return ask("Quels faits souhaitez-vous présenter dans cette rubrique ? Ajoutez quelques notes pour les reformuler.", "ما المعطيات التي تريد عرضها في هذا القسم؟ أضف بعض الملاحظات لإعادة صياغتها.");
   if (JSON.stringify(facts).length > 22000) return ask("Les éléments de cette rubrique dépassent la taille disponible. Précisez les éléments essentiels dans le dossier puis réessayez.", "تجاوزت معطيات هذا القسم الحجم المتاح. حدّد العناصر الأساسية في الملف ثم أعد المحاولة.");
-  return { request: { champ, mode, faits: facts, langue, langueQuestion } };
+  return { request: { champ, mode, modele, faits: facts, langue, langueQuestion } };
 }
+
+const shortInstructions: Partial<Record<SectionId, string>> = {
+  conclusion: "Écris au nom du promoteur à la première personne du pluriel. Relie l’offre, les atouts documentés, les perspectives et les conditions de réussite en un ou deux paragraphes courts. Explique qualitativement le rôle du financement demandé. Évite toute quantité même en lettres, tout avis bancaire et toute garantie de réussite.",
+  editorAdvice: "Écris en trois ou quatre courts paragraphes. Apprécie le profil, les hypothèses et l’équilibre du financement. Interprète les seuls produits, charges, résultats, CAF et indicateurs de remboursement décisifs. Respecte leur valeur, leur unité et leur période. Distingue résultat, trésorerie, moyenne mensuelle et flux réel. Explique toute faiblesse de couverture et termine par un avis motivé sur le financement ou sur la faisabilité sans prêt. Réserve ton avis si les données essentielles manquent.",
+};
 
 export function makePrompt(request: DraftRequest) {
   const { champ, mode, faits } = request;
@@ -198,6 +215,9 @@ export function makePrompt(request: DraftRequest) {
     "Dans faits, chaque identifiant donne [source, valeur].",
     request.langue === "ar" ? "Texte exclusivement en arabe standard moderne, administratif tunisien. Chiffres 0–9, calendrier inchangé." : "Texte exclusivement en français professionnel naturel.",
   ];
+  if (request.mode !== "traduire" && request.modele === "bts_simplified") {
+    details.push("Étude BTS succincte. Les champs absents et indicateurs bancaires réservés restent sans valeur.");
+  }
   if (request.langueQuestion !== request.langue) details.push(request.langueQuestion === "ar" ? "Formule la question séparée en arabe." : "Formule la question séparée en français.");
   if (mode === "reformuler") {
     details.push(champ === "conclusion"
@@ -207,7 +227,7 @@ export function makePrompt(request: DraftRequest) {
   if (champ !== "conclusion") details.push("Recopie les nombres en chiffres, associés à leur source, unité et exercice.");
   const section = mode === "traduire"
     ? "Traduis fidèlement le texte original sans enrichissement ni reformulation libre. Garde les noms propres, les faits, les montants, les unités, les périodes et les réserves. Signale toute ambiguïté dans la question séparée et cite brouillon."
-    : sectionCatalogue[champ].instruction;
+    : (request.modele === "bts_simplified" && shortInstructions[champ]) || sectionCatalogue[champ].instruction;
   if (request.langue === "ar" && mode !== "traduire") {
     if (champ === "conclusion") details.push("اكتب باسم الباعث بصيغة المتكلم الجمع (نسعى، نطمح، مشروعنا)، دون إلزام بذكر نحن. لا تذكر أي أرقام أو مقادير حتى بالحروف، ولا تقدّم رأياً بنكياً أو ضماناً.");
     if (champ === "editorAdvice") details.push(`استعمل المصطلحات التونسية: ${glossaryArabic(["turnover", "netResult", "breakEven", "debtServiceCoverage", "repaymentCapacity"])}. اختم برأي المستشار المعلّل (إيجابي، إيجابي مع التحفظات، سلبي أو متحفظ) أو بتقييم الجدوى عند غياب القرض.`);
@@ -217,13 +237,14 @@ export function makePrompt(request: DraftRequest) {
   if (request.langue !== "ar" && mode !== "traduire" && champ === "conclusion") details.push("Utilise « nous », « notre » et « nos ».");
   const systemInstruction = [commonInstruction, section, ...details].join("\n");
   const compactFacts = Object.fromEntries(faits.map(fact => [fact.id, [fact.source, fact.valeur]]));
-  return { prompt: JSON.stringify({ mode, faits: compactFacts }), systemInstruction };
+  return { prompt: JSON.stringify({ mode, ...(request.modele === "bts_simplified" ? { modele: request.modele } : {}), faits: compactFacts }), systemInstruction };
 }
 
 export function draftSettings(request: DraftRequest) {
   const standard = 360;
   const budgets: Partial<Record<SectionId, number>> = { conclusion: 620, editorAdvice: 920, workingCapitalJustification: 430, strengths: 430, weaknesses: 430, opportunities: 430, threats: 430 };
-  const target = budgets[request.champ] ?? standard;
+  const budget = budgets[request.champ] ?? standard;
+  const target = request.modele === "bts_simplified" && request.mode !== "traduire" ? Math.min(budget, 650) : budget;
   const draftSize = request.faits.find(fact => fact.id === "brouillon")?.valeur.length ?? 0;
   const maxTokens = request.champ === "conclusion" && request.mode !== "traduire" ? target : Math.min(4200, Math.max(target, Math.ceil(draftSize / 2) + 160));
   return { temperature: 0.15, maxTokens };
@@ -336,15 +357,17 @@ function paragraphs(text: string) {
   return text.trim().split(/\n+/u).map(line => line.trim()).filter(Boolean);
 }
 
-function assertConclusion(text: string, cited: Fact[], language: Language) {
+function assertConclusion(text: string, cited: Fact[], language: Language, simplified = false, checkLength = true) {
   const arabic = text.normalize("NFKC").replace(/[\p{M}\u0640]/gu, "");
   const arabicVoice = /(?<!\p{L})(?:نحن|ن(?:سعى|طمح|هدف|عمل|عتزم|تطلع|توقع|قترح|عتزم|عت|نجز)\p{L}*|(?:مشروع|نشاط|رؤيت|فريق|هدف|خطت|استعداد|تمويل|عرض)نا)(?!\p{L})/u;
   if (language === "ar" ? !arabicVoice.test(arabic) : !/\bnous\b/iu.test(text) || /\b(?:le promoteur|la promotrice|les promoteurs|l’entrepreneur|le porteur du projet)\b/iu.test(text)) {
     throw new Error("La conclusion doit parler au nom du promoteur et employer « nous ». Votre texte est conservé.");
   }
   const parts = paragraphs(text);
-  if (parts.length < 2 || parts.length > 3 || parts.some(part => paragraphList.test(part))) {
-    throw new Error("La conclusion doit comporter deux ou trois paragraphes sans titre ni liste. Votre texte est conservé.");
+  if (checkLength && (parts.length < (simplified ? 1 : 2) || parts.length > (simplified ? 2 : 3) || parts.some(part => paragraphList.test(part)))) {
+    throw new Error(simplified
+      ? "La conclusion doit comporter un ou deux paragraphes sans titre ni liste. Votre texte est conservé."
+      : "La conclusion doit comporter deux ou trois paragraphes sans titre ni liste. Votre texte est conservé.");
   }
   let narrative = text.replace(/(?<!\p{L})(?:remis(?:e)? à neuf|à neuf|[œo]il neuf|regard neuf|(?:matériel|équipements?|produits?) neufs?|matières? premières?|en deux mots|à deux pas|un tiers de confiance)(?!\p{L})/giu, "");
   for (const fact of cited.filter(fact => fact.id === "products" || fact.id === "equipment")) {
@@ -364,6 +387,17 @@ function assertConclusion(text: string, cited: Fact[], language: Language) {
   }
 }
 
+export function hasValidSimplifiedConclusion(text: string, language: Language) {
+  if (!text?.trim()) return true;
+  const originalLanguage = textUsesOtherLanguage(text, language) ? (language === "ar" ? "fr" : "ar") : language;
+  try {
+    assertConclusion(text, [], originalLanguage, true, false);
+    return true;
+  } catch {
+    return false;
+  }
+}
+
 function adviceVerdict(text: string) {
   if (/عدم إبداء رأي إيجابي|لا تسمح.{0,70}بإبداء رأي إيجابي|رأي (?:سلبي|غير إيجابي)|الجدوى غير (?:مثبتة|متوفرة)/u.test(text)) return "negative";
   if (/رأي متحفظ|(?:عدم كفاية|نقص) المعطيات|لا تسمح.{0,70}بإبداء رأي معل[ّ]?ل/u.test(text)) return "reserved";
@@ -379,7 +413,8 @@ function adviceVerdict(text: string) {
 
 const adviceMetrics = [
   { roles: /رقم المعاملات|chiffre d[’']affaires|(?<!\p{L})CA(?!\p{L})/iu, ids: ["revenueStart", "revenueEnd"] },
-  { roles: /النتيجة الصافية|الخسارة الصافية|résultat net|bénéfice net|perte nette/iu, ids: ["netResult", "netLoss"] },
+  { roles: /النتيجة الصافية|الخسارة الصافية|résultat net|bénéfice net|perte nette/iu, ids: ["netResult", "netLoss", "monthlyNetResult"] },
+  { roles: /مجموع الأعباء|(?:total des charges|charges totales)/iu, ids: ["operatingCosts"] },
   { roles: /القدرة على التمويل الذاتي|capacité d[’']autofinancement|\bCAF\b/iu, ids: ["cashFlow"] },
   { roles: /عتبة المردودية|seuil de rentabilité|point mort/iu, ids: ["breakEven"] },
   { roles: /القيمة الحالية الصافية|\bVAN\b|valeur actuelle nette/iu, ids: ["npv"] },
@@ -403,18 +438,18 @@ function measurementValue(text: string) {
   return text.includes(" · ") ? numericTokens(text.split(" · ")[1])[0] : undefined;
 }
 
-function assertAdviceNumbers(text: string, cited: Fact[], points: string[]) {
+function assertAdviceNumbers(text: string, cited: Fact[], points: string[], simplified: boolean) {
   const sentences = normalizeDecimalDigits(text).split(/\n+|[;؛!?؟]|\.(?!\d|ت)/u);
   for (const sentence of sentences) {
     const periodsInSentence = measurementPeriods(sentence);
     const defaultPeriod = periodsInSentence.length === 1 ? periodsInSentence : [];
-    assertSentenceMeasurements(sentence, defaultPeriod, cited, points);
+    assertSentenceMeasurements(sentence, defaultPeriod, cited, points, simplified);
   }
 }
 
-function assertSentenceMeasurements(sentence: string, defaultPeriod: string[], cited: Fact[], points: string[]) {
+function assertSentenceMeasurements(sentence: string, defaultPeriod: string[], cited: Fact[], points: string[], simplified: boolean) {
   for (const clause of clauses(sentence)) {
-    const matches = adviceMetrics.filter(metric => metric.roles.test(clause));
+    const matches = adviceMetrics.filter(metric => (simplified || !metric.ids.includes("operatingCosts")) && metric.roles.test(clause));
     const values = numericTokens(clause.replace(periodExpression, ""));
     if (!values.length || !matches.length) continue;
     if (matches.length > 1) {
@@ -426,8 +461,10 @@ function assertSentenceMeasurements(sentence: string, defaultPeriod: string[], c
     const metric = matches[0];
     const localPeriods = measurementPeriods(clause);
     const periods = localPeriods.length ? localPeriods : defaultPeriod;
-    const possible = cited.filter(fact => metric.ids.includes(fact.id)
-      || metric.ids.includes("debtMinimum") && fact.id.startsWith("debtShortfall"));
+    const monthly = /mensuel\p{L}*|par mois|شهري/u.test(clause.toLocaleLowerCase());
+    const possible = cited.filter(fact => (metric.ids.includes(fact.id)
+      || metric.ids.includes("debtMinimum") && fact.id.startsWith("debtShortfall"))
+      && (!simplified || !metric.ids.includes("monthlyNetResult") || fact.id.startsWith("monthly") === monthly));
     if (!possible.length && !values.some(value => /(?:tnd|%|fois)$/u.test(value))) continue;
     for (const value of values) {
       const matchingValues = possible.filter(fact => measurementValue(fact.valeur) === value);
@@ -443,7 +480,7 @@ function assertSentenceMeasurements(sentence: string, defaultPeriod: string[], c
   }
 }
 
-function assertEditorAdvice(text: string, facts: Fact[], cited: Fact[]) {
+function assertEditorAdvice(text: string, facts: Fact[], cited: Fact[], simplified: boolean) {
   const points = ["Confirmez le lien entre les indicateurs, les risques et l’avis final. " + disclaimer];
   if (bankDecision.test(text) || /\bnous\b.{0,18}\b(?:sollicitons|demandons|développons|prévoyons)\b/iu.test(text)) {
     throw new Error("L’avis doit rester celui du conseiller. Un accord bancaire ou une voix de promoteur est à confirmer. Votre texte est conservé.");
@@ -483,7 +520,7 @@ function assertEditorAdvice(text: string, facts: Fact[], cited: Fact[]) {
   if (!/\b(?:compte tenu|au regard|en raison|car|puisque|en l[’']état|étant donné|du fait|considérant|sous réserve|à condition)\b/iu.test(last)) {
     points.push("Vérifiez que l’appréciation finale expose ses motifs.");
   }
-  assertAdviceNumbers(text, cited, points);
+  assertAdviceNumbers(text, cited, points, simplified);
   return points;
 }
 
@@ -555,10 +592,10 @@ export function readDraft(raw: string, request: DraftRequest): DraftResult {
     assertFinancialRoles(result.texte, request.faits, request.champ);
     if (request.mode === "traduire") pointsAVerifier = ["Vérifiez les noms propres, les faits et les réserves avant d’accepter la traduction."];
     if (request.mode !== "traduire" && request.champ === "conclusion") {
-      assertConclusion(result.texte, citedFacts, projectLanguage(request.langue));
+      assertConclusion(result.texte, citedFacts, projectLanguage(request.langue), request.modele === "bts_simplified");
       pointsAVerifier = ["Vérifiez que la conclusion reprend les faits et réserves du dossier dans la voix du promoteur. " + disclaimer];
     }
-    if (request.mode !== "traduire" && request.champ === "editorAdvice") pointsAVerifier = assertEditorAdvice(result.texte, request.faits, citedFacts);
+    if (request.mode !== "traduire" && request.champ === "editorAdvice") pointsAVerifier = assertEditorAdvice(result.texte, request.faits, citedFacts, request.modele === "bts_simplified");
   }
   return { statut: result.statut, faitsUtilises: result.faitsUtilises, texte: result.texte.trim(), question: result.question.trim(), pointsAVerifier };
 }
