@@ -2,6 +2,10 @@ import type { BusinessPlanData } from "@/types/businessPlan";
 import { initialData } from "@/data/initialData";
 import { sanitizeProjectData } from "./projectDataSanitizer";
 import type { SavedProjectFile } from "./pdfAttachments";
+import { readAcceptedTranslations } from "@/i18n/projectText";
+import { sectionCatalogue } from "@/lib/ai/sectionCatalogue";
+
+const translatedFields = new Set(Object.keys(sectionCatalogue));
 
 export interface ImportedProject {
   data: BusinessPlanData;
@@ -10,6 +14,11 @@ export interface ImportedProject {
 
 export function prepareStructuredProject(payload: SavedProjectFile) {
   const { data, report } = sanitizeProjectData(payload.data, initialData);
+  if (payload.data.documentLanguage === "ar" || payload.data.documentLanguage === "fr") {
+    data.documentLanguage = payload.data.documentLanguage;
+  }
+  const translations = readAcceptedTranslations(payload.data.acceptedTranslations, translatedFields);
+  if (Object.keys(translations).length) data.acceptedTranslations = translations;
   const supplied = new Set(report.supplied);
   const historic = data as BusinessPlanData & {
     financialRulesVersion?: string; cruiseYearMode?: string; referenceYear?: number;

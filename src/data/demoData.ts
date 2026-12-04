@@ -1,4 +1,5 @@
 import type { BusinessPlanData } from "@/types/businessPlan";
+import type { Language } from "@/i18n/language";
 import { initialData } from "./initialData";
 
 // Cas fictif utilisable de la saisie du crédit à la relecture financière.
@@ -64,3 +65,49 @@ export const demoData: BusinessPlanData = {
   conclusion: "Les ressources prévues couvrent les 75 000 TND du projet. La réalisation du chiffre d’affaires dépend du nombre de commandes effectivement signées.",
   editorAdvice: "Vérifier les devis des machines et confirmer les délais de règlement avant de déposer le dossier.",
 };
+
+export function createDemoProject(language: Language): BusinessPlanData {
+  if (language === "fr") return { ...demoData, documentLanguage: language };
+  return {
+    ...demoData,
+    documentLanguage: language,
+    projectTitle: "ورشة أطلس",
+    promoterName: "باعثة المشروع — مثال توضيحي",
+    projectLocation: "منوبة",
+    projectDescription: "ورشة لتصنيع الأثاث حسب الطلب للأفراد والمحلات التجارية الصغيرة في منوبة.",
+    professionalDiplomas: demoData.professionalDiplomas.map(diploma => ({
+      ...diploma, diplomaName: "شهادة في النجارة", institution: "مركز تكوين (مثال)",
+    })),
+    experienceItems: demoData.experienceItems.map(item => ({
+      ...item, position: "نجارة", institution: "ورشة تدريبية", duration: "5 سنوات",
+    })),
+    equipments: demoData.equipments.map(item => ({ ...item, name: "آلات القص والتجميع" })),
+    products: demoData.products.map(item => ({ ...item, name: "أثاث حسب الطلب" })),
+    rawMaterials: demoData.rawMaterials.map(item => ({ ...item, name: "خشب وألواح ولوازم تركيب لكل طلبية" })),
+    personnel: demoData.personnel.map(item => ({ ...item, position: "نجّار متعدّد المهام" })),
+    loanPurpose: "من أصل 60 000 د.ت المطلوبة، يخصص 48 000 د.ت للتجهيزات و12 000 د.ت لرأس المال المتداول عند الانطلاق.",
+    creditRationale: "تغطي المساهمة الشخصية البالغة 15 000 د.ت بقية كلفة الآلات وتهيئة المحل.",
+    workingCapitalJustification: "يبلغ مخزون الانطلاق 8 000 د.ت. وتبلغ مستحقات الحرفاء المتوقعة 6 000 د.ت وديون المزودين 2 000 د.ت، أي احتياج صافٍ قدره 12 000 د.ت.",
+    marketStudy: "تستهدف الورشة الطلبيات المحلية للأثاث المصمّم وفق مقاسات المساكن والمحلات. وتقدير 110 طلبيات سنوياً فرضية تستوجب التحقق بعروض أسعار وطلبيات تجريبية.",
+    productsDescription: "تصنيع خزائن وطاولات خدمة وفق عروض أسعار.",
+    targetAudience: "الأفراد والمحلات التجارية الصغيرة في منوبة.",
+    locationDescription: "يضم المحل المكتَرى، ومساحته 85 م²، الآلات ومخزون الألواح.",
+    salesBreakdown: "تقدّر المبيعات في السنة الأولى بـ110 طلبيات بمعدل 1 100 د.ت للطلبية.",
+    purchasingBreakdown: "تقدّر كلفة الخشب والألواح ولوازم التركيب بـ360 د.ت للطلبية.",
+    suppliers: "تُقارن عروض مزودي الألواح بحسب الأسعار والجودة وآجال التسليم.",
+    manufacturingProcess: "رفع المقاسات، اعتماد عرض السعر، القص، التجميع، المراقبة والتسليم.",
+    marketingP1_product: "أثاث حسب المقاس اعتماداً على عرض سعر.",
+    marketingP2_price: "السعر التقديري المتوسط 1 100 د.ت للطلبية.",
+    marketingP3_place: "قبول الطلبيات مباشرة في منوبة.",
+    marketingP4_promotion: "عرض نماذج من المنجزات والاستفادة من توصيات الحرفاء.",
+    marketingP5_people: "تعدّ الباعثة عروض الأسعار وتعمل مع نجّار متعدّد المهام.",
+    marketingP6_process: "الموافقة على المقاسات وعرض السعر قبل بدء التصنيع.",
+    marketingP7_physicalEvidence: "عيّنات وصور للأثاث المنجز.",
+    strengths: "خبرة خمس سنوات والقدرة على التصنيع حسب الطلب.",
+    weaknesses: "تتوقف طاقة الإنتاج على ورشة واحدة.",
+    opportunities: "يمكن أن تستكمل طلبيات المحلات المحلية طلبيات الأفراد.",
+    threats: "قد يؤدي ارتفاع أسعار الألواح إلى تقلص الهامش.",
+    conclusion: "نعمل على تطوير ورشة متخصصة في صناعة الأثاث حسب الطلب لفائدة الأفراد والمحلات المحلية. نستند إلى خبرتنا في النجارة وإلى إعداد حاجيات الانطلاق لتنظيم التصنيع والتسليم.\n\nسيساعدنا التمويل المطلوب على اقتناء التجهيزات وتغطية مصاريف الانطلاق. ونسعى إلى التحقق من الفرضيات التجارية قبل توسيع النشاط، مع متابعة الطلبيات والتكاليف بصفة منتظمة.",
+    editorAdvice: "ينبغي التثبت من عروض أسعار الآلات وتأكيد آجال الخلاص قبل إيداع الملف.",
+  };
+}

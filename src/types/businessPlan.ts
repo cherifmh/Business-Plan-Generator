@@ -20,6 +20,8 @@ export interface ExperienceItem {
 }
 
 export interface BusinessPlanData {
+  documentLanguage?: import("@/i18n/language").Language;
+  acceptedTranslations?: Record<string, import("@/i18n/projectText").AcceptedTranslation[]>;
   // 1. Informations du Promoteur
   promoterName: string;
   promoterBirthDate: string;
