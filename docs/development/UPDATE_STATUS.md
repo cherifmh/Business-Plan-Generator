@@ -286,3 +286,35 @@ Les tests automatisés incluent l’égalité des valeurs sur les quatre configu
 Reprise recommandée avec Sol High pour les retours métier. Soumettre au conseiller le terme « سنة الاستقرار » pour l’année de croisière et le registre documentaire arabe. Les simulations et les rendus servent de base à cette validation métier. La remise est locale.
 
 Vérifications de livraison. 225 tests Node réussis, TypeScript validé et ESLint sans erreur avec trois avertissements Fast Refresh préexistants. Le build normal et le build legacy sans rédaction assistée ont abouti. La mesure Chrome sur vingt changements d’interface donne 33,35 ms de médiane jusqu’à deux trames après le changement, sur ce poste. L’archive de référence pèse environ 1,61 Mo.
+
+## Accueil, présentation et identité visuelle · 4 décembre 2026
+
+### Diagnostic
+
+Base locale `32beca2`, branche `codex/bts-succinct`. Aucun `AGENTS.md` applicable trouvé. Les guides et leurs fichiers hors suivi préexistaient. L’accueil donnait la priorité à la reprise en présence d’un brouillon. Le choix des modèles et la confirmation de remplacement sont réutilisables. L’interface français-arabe et le thème clair/sombre sont déjà intégrés. Aucun manifeste PWA ni écran de chargement avec logo n’a été trouvé. L’ancien favicon et l’attribution HTML à l’ANETI sont à actualiser.
+
+### Identité visuelle
+
+Le feuillet et le tracé ascendant ont été retenus pour réunir structure du dossier et progression. Le dessin reprend le vert, l’ivoire et l’ocre des surfaces et accents existants. Les SVG comprennent le logo horizontal, le symbole clair/sombre, la version monochrome, l’icône et le favicon simplifié.
+
+### Accueil et protection des brouillons
+
+La création utilise le bouton principal et mène au choix du modèle BTS. La reprise apparaît en contour en présence d’un brouillon. Son panneau indique le projet, la date de sauvegarde et l’étape lorsqu’elles sont disponibles. L’import PDF et JSON, les exemples, le guide, la récupération et le dialogue de remplacement réutilisent les parcours existants.
+
+### Présentation, navigation et langues
+
+La route /a-propos partage la navigation et le pied de page. Le formulaire reste monté pendant la consultation pour conserver l’état du dossier. Le texte validé et sa traduction arabe utilisent le catalogue existant. Le pied de page et les métadonnées attribuent la conception à Mohamed Habib CHERIF. Les liens, actions et textes utilisent les styles clair/sombre et la direction logique de l’interface.
+
+La création transmet à l’autosauvegarde le contenu du brouillon observé lors du choix du modèle. Si un autre onglet change ce contenu avant la sauvegarde, le mécanisme existant enregistre le nouveau travail comme copie de récupération. Le dialogue garde son téléchargement JSON et son action de conservation. La représentation des sauvegardes reste identique.
+
+Les modifications principales sont dans src/pages/Index.tsx, src/components/Hero.tsx et src/components/Features.tsx pour l’accueil, src/pages/About.tsx, src/components/Header.tsx et src/components/SiteFooter.tsx pour la présentation et la navigation, et src/i18n/interfaceMessages.ts et src/pages/workspace.css pour le rendu bilingue. La protection s’appuie sur src/components/BusinessPlanForm.tsx et src/hooks/useProjectDraft.ts. Les sources vectorielles sont sous public/brand, les favicons à la racine de public et les métadonnées dans index.html. La configuration locale de routage prévoit l’ouverture directe de /a-propos.
+
+### Recette navigateur et captures
+
+Chrome a vérifié l’accueil, la navigation et À propos à 320, 390, 768, 1 024 et 1 440 px en français et en arabe RTL. Le scénario couvre le clavier, le focus, le chargement des favicons, la création sans brouillon, la reprise à l’étape enregistrée, le téléchargement JSON avant remplacement, la concurrence entre deux onglets, l’ouverture du sélecteur PDF/JSON, l’exemple, le guide et la confidentialité. Le formulaire a conservé la saisie au retour d’À propos. Les parcours BTS détaillé et succinct ont exercé les réimports PDF et JSON et les exports PDF, Word et JSON. Les mesures de contraste du bouton principal, du texte d’accueil et du lien de navigation vont de 5,66 à 9,13 sur les fonds testés.
+
+Les sept vues sont dans docs/captures/identite. Le comparatif mobile réutilise le brouillon fictif Atelier Atlas. La planche graphique montre le logo et le symbole sur les deux fonds, les formes monochromes et le favicon à 16 et 32 pixels. La recette mobile a été effectuée dans Chrome avec émulation.
+
+### Vérifications du code
+
+246 tests Node réussis. TypeScript validé. ESLint sans erreur avec les trois avertissements Fast Refresh déjà présents. Le build de production a réussi avec les avertissements Vite existants sur Browserslist, ONNX et la taille des lots. Recette ciblée avec tests/home-browser.cjs et régressions avec tests/simplified-browser.cjs et tests/browser-recipe.cjs. Remise locale sur la branche codex/bts-succinct.

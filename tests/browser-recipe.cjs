@@ -71,7 +71,7 @@ fs.mkdirSync(dir, {recursive:true});
     assert.match(edited.loanPurpose,/Modification/);
     await page.getByRole("button",{name:"Mon espace"}).click();
     await page.setViewportSize({width:390,height:844});
-    await page.getByRole("button",{name:"Reprendre mon dossier"}).waitFor();
+    await page.getByRole("button",{name:"Reprendre un plan d’affaires"}).waitFor();
     assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth),390);
     await page.screenshot({path:dir+"/reprise-mobile.png"});
     await page.locator("input[type=file]").setInputFiles(dir+"/presentation.pdf");

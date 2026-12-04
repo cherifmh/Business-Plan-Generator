@@ -3,11 +3,13 @@ import { createDemoProject } from "@/data/demoData";
 import { useFixedText, useLanguage, useMessages } from "@/i18n/languageContext";
 import { createProjectBackup, studyModel } from "@/data/projectModel";
 import { lazy, Suspense, useEffect, useRef, useState } from "react";
+import { useNavigate, useOutlet } from "react-router-dom";
 import { ArrowLeft, Loader2 } from "lucide-react";
 import { toast } from "sonner";
 import { Header } from "@/components/Header";
 import { Hero, type DraftOverview } from "@/components/Hero";
 import { Features } from "@/components/Features";
+import { SiteFooter } from "@/components/SiteFooter";
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { Button } from "@/components/ui/button";
 import { readProjectStep, saveProjectStep } from "@/data/projectSteps";
@@ -63,8 +65,14 @@ export default function Index() {
   const { language } = useLanguage();
   const fixedText = useFixedText();
   const s = simplifiedTranslator(language);
-  const [pendingModel, setPendingModel] = useState<StudyModel>("bts_detailed");
+  const navigate = useNavigate();
+  const [pendingCreation, setPendingCreation] = useState<{ model: StudyModel; draft: string }>();
+  const [creationBase, setCreationBase] = useState<string | null>();
   const [showForm, setShowForm] = useState(() => sessionFlag("bpg_show_form") && !readDraft()?.damaged);
+  const about = useOutlet(showForm);
+  const isAbout = Boolean(about);
+  const main = useRef<HTMLElement>(null);
+  const previousPage = useRef(isAbout);
   const [demo, setDemo] = useState(() => sessionFlag("bpg_demo_mode"));
   const [imported, setImported] = useState<ImportedProject>();
   const [draft, setDraft] = useState(readDraft);
@@ -74,6 +82,16 @@ export default function Index() {
   const [formKey, setFormKey] = useState(0);
   const [exporting, setExporting] = useState<ExportFormat | null>(null);
   const input = useRef<HTMLInputElement>(null);
+  const pageTitle = localized(isAbout ? "aboutTitle" : "homePageTitle");
+
+  useEffect(() => { document.title = pageTitle; }, [pageTitle]);
+
+  useEffect(() => {
+    if (previousPage.current === isAbout) return;
+    previousPage.current = isAbout;
+    main.current?.focus({ preventScroll: true });
+    window.scrollTo(0, 0);
+  }, [isAbout]);
 
   useEffect(() => {
     try {
@@ -95,6 +113,10 @@ export default function Index() {
   }, [showForm]);
 
   const home = () => {
+    if (isAbout) {
+      navigate("/");
+      return;
+    }
     setShowForm(false);
     setDemo(false);
     setImported(undefined);
@@ -103,10 +125,12 @@ export default function Index() {
     window.scrollTo(0, 0);
   };
 
-  const openForm = (mode: "resume" | "new" | "demo" | "import", project?: ImportedProject, model: StudyModel = "bts_detailed") => {
+  const openForm = (mode: "resume" | "new" | "demo" | "import", project?: ImportedProject, model: StudyModel = "bts_detailed", draftBase?: string | null) => {
+    if (isAbout) navigate("/");
     if (mode !== "resume") saveProjectStep(1, mode === "demo");
     setPanel(null);
     setFile(null);
+    setCreationBase(draftBase);
     if (mode === "demo") {
       try { sessionStorage.setItem("bpg_demo_model", model); } catch { /* Préférence de session facultative. */ }
     }
@@ -121,12 +145,20 @@ export default function Index() {
   };
 
   const startNew = (model: StudyModel) => {
-    setPendingModel(model);
-    if (readDraft()) setPanel("new");
-    else openForm("new", undefined, model);
+    let current: string | null = null;
+    try { current = localStorage.getItem(draftKey); }
+    catch { /* L’éditeur signalera une éventuelle impossibilité de sauvegarder. */ }
+    if (current === null) {
+      openForm("new", undefined, model, null);
+      return;
+    }
+    setPendingCreation({ model, draft: current });
+    setPanel("new");
   };
 
-  const replaceDraft = () => openForm("new", undefined, pendingModel);
+  const replaceDraft = () => {
+    if (pendingCreation) openForm("new", undefined, pendingCreation.model, pendingCreation.draft);
+  };
 
   const keepRawDraft = () => {
     try {
@@ -161,35 +193,37 @@ export default function Index() {
 
   return <div className="bpg-page">
     <a className="bpg-skip" href="#bpg-main">{localized("index_aller_au_contenu")}</a>
-    <Header onHomeClick={home} home={!showForm} onGuide={() => setPanel("guide")} onHelp={() => setPanel("help")} />
+    <Header onHomeClick={home} home={!isAbout && !showForm} onGuide={() => setPanel("guide")} onHelp={() => setPanel("help")} />
     <input hidden type="file" ref={input} accept=".json,.pdf,application/json,application/pdf" aria-label={localized("index_choisir_un_dossier_pdf_ou_json")} onChange={event => {
       setFile(event.target.files?.[0] ?? null);
       event.target.value = "";
     }} />
-    {showForm ? <main id="bpg-main" className="bpg-editor">
+    <main id="bpg-main" ref={main} tabIndex={-1}>
+    {isAbout && about}
+    {showForm ? <div className="bpg-editor" hidden={isAbout}>
       <button type="button" className="bpg-back" onClick={home}><ArrowLeft data-directional="" size={16} /> {localized("index_retour_a_l_accueil")}</button>
       <Suspense fallback={<Loading />}>
         <BusinessPlanForm key={formKey} onExport={handleExport} isExporting={exporting} initialValues={imported?.data}
-          initialAuditReport={imported?.auditReport} isDemoMode={demo} onExitDemoMode={home}
+          initialAuditReport={imported?.auditReport} expectedDraft={creationBase} isDemoMode={demo} onExitDemoMode={home}
           onImportExitDemo={() => { setDemo(false); setImported(undefined); }} />
       </Suspense>
-    </main> : <main id="bpg-main" className="bpg-home">
-      <Hero draft={draft} onStart={() => draft?.damaged ? setPanel("recovery") : draft ? openForm("resume") : startNew("bts_detailed")} />
-      <section id="study-models" className="bpg-choices" aria-label={s("choose")}>
+    </div> : !isAbout && <div className="bpg-home">
+      <Hero draft={draft} onResume={() => draft?.damaged ? setPanel("recovery") : openForm("resume")} />
+      <section id="study-models" tabIndex={-1} className="bpg-choices" aria-labelledby="study-models-title">
+        <h2 id="study-models-title">{s("choose")}</h2>
         <div className="bpg-choice-grid">
           {(["bts_simplified", "bts_detailed"] as const).map(model => {
             const short = model === "bts_simplified";
             return <article key={model} className="grid content-start gap-3 rounded-xl border bg-card p-5">
-              <h2 className="text-lg font-semibold">{s(short ? "shortTitle" : "detailedTitle")}</h2>
+              <h3 className="text-lg font-semibold">{s(short ? "shortTitle" : "detailedTitle")}</h3>
               <p className="text-sm text-muted-foreground">{s(short ? "shortHint" : "detailedHint")}</p>
-              <Button onClick={() => startNew(model)} className="w-fit whitespace-normal">{s(short ? "createShort" : "createDetailed")}</Button>
+              <Button variant="outline" onClick={() => startNew(model)} className="w-fit min-h-11">{s(short ? "createShort" : "createDetailed")}</Button>
               {short && <Button variant="link" className="w-fit px-0" onClick={() => openForm("demo", undefined, model)}>{s("demoShort")}</Button>}
             </article>;
           })}
         </div>
       </section>
-      <Features onOpen={openFile} onDemo={() => openForm("demo")}
-        onPrivacy={() => setPanel("privacy")} onHelp={() => setPanel("help")} />
+      <Features onOpen={openFile} onDemo={() => openForm("demo")} onGuide={() => setPanel("guide")} />
       {recoveries.length > 0 && <section className="my-5 rounded-lg border p-4">
         <h2 className="font-semibold">{localized("index_versions_de_brouillon_a_recuperer")}</h2>
         <p className="text-sm">{localized("index_ces_copies_ont_ete_mises_de_cote_lors_d_une_fe")}</p>
@@ -197,7 +231,9 @@ export default function Index() {
           setFile(new File([raw], `Copie de brouillon ${index + 1}.json`, { type: "application/json" }))
         }>{localized("index_verifier_la_copie")} {index + 1} · {new Date(savedAt).toLocaleString(language === "ar" ? "ar-TN-u-nu-latn" : "fr-TN")}</Button>)}
       </section>}
-    </main>}
+    </div>}
+    </main>
+    <SiteFooter onPrivacy={() => setPanel("privacy")} onHelp={() => setPanel("help")} />
     {file && <Suspense fallback={<Loading />}><ProjectImportDialog file={file} onClose={() => setFile(null)} onConfirm={project => openForm("import", project)} /></Suspense>}
     <Dialog open={panel !== null} onOpenChange={open => { if (!open) setPanel(null); }}>
       <DialogContent className="max-w-lg max-h-[85dvh] overflow-auto">

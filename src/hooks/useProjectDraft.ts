@@ -27,10 +27,11 @@ export function readProjectDraft() {
 
 type SaveState = "pending" | "saved" | "error" | "paused" | "conflict";
 
-export function useProjectAutosave(data: BusinessPlanData, audit: string | null, step: number, paused: boolean, saveOnOpen: boolean) {
+export function useProjectAutosave(data: BusinessPlanData, audit: string | null, step: number, paused: boolean, saveOnOpen: boolean, expectedDraft?: string | null) {
   const [status, setStatus] = useState<SaveState>("pending");
   const [editor] = useState(() => globalThis.crypto?.randomUUID?.() ?? `${Date.now()}-${Math.random()}`);
   const [opened] = useState(() => {
+    if (expectedDraft !== undefined) return expectedDraft;
     try { return localStorage.getItem(draftKey); } catch { return null; }
   });
   const base = useRef(opened);

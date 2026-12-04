@@ -96,6 +96,7 @@ interface BusinessPlanFormProps {
   isExporting: ExportFormat | null;
   initialValues?: BusinessPlanData;
   initialAuditReport?: string | null;
+  expectedDraft?: string | null;
   isDemoMode?: boolean;
   onExitDemoMode?: () => void;
   /**
@@ -162,7 +163,7 @@ function readDemoModel() {
   try { return studyModel(sessionStorage.getItem("bpg_demo_model")); } catch { return "bts_detailed"; }
 }
 
-export function BusinessPlanForm({ onExport, isExporting, initialValues, initialAuditReport, isDemoMode = false, onExitDemoMode, onImportExitDemo }: BusinessPlanFormProps) {
+export function BusinessPlanForm({ onExport, isExporting, initialValues, initialAuditReport, expectedDraft, isDemoMode = false, onExitDemoMode, onImportExitDemo }: BusinessPlanFormProps) {
   const localized = useMessages();
   const { language } = useLanguage();
   const fixedText = useFixedText();
@@ -232,7 +233,7 @@ export function BusinessPlanForm({ onExport, isExporting, initialValues, initial
     }
   }, [isDemoMode, initialValues]);
 
-  const saveStatus = useProjectAutosave(data, auditReport, currentStep, isDemoActive || draftBlocked, Boolean(initialValues));
+  const saveStatus = useProjectAutosave(data, auditReport, currentStep, isDemoActive || draftBlocked, Boolean(initialValues), expectedDraft);
 
   // Clear all narrative/text fields, keeping structured data (numbers, selects, etc.)
   const handleStartMyProject = () => {

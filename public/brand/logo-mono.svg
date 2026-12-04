@@ -1,0 +1,9 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 312 48" role="img" aria-label="Business Plan Generator">
+  <style>@media(prefers-color-scheme:dark){svg{color:white}}@media print{svg{color:black}}</style>
+  <g transform="translate(0 2) scale(.9167)" fill="none" stroke="currentColor" stroke-width="3.3" stroke-linecap="round" stroke-linejoin="round">
+    <rect x="2" y="2" width="44" height="44" rx="10"/>
+    <path d="M27 9H14a3 3 0 0 0-3 3v24a3 3 0 0 0 3 3h20a3 3 0 0 0 3-3v-9M27 9l10 10H27Z"/>
+    <path d="M11 33l9-9 6 5 12-11"/>
+  </g>
+  <text x="55" y="31" fill="currentColor" font-family="system-ui, sans-serif" font-size="20" font-weight="750">Business Plan Generator</text>
+</svg>

@@ -109,7 +109,7 @@ async function openFile(page, file, replaces) {
         await page.locator(".bpg-back").click();
         await page.getByRole("button", { name: copy.fr.create, exact: true }).click();
         await page.getByRole("button", { name: "Garder mon brouillon" }).click();
-        await page.getByRole("button", { name: "Reprendre mon dossier" }).click();
+        await page.getByRole("button", { name: "Reprendre un plan d’affaires" }).click();
         await page.locator("#promoterName").waitFor();
         assert.equal(await page.locator("#promoterName").inputValue(), "Promotrice fictive reprise");
         await page.locator(".bpg-back").click();
@@ -151,7 +151,7 @@ async function openFile(page, file, replaces) {
       });
       await page.locator(".bpg-back").click();
       await page.locator(".bpg-cover-draft").waitFor();
-      await page.locator(".bpg-hero button.bpg-primary").click();
+      await page.getByRole("button", { name: language === "ar" ? "استئناف إعداد مخطط الأعمال" : "Reprendre un plan d’affaires" }).click();
       assert.equal(await page.locator("#promoterName").inputValue(), "Brouillon fictif de recette");
       assert.deepEqual(errors, []);
       await context.close();
