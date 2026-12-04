@@ -6,12 +6,11 @@ import { projectLanguage } from "@/i18n/language";
 
 interface HeaderProps {
   onHomeClick: () => void;
-  onGuide: () => void;
   onHelp: () => void;
   home: boolean;
 }
 
-export function Header({ onHomeClick, onGuide, onHelp, home }: HeaderProps) {
+export function Header({ onHomeClick, onHelp, home }: HeaderProps) {
   const localized = useMessages();
   const { theme, toggleTheme } = useTheme();
   const { language, setLanguage } = useLanguage();
@@ -29,7 +28,7 @@ export function Header({ onHomeClick, onGuide, onHelp, home }: HeaderProps) {
             <option value="ar" lang="ar">العربية</option>
           </select>
           <button type="button" className="bpg-space-link" aria-current={home ? "page" : undefined} onClick={onHomeClick}>{localized("header_mon_espace")}</button>
-          <button type="button" onClick={onGuide}>{localized("header_guide_pratique")}</button>
+          <NavLink to="/guide" end>{localized("navGuide")}</NavLink>
           <NavLink to="/a-propos" end>{localized("navAbout")}</NavLink>
           <button type="button" className="bpg-nav-icon" onClick={onHelp} aria-label={localized("header_aide")}><CircleHelp aria-hidden="true" size={17} /><span className="bpg-help-label">{localized("header_aide")}</span></button>
           <button type="button" className="bpg-nav-icon" onClick={toggleTheme} aria-label={theme === "dark" ? localized("header_activer_le_theme_clair") : localized("header_activer_le_theme_sombre")}>{theme === "dark" ? <Sun aria-hidden="true" size={17} /> : <Moon aria-hidden="true" size={17} />}</button>

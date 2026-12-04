@@ -1,0 +1,98 @@
+@font-face {
+  font-family: "Guide DejaVu";
+  src: url("/fonts/DejaVuSans.ttf") format("truetype");
+  font-display: swap;
+}
+
+.guide {
+  max-inline-size: 75rem;
+  margin-inline: auto;
+  padding: clamp(.8rem, 3vw, 2.25rem);
+  line-height: 1.65;
+  overflow-wrap: anywhere;
+}
+.guide-cover { border: 1px solid hsl(var(--border)); border-radius: 1rem; padding: clamp(1rem, 4vw, 3rem); background: var(--bpg-action-tint); }
+.guide-cover h1 { font-size: clamp(1.6rem, 4vw, 2.8rem); font-weight: 750; line-height: 1.22; margin-block: .8rem .5rem; }
+.guide-subtitle { font-size: 1.15em; font-weight: 650; }
+.guide-version { margin-block: .8em; font-size: .88em; }
+.guide-actions { display: flex; flex-wrap: wrap; gap: .6rem; margin-block-start: 1.1rem; }
+.guide-actions a { display: inline-flex; align-items: center; gap: .5rem; min-block-size: 44px; padding: .45rem .7rem; background: hsl(var(--card)); border: 1px solid hsl(var(--border)); border-radius: .45rem; text-decoration: underline; text-underline-offset: .2em; }
+.guide-actions svg { flex: none; }
+.guide-layout { display: grid; grid-template-columns: minmax(12rem,1fr) minmax(0,3fr); gap: clamp(1rem, 4vw, 3rem); margin-block-start: 1.5rem; }
+.guide-toc { align-self: start; border: 1px solid hsl(var(--border)); border-radius: .7rem; padding: .9rem; }
+.guide-toc label { display: block; font-weight: 650; }
+.guide-toc input { width: 100%; min-block-size: 44px; background: hsl(var(--card)); border: 1px solid hsl(var(--border)); border-radius: .35rem; padding-inline: .5rem; margin-block: .3rem .8rem; }
+.guide-toc h2, .guide-toc summary { font-size: 1.15em; font-weight: 750; }
+.guide-toc ol { list-style: decimal; padding-inline-start: 1.4em; }
+.guide-toc a { display: block; padding-block: .18em; text-decoration: underline; text-underline-offset: .15em; }
+.guide-toc-narrow { display: none; }
+.guide-chapter { scroll-margin-block-start: 7rem; padding-block: 1.1rem; border-block-end: 1px solid hsl(var(--border)); }
+.guide-chapter:target h2 { text-decoration: underline; text-underline-offset: .2em; }
+.guide-chapter h2 { font-size: clamp(1.35rem, 3vw, 1.9rem); font-weight: 750; line-height: 1.28; }
+.guide-chapter h3 { font-size: 1.08em; font-weight: 750; margin-block: 1em .3em; }
+.guide-chapter p, .guide-chapter ol, .guide-chapter ul { margin-block: .65em; }
+.guide-chapter ol, .guide-chapter ul { padding-inline-start: 1.55em; }
+.guide-chapter ol { list-style: decimal; }
+.guide-chapter ul { list-style: disc; }
+.guide-chapter li + li { margin-block-start: .35em; }
+.guide-chapter a { text-decoration: underline; }
+.guide-chapter .guide-amount { white-space: nowrap; font-variant-numeric: tabular-nums; }
+.guide-chapter table { width: 100%; margin-block: .75em; border-collapse: collapse; font-size: .9em; }
+.guide-chapter th, .guide-chapter td { padding: .45em .55em; text-align: start; vertical-align: top; border: 1px solid hsl(var(--border)); }
+.guide-chapter thead { background: var(--bpg-action-tint); }
+.guide-note { margin-block: .75em; border-inline-start: .23em solid currentColor; border-radius: .2em; padding: .5em .85em; background: var(--bpg-action-tint); }
+.guide-note p { margin: 0; }
+.guide figure { margin-block: 1em; }
+.guide figure img { max-inline-size: 100%; border: 1px solid #778490; border-radius: .35rem; }
+.guide figcaption { font-size: .9em; margin-block-start: .3em; }
+.guide-end { margin-block-start: 1em; font-weight: 650; }
+.guide-edition .guide-credits { margin-block-start: 2em; }
+.guide-cover-credit { font-weight: 700; margin-block-start: 2rem; }
+.guide :focus-visible { outline: 2px solid currentColor; outline-offset: 3px; }
+
+@media screen and (min-width: 851px) {
+  .guide-toc { position: sticky; inset-block-start: 6rem; max-block-size: calc(100dvh - 7rem); overflow-y: auto; }
+}
+@media (max-width: 850px) {
+  .guide-layout { display: block; }
+  .guide-toc-wide { display: none; }
+  .guide-toc-narrow { display: block; }
+  .guide-toc-narrow summary { cursor: pointer; min-block-size: 44px; }
+}
+
+@page guide-page { size: A4; margin: 17mm 15mm 18mm; }
+@media print {
+  body:has(.guide-edition) { page: guide-page; color: #17263c; background: white; }
+  body:has(.guide-edition) :is(.bpg-header, .bpg-footer, .bpg-skip, .bpg-editor) { display: none !important; }
+  body:has(.guide-edition) :is(.bpg-page, #bpg-main) { width: auto; max-width: none; min-height: 0; margin: 0; padding: 0; background: white; }
+  .guide-edition { padding: 0; margin: 0; max-inline-size: none; font: 10.1pt/1.51 "Guide DejaVu", sans-serif; print-color-adjust: exact; }
+  .guide-edition .guide-cover { break-after: page; border: 0; border-radius: 0; border-block-start: 5mm solid #165e56; padding: 29mm 9mm 9mm; min-block-size: 220mm; background: white; }
+  .guide-edition .guide-cover h1 { font-size: 29pt; max-inline-size: 145mm; margin-block: 12mm 3mm; }
+  .guide-edition .guide-subtitle { font-size: 15pt; color: #165e56; }
+  .guide-edition .guide-version { margin-block: 8mm; }
+  .guide-edition .guide-credits { margin-block-start: 19mm; border-block-start: 1pt solid #8a9d9c; padding-block-start: 6mm; }
+  .guide-edition .guide-credits strong { font-size: 15pt; }
+  .guide-edition .guide-presentation { break-after: page; }
+  .guide-edition .guide-presentation h2 { font-size: 22pt; margin-block-end: 4mm; }
+  .guide-edition .guide-presentation ol { display: grid; grid-template-columns: repeat(4, 1fr); gap: 2mm; margin-block: 7mm; }
+  .guide-edition .guide-presentation li { border-block-start: 2pt solid #165e56; background: #f1f5f4; padding: 3mm; font-weight: 700; }
+  .guide-edition .guide-presentation a { color: #164e49; text-decoration: underline; }
+  .guide-edition .guide-layout { display: block; margin: 0; }
+  .guide-edition .guide-toc { break-after: page; border: 0; padding: 0; }
+  .guide-edition .guide-toc h2 { font-size: 22pt; margin-block-end: 4mm; }
+  .guide-edition .guide-toc a { padding-block: 1mm; color: #164e49; }
+  .guide-edition .guide-chapter { break-before: page; padding: 0; border: 0; orphans: 3; widows: 3; }
+  .guide-edition .guide-chapter:first-child { break-before: auto; }
+  .guide-edition .guide-chapter h2 { font-size: 18pt; border-block-start: 2pt solid #165e56; padding-block-start: 5mm; margin-block-end: 3mm; }
+  .guide-edition .guide-chapter h3 { font-size: 11pt; }
+  .guide-edition :is(h2, h3) { break-after: avoid; }
+  .guide-edition :is(figure, .guide-note, li) { break-inside: avoid; }
+  .guide-edition .guide-note { background: #f1f5f4; }
+  .guide-edition #previsions { font-size: 9.65pt; line-height: 1.38; }
+  .guide-edition #previsions :is(p, .guide-note, figure) { margin-block: .42em; }
+  .guide-edition table :is(th, td) { border-color: #a7b6b4; }
+  .guide-edition thead { background: #f1f5f4; }
+  .guide-edition tr { break-inside: avoid; }
+  .guide-edition figure img { max-block-size: 65mm; inline-size: auto; object-fit: contain; }
+  .guide-edition .guide-end { font-size: 8pt; }
+}

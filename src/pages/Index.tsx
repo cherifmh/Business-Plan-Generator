@@ -3,8 +3,8 @@ import { createDemoProject } from "@/data/demoData";
 import { useFixedText, useLanguage, useMessages } from "@/i18n/languageContext";
 import { createProjectBackup, studyModel } from "@/data/projectModel";
 import { lazy, Suspense, useEffect, useRef, useState } from "react";
-import { useNavigate, useOutlet } from "react-router-dom";
-import { ArrowLeft, Loader2 } from "lucide-react";
+import { Link, useLocation, useNavigate, useOutlet } from "react-router-dom";
+import { ArrowLeft, CircleHelp, Loader2 } from "lucide-react";
 import { toast } from "sonner";
 import { Header } from "@/components/Header";
 import { Hero, type DraftOverview } from "@/components/Hero";
@@ -21,7 +21,7 @@ import "./workspace.css";
 
 const BusinessPlanForm = lazy(() => import("@/components/BusinessPlanForm").then(module => ({ default: module.BusinessPlanForm })));
 const ProjectImportDialog = lazy(() => import("@/components/ProjectImportDialog"));
-type Panel = "guide" | "help" | "privacy" | "new" | "recovery";
+type Panel = "help" | "privacy" | "new" | "recovery";
 type ImportedProject = { data: BusinessPlanData; auditReport: string | null };
 
 function readDraft(): DraftOverview | null {
@@ -56,7 +56,7 @@ function Loading() {
 }
 
 const panelTitles: Record<Panel, string> = {
-  guide: "Guide pratique", help: "Reprendre un ancien dossier", privacy: "Confidentialité des données",
+  help: "Reprendre un ancien dossier", privacy: "Confidentialité des données",
   new: "Créer un nouveau dossier ?", recovery: "Récupérer le brouillon local",
 };
 
@@ -69,10 +69,11 @@ export default function Index() {
   const [pendingCreation, setPendingCreation] = useState<{ model: StudyModel; draft: string }>();
   const [creationBase, setCreationBase] = useState<string | null>();
   const [showForm, setShowForm] = useState(() => sessionFlag("bpg_show_form") && !readDraft()?.damaged);
-  const about = useOutlet(showForm);
-  const isAbout = Boolean(about);
+  const outlet = useOutlet(showForm);
+  const { pathname } = useLocation();
+  const hasSubpage = Boolean(outlet);
   const main = useRef<HTMLElement>(null);
-  const previousPage = useRef(isAbout);
+  const previousPath = useRef(pathname);
   const [demo, setDemo] = useState(() => sessionFlag("bpg_demo_mode"));
   const [imported, setImported] = useState<ImportedProject>();
   const [draft, setDraft] = useState(readDraft);
@@ -82,16 +83,16 @@ export default function Index() {
   const [formKey, setFormKey] = useState(0);
   const [exporting, setExporting] = useState<ExportFormat | null>(null);
   const input = useRef<HTMLInputElement>(null);
-  const pageTitle = localized(isAbout ? "aboutTitle" : "homePageTitle");
+  const pageTitle = localized(pathname === "/guide" ? "navGuide" : hasSubpage ? "aboutTitle" : "homePageTitle");
 
   useEffect(() => { document.title = pageTitle; }, [pageTitle]);
 
   useEffect(() => {
-    if (previousPage.current === isAbout) return;
-    previousPage.current = isAbout;
+    if (previousPath.current === pathname) return;
+    previousPath.current = pathname;
     main.current?.focus({ preventScroll: true });
     window.scrollTo(0, 0);
-  }, [isAbout]);
+  }, [pathname]);
 
   useEffect(() => {
     try {
@@ -113,7 +114,7 @@ export default function Index() {
   }, [showForm]);
 
   const home = () => {
-    if (isAbout) {
+    if (hasSubpage) {
       navigate("/");
       return;
     }
@@ -126,7 +127,7 @@ export default function Index() {
   };
 
   const openForm = (mode: "resume" | "new" | "demo" | "import", project?: ImportedProject, model: StudyModel = "bts_detailed", draftBase?: string | null) => {
-    if (isAbout) navigate("/");
+    if (hasSubpage) navigate("/");
     if (mode !== "resume") saveProjectStep(1, mode === "demo");
     setPanel(null);
     setFile(null);
@@ -193,21 +194,22 @@ export default function Index() {
 
   return <div className="bpg-page">
     <a className="bpg-skip" href="#bpg-main">{localized("index_aller_au_contenu")}</a>
-    <Header onHomeClick={home} home={!isAbout && !showForm} onGuide={() => setPanel("guide")} onHelp={() => setPanel("help")} />
+    <Header onHomeClick={home} home={!hasSubpage && !showForm} onHelp={() => setPanel("help")} />
     <input hidden type="file" ref={input} accept=".json,.pdf,application/json,application/pdf" aria-label={localized("index_choisir_un_dossier_pdf_ou_json")} onChange={event => {
       setFile(event.target.files?.[0] ?? null);
       event.target.value = "";
     }} />
     <main id="bpg-main" ref={main} tabIndex={-1}>
-    {isAbout && about}
-    {showForm ? <div className="bpg-editor" hidden={isAbout}>
+    {outlet}
+    {showForm ? <div className="bpg-editor" hidden={hasSubpage}>
       <button type="button" className="bpg-back" onClick={home}><ArrowLeft data-directional="" size={16} /> {localized("index_retour_a_l_accueil")}</button>
+      <Link className="bpg-guide-context-link ms-3" to="/guide#espace"><CircleHelp size={16} aria-hidden="true" />{localized("navGuide")}</Link>
       <Suspense fallback={<Loading />}>
         <BusinessPlanForm key={formKey} onExport={handleExport} isExporting={exporting} initialValues={imported?.data}
           initialAuditReport={imported?.auditReport} expectedDraft={creationBase} isDemoMode={demo} onExitDemoMode={home}
           onImportExitDemo={() => { setDemo(false); setImported(undefined); }} />
       </Suspense>
-    </div> : !isAbout && <div className="bpg-home">
+    </div> : !hasSubpage && <div className="bpg-home">
       <Hero draft={draft} onResume={() => draft?.damaged ? setPanel("recovery") : openForm("resume")} />
       <section id="study-models" tabIndex={-1} className="bpg-choices" aria-labelledby="study-models-title">
         <h2 id="study-models-title">{s("choose")}</h2>
@@ -223,7 +225,7 @@ export default function Index() {
           })}
         </div>
       </section>
-      <Features onOpen={openFile} onDemo={() => openForm("demo")} onGuide={() => setPanel("guide")} />
+      <Features onOpen={openFile} onDemo={() => openForm("demo")} onGuide={() => navigate("/guide")} />
       {recoveries.length > 0 && <section className="my-5 rounded-lg border p-4">
         <h2 className="font-semibold">{localized("index_versions_de_brouillon_a_recuperer")}</h2>
         <p className="text-sm">{localized("index_ces_copies_ont_ete_mises_de_cote_lors_d_une_fe")}</p>
@@ -241,7 +243,6 @@ export default function Index() {
           <DialogDescription>{panel === "new" ? localized("index_un_brouillon_est_deja_enregistre_sur_cet_appar") : panel === "privacy" ? localized("index_ou_se_trouvent_les_donnees_de_votre_dossier") : panel === "recovery" ? localized("index_le_navigateur_ne_peut_pas_lire_le_contenu_de_c") : panel === "help" ? localized("index_choisissez_le_fichier_que_vous_aviez_conserve") : localized("index_du_projet_au_dossier_de_financement_bts")}</DialogDescription>
         </DialogHeader>
         <div className="bpg-guide-content">
-          {panel === "guide" && <><ol><li><strong>{localized("index_decrivez_le_projet_et_votre_parcours")}</strong> {s("guideSteps")}</li><li><strong>{localized("index_renseignez_les_hypotheses")}</strong> {localized("index_detaillez_l_objet_du_credit_le_fonds_de_roulem")}</li><li><strong>{localized("index_relisez_et_exportez")}</strong> {localized("index_verifiez_les_montants_et_les_textes_proposes_a")}</li></ol>{!showForm && <Button variant="outline" onClick={() => openForm("demo")}>{localized("index_explorer_un_exemple")}</Button>}</>}
           {panel === "help" && <><p>{localized("index_un_fichier_json_de_la_plateforme_permet_de_ret")}</p><p>{localized("index_apres_la_lecture_du_fichier_verifiez_l_apercu")}</p><p lang="ar" dir="rtl">{localized("index_pdf_json")}</p><Button onClick={openFile}>{localized("index_choisir_un_pdf_ou_un_json")}</Button></>}
           {panel === "privacy" && <><p>{localized("index_le_brouillon_est_enregistre_dans_le_stockage_d")}</p><p>{localized("index_la_generation_locale_traite_le_texte_sur_l_app")}</p></>}
           {panel === "new" && <><p>{localized("index_le_nouveau_dossier_remplacera_le_brouillon_loc")}</p><Button variant="outline" onClick={keepRawDraft}>{localized("index_telecharger_une_copie_json")}</Button></>}

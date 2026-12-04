@@ -103,9 +103,9 @@ async function verifyLayout(page, width) {
     await page.locator(".bpg-step-heading").waitFor();
     assert.equal(JSON.parse(await draft(page)).data.projectTitle, "Atelier Atlas");
     await page.getByRole("button", { name: "Retour à l’accueil" }).click();
-    await page.getByRole("region", { name: /Autres façons/ }).getByRole("button", { name: /Guide pratique/ }).click();
-    await dialog.getByRole("heading", { name: "Guide pratique" }).waitFor();
-    await page.keyboard.press("Escape");
+    await page.getByRole("region", { name: /Autres façons/ }).getByRole("button", { name: /Guide utilisateur/ }).click();
+    await page.getByRole("heading", { name: "Guide utilisateur de Business Plan Generator" }).waitFor();
+    await page.getByRole("link", { name: "Retour à l’accueil" }).click();
     await footer.getByRole("button", { name: "Confidentialité des données" }).click();
     await dialog.getByRole("heading", { name: "Confidentialité des données" }).waitFor();
     await page.keyboard.press("Escape");
@@ -121,7 +121,7 @@ async function verifyLayout(page, width) {
         await (width === 390 ? footer : nav).getByRole("link", { name: text.about }).click();
         assert.equal(await nav.getByRole("link", { name: text.about }).getAttribute("aria-current"), "page");
         assert.equal(await page.locator(".bpg-about-capabilities li").count(), 4);
-        await page.locator(".bpg-about h3").getByText("Mohamed Habib CHERIF").waitFor();
+        await page.locator(".bpg-about h3").getByText(language === "fr" ? "Mohamed Habib CHERIF" : "محمد الحبيب الشريف").waitFor();
         await verifyLayout(page, width);
         if (language === "fr" && width === 1440) await snapshot(page, "apres-a-propos-1440", true);
         if (language === "ar" && width === 390) {

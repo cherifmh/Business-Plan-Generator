@@ -1,6 +1,5 @@
 import { ArrowLeft, FileCheck2, ListTree, PenLine, TrendingUp } from "lucide-react";
 import { Link, useOutletContext } from "react-router-dom";
-import { creatorName } from "@/components/SiteFooter";
 import { useMessages } from "@/i18n/languageContext";
 
 const capabilities = [
@@ -39,11 +38,12 @@ export default function About() {
       <section aria-labelledby="about-creator">
         <h2 id="about-creator">{localized("aboutCreatorTitle")}</h2>
         <div className="bpg-about-creator">
-          <h3><bdi>{creatorName}</bdi></h3>
+          <h3><bdi>{localized("creatorName")}</bdi></h3>
           <p><strong>{localized("aboutCreatorRole")}</strong></p>
           <p>{localized("aboutCreatorFields")}</p>
+          <p>{localized("aboutSlogan")}</p>
         </div>
-        <p>{localized("aboutCreatorBeforeName")} <strong><bdi>{creatorName}</bdi></strong>{localized("aboutCreatorAfterName")}</p>
+        <p>{localized("aboutCreatorBeforeName")} <strong><bdi>{localized("creatorName")}</bdi></strong>{localized("aboutCreatorAfterName")}</p>
         <p>{localized("aboutCreatorApproach")}</p>
         <p className="bpg-about-note"><em>{localized("aboutIndependence")}</em></p>
       </section>

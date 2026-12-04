@@ -1,5 +1,7 @@
 # Guide utilisateur — Business Plan Generator
 
+Les guides bilingues consultables depuis le site et leurs instructions de maintenance sont documentés dans [guides/README.md](guides/README.md). Les éléments ci-dessous décrivent la chaîne de production du précédent guide français.
+
 Dossier de documentation de l'application. Le guide final est en **PDF** (document à diffuser) et en **DOCX** (version modifiable).
 
 ## Livrables

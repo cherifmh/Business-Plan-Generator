@@ -1,0 +1,192 @@
+# comprendre | Comprendre Business Plan Generator
+Business Plan Generator accompagne l’élaboration d’une étude de projet en Tunisie. Une présentation décrit une idée. Un plan d’affaires relie cette idée à une clientèle, à des ressources, à un calendrier et à des hypothèses financières que l’on peut discuter et vérifier.
+> Objectif pédagogique | Passer d’une intention à un dossier chiffré, explicable et transmissible.
+Le promoteur fournit les faits et justifie les hypothèses. Le moteur calcule des résultats selon les données et conventions de l’application. L’assistance IA propose des formulations à relire. Le conseiller confronte les hypothèses aux pièces et au contexte du projet. L’établissement financier conserve sa décision. La plateforme est indépendante.
+@ Le fil conducteur
+Atelier Atlas, à La Manouba, fabrique du mobilier sur mesure. Sa promotrice fictive a une qualification et cinq ans de pratique en menuiserie. Atelier Mosaïque, à Nabeul, propose des retouches et sert de variante pour le parcours succinct. Les deux dossiers de démonstration se trouvent à l’accueil. Toutes leurs données et tous les montants pédagogiques sont fictifs.
+> Vérification finale | Vous savez expliquer qui fournit les données, qui les vérifie et qui décide du financement.
+
+# preparer | Préparer les informations
+1. Réunissez de quoi identifier le promoteur et le projet. Préparez les coordonnées, le nom de l’activité, l’implantation, les diplômes et des preuves d’expérience.
+2. Préparez les devis des équipements, les quantités, le caractère HTVA ou TTC, les taux figurant sur les devis et le coût de la mise en service. Gardez les dates et les sources.
+3. Préparez une feuille d’hypothèses avec prix de vente, volumes, mois d’activité, matières, personnel, loyer, électricité, entretien et autres charges. Notez les délais de règlement des clients et fournisseurs.
+4. Distinguez épargne disponible, aides confirmées ou attendues, crédit envisagé et fonds de roulement. Pour un crédit, réunissez montant, durée, taux, grâce et échéancier si le prêteur les a communiqués.
+5. Selon la situation, ajoutez les justificatifs du local, des autorisations d’activité, des biens existants, des garanties et des engagements antérieurs. Complétez plus tard les données ouvertes et indiquez leur source attendue.
+> Conseil du conseiller | Tenez un relevé « hypothèse / source / date / à confirmer ». Le statut d’un devis ou d’une promesse de financement peut évoluer.
+> Erreur fréquente | Inscrire 0 pour une donnée inconnue. Un zéro documenté signifie qu’un montant est nul. Une valeur manquante invite à vérifier.
+
+# accueil | Partir de l’accueil et choisir un modèle
+1. Utilisez « Créer un nouveau plan d’affaires » pour atteindre le choix du modèle. Les deux cartes proposent « Créer une étude succincte » et « Créer une étude détaillée ».
+2. Choisissez l’étude succincte pour suivre un dossier condensé comprenant neuf rubriques et un tableau d’exploitation du premier exercice. L’étude détaillée propose dix rubriques, dont une étude du marché distincte et des projections plus développées.
+3. Lisez les repères affichés. Pour le succinct, l’accueil mentionne un coût du projet inférieur à 30 000 DT. Pour le détaillé, il indique un crédit demandé supérieur à 30 000 DT. Le montant demandé et le coût du projet sont deux mesures distinctes. Pour un cas à la limite ou avec des montants de part et d’autre, faites confirmer le modèle par le destinataire.
+4. « Reprendre un plan d’affaires » ouvre le brouillon du navigateur lorsqu’il existe. Utilisez la carte de reprise d’un dossier pour choisir un fichier. « Explorer un exemple » ouvre Atlas. « Explorer un exemple succinct » ouvre Mosaïque. Les démos sont isolées du brouillon.
+5. Depuis la navigation principale, changez la langue, ouvrez le présent guide ou la page « À propos ». Si un brouillon est présent avant une création, téléchargez-en une copie JSON dans le dialogue puis confirmez seulement après l’avoir retrouvée.
+> Vérification finale | Vous pouvez expliquer la différence entre créer, reprendre un brouillon et ouvrir une sauvegarde.
+
+# espace | Se repérer et changer de langue
+La colonne de navigation indique la rubrique active. Sur petit écran, ouvrez la liste « Rubrique ». Vous pouvez aussi utiliser « Précédent » et « Suivant ». L’indication d’étape situe la rubrique dans le parcours. La liste de relecture à la fin signale les informations qui appellent une correction.
+@ Trois catégories de contenu
+- Saisie. Le promoteur renseigne les faits, les montants et les choix. Certains détails apparaissent après une réponse, par exemple les diplômes, les expériences et les informations d’extension.
+- Calcul. Les totaux, valeurs dérivées et ratios se mettent à jour après saisie. Vérifiez leurs unités et leurs périodes.
+- IA. Une proposition est un brouillon de texte. Relisez-la et choisissez de l’appliquer, de la modifier ou de la laisser de côté.
+Changez les menus avec le sélecteur de langue d’interface. Dans l’éditeur, le choix de langue du document règle les libellés des exports. Vos textes saisis demeurent dans leur langue d’origine. Traduisez les passages nécessaires puis vérifiez les avertissements de contenu mixte avant l’export. Utilisez l’icône d’aide près d’un champ pour lire sa définition au clavier ou au toucher.
+> Vérification finale | En ouvrant le guide depuis l’éditeur puis en choisissant « Retour au dossier », vous retrouvez la rubrique active.
+
+# promoteur | Renseigner le promoteur
+1. Ouvrez « Promoteur » ou « Le promoteur ». Renseignez le nom et prénom correspondant aux pièces du dossier. Vérifiez les coordonnées qui permettront de joindre le promoteur. Traitez la CIN et les identifiants comme des données confidentielles.
+2. Renseignez les champs de situation personnelle selon le formulaire. Dans le succinct, les fonctions et les revenus annuels des parents et du conjoint apparaissent avec des rubriques personnelles complémentaires. N’inscrivez que les renseignements pertinents, obtenus avec consentement.
+3. Lorsque les champs de loyer du logement, d’autres charges personnelles ou de ressources complémentaires sont proposés, suivez l’unité indiquée. Un loyer du logement mensuel de 500 DT reste distinct du loyer professionnel dans les charges du projet.
+4. L’identifiant national est indiqué « si disponible » dans le succinct. Laissez une valeur facultative vide si elle est inconnue. Réservez une réponse négative ou un zéro aux situations que vous pouvez confirmer.
+> Attention | Vérifiez le destinataire et le contenu d’un export avant de partager des coordonnées, identifiants, revenus ou garanties.
+> Vérification finale | L’identité, les coordonnées et les unités sont cohérentes avec les justificatifs.
+
+# qualifications | Décrire qualifications et expérience
+1. Dans « Qualifications », choisissez si le promoteur possède des qualifications et une expérience. Une réponse affirmative ouvre les détails correspondants.
+2. Ajoutez le diplôme ou certificat exact, l’organisme qui l’a délivré et l’année. Dans les rubriques proposées, précisez la formation entrepreneuriale, le stage ou la pratique professionnelle.
+3. Indiquez le poste, l’organisme et la durée dans l’unité du champ. Reliez chaque expérience à une tâche du projet, par exemple établir un devis, utiliser une machine ou planifier une commande.
+> Exemple pratique | Atlas. « Brevet en menuiserie, centre de formation de démonstration, 2018. Cinq ans de pratique en atelier, notamment pour le relevé des mesures, l’assemblage et le contrôle des finitions. »
+> Erreur fréquente | « Expérience variée, bon niveau ». Cette phrase omet les tâches et leur lien avec l’activité. Pour reformuler avec l’IA, fournissez les faits vérifiés et contrôlez qu’aucun diplôme ni stage n’a été ajouté.
+
+# projet | Décrire le projet et son implantation
+1. Identifiez le projet par un titre reconnaissable. Choisissez secteur, activité, clientèle, forme et création ou extension en suivant les menus proposés. Appuyez chaque choix sur le projet réel.
+2. Indiquez l’implantation, la surface en m² et les informations sur le local. Pour Atlas, le local fictif de 85 m² à La Manouba reçoit les machines et le stock. Le loyer de 750 DT par mois correspond à 9 000 DT sur douze mois dans les charges.
+3. Décrivez le produit, le besoin du client et la façon de livrer. Ajoutez les autorisations ou avantages documentés dans les champs correspondants. Lorsque le projet est une extension, complétez la description et les moyens existants proposés.
+> Exemple pratique | « Atelier de menuiserie » est trop général. « Nous réalisons sur devis des meubles de rangement et des comptoirs adaptés aux dimensions de logements et de petits commerces de La Manouba. »
+> Vérification finale | Un lecteur peut expliquer ce que vous vendez, à qui, où et par quels moyens.
+
+# credit | Préparer le crédit et la centrale des risques
+1. Dans « Crédit », indiquez le montant demandé en DT et à quels besoins il sera affecté. Dans Atlas, 75 000 DT représentent les besoins. Le crédit demandé est de 60 000 DT et l’apport de 15 000 DT. Sur le crédit, 48 000 DT sont destinés aux équipements et 12 000 DT au fonds de roulement.
+2. Dans « Objet du crédit », décrivez l’utilisation des fonds. Dans « Justification du crédit », expliquez pourquoi le financement est nécessaire et comment l’apport intervient. Reportez durée et éventuelle grâce en mois, taux en pourcentage, selon les pièces disponibles.
+3. Ouvrez « Centrale des risques ». Répondez séparément sur les engagements et les garanties. Si un engagement existe, utilisez les détails proposés. Vérifiez le type, le montant encore dû et la périodicité auprès de la source lorsque ces données sont demandées.
+4. Traitez une donnée déclarée comme telle. Les cadres réservés à l’établissement dans les éditions concernées sont destinés à ses propres observations.
+> Attention | Une condition inconnue peut empêcher le calcul des indicateurs liés au crédit. Saisissez un taux de 0 % uniquement s’il est confirmé ou si vous travaillez sur une simulation explicitement désignée.
+
+# investissement | Chiffrer les investissements et le financement
+1. Dans « Investissement », ajoutez une ligne par équipement obtenu sur devis. Sélectionnez la catégorie quand elle est proposée, par exemple mobilier et équipements ou matériel de transport. Saisissez un nom précis, la quantité, le prix unitaire et le taux de TVA relevé sur le devis. Vérifiez le classement des lignes en attente, surtout dans le succinct.
+2. Choisissez « HTVA » pour un prix hors TVA et « TTC » pour un prix toutes taxes comprises. Pour un devis à 1 190 DT TTC, sélectionnez TTC, mettez 1 en quantité, 1 190 comme prix unitaire et 19 dans le taux. Le calcul donne 1 190 ÷ 1,19 = 1 000 DT HTVA, soit 190 DT de TVA. À quantité 2, les totaux sont 2 000 HTVA, 380 de TVA et 2 380 TTC. Le taux est illustratif.
+3. Pour corriger un devis, vérifiez le mode affiché, saisissez le nouveau prix et actualisez la quantité ou le taux concerné. Le changement de mode affiche le prix équivalent, tant que les éléments de conversion sont valides. Contrôlez les totaux après toute correction et vérifiez la durée d’amortissement saisie.
+4. Complétez aménagements, frais préliminaires, transport et fonds de roulement selon les rubriques proposées. Rapprochez la base retenue pour le coût et l’amortissement des montants HTVA/TTC affichés. Le choix du mode de saisie ne règle pas à lui seul le traitement fiscal ou comptable du bien.
+@ Fonds de roulement et équilibre
+Le besoin de départ couvre le décalage entre dépenses et encaissements. Dans Atlas, stock de 8 000 DT + créances de 6 000 DT − dettes fournisseurs de 2 000 DT = 12 000 DT. Renseignez la justification et confirmez la prise en compte du fonds si le contrôle est proposé. Évitez de saisir deux fois un même achat dans la justification de ce besoin et dans une autre ligne d’investissement.
+Dans Mosaïque, les deux machines à 4 760 DT TTC totalisent 9 520 DT. Avec 2 480 DT d’aménagement et 3 000 DT de fonds, les besoins atteignent 15 000 DT. Les ressources de 9 000 DT d’apport et 6 000 DT de crédit couvrent ce montant. Ventilez dotation, subvention et autres ressources si elles s’appliquent. L’autofinancement affiché est un sous-total. Si l’apport baisse à 8 000 DT sans autre changement, l’écart ressources moins besoins est de −1 000 DT.
+> Vérification finale | Rapprochez le coût déclaré, le total calculé, le montant du crédit et les financements confirmés avant de passer à la suite.
+
+# marche | Étudier le marché et justifier les ventes
+1. Dans « Marché et exploitation » du détaillé, décrivez les produits, les clients, la zone de vente et leurs besoins. Distinguez estimations, observations et ventes déjà réalisées. Dans le succinct, présentez les faits commerciaux essentiels dans la description du projet et saisissez les hypothèses utiles dans le tableau d’exploitation.
+2. Comparez quelques concurrents sur des critères concrets. Pour Atlas, comparez délai, prix et adaptation aux mesures. Décrivez la mise en œuvre avec les champs proposés sur le produit, le prix, la distribution, la promotion, les personnes, le processus et les preuves visibles.
+3. Passez des observations au volume annuel. L’hypothèse de 110 commandes doit être confrontée à des demandes, devis puis commandes pilotes et à la capacité réelle de l’atelier. Documentez les mois creux et les délais de paiement.
+> Exemple pratique | « Il y a beaucoup de clients » devient « Nous visons les particuliers et petits commerces qui cherchent des meubles adaptés à leurs dimensions. Des devis pilotes serviront à vérifier le prix accepté et le volume de commandes. »
+> Vérification finale | Chaque chiffre de vente correspond à une hypothèse explicable et à une capacité de production plausible.
+
+# previsions | Construire les prévisions financières
+@ Ventes et consommations
+Ajoutez un produit ou un service avec prix unitaire et quantité annuelle. Pour Atlas, 110 commandes × 1 100 DT donnent 121 000 DT de chiffre d’affaires avant charges. Pour une activité de huit mois à 15 ventes par mois, saisissez 120 ventes annuelles et documentez la saisonnalité. Dans le détaillé, vérifiez aussi les hypothèses d’évolution, d’horizon et d’année de démarrage dans les contrôles accessibles.
+Dans les matières, le mode « Détaillé » multiplie coût unitaire et quantité annuelle par ligne. Atlas prévoit 110 × 360 = 39 600 DT. Le mode « % CA » calcule directement le total. Exemple indépendant : à 120 000 DT de ventes et 25 %, la charge vaut 30 000 DT. Utilisez les devis et recettes de production pour estimer ce taux. Les tableaux d’édition reprennent le montant retenu. Une ventilation peut manquer quand seule une estimation globale est fournie.
+@ Personnel et charges courantes
+Dans le mode détaillé, indiquez poste, effectif, salaire brut mensuel et mois travaillés. Le brut précède les retenues. Le net est versé au salarié. Le coût employeur comprend le brut et les cotisations à sa charge selon les conventions du calcul. Pour Atlas, 1 poste à 1 100 DT brut pendant 12 mois représente 13 200 DT avant charges employeur. En mode « % CA », le total est une estimation globale. Ce mode peut être indisponible selon la forme choisie.
+Les charges externes peuvent comprendre loyer, énergie, télécommunications, transport, entretien et assurance. Respectez la période du champ. Pour un loyer annuel de 9 000 DT, saisissez 9 000 dans un champ annuel. Pour Mosaïque, contrôlez les montants complémentaires du premier exercice, par exemple 120 DT de fournitures de bureau, en évitant tout doublon avec les hypothèses communes.
+@ Amortissement, dette et périodes
+Une machine amortissable sur cinq ans avec une base de 5 000 DT représente 1 000 DT par an en linéaire sur une année complète. C’est une charge calculée. Le paiement de la machine a son propre calendrier. L’application utilise la base, la durée et les catégories du dossier. Lorsque vous ajustez un montant en mode expert, rapprochez base, ajustement et montant retenu.
+Le remboursement du capital réduit la dette et la trésorerie. Les intérêts rémunèrent le prêteur et entrent dans les charges financières. L’échéance additionne capital et intérêts. Vérifiez le capital restant dû et la période de grâce dans l’échéancier disponible. Les 6 000 DT de Mosaïque sur 24 mois à 0 % donnent 250 DT par mois sans grâce. Une année partielle peut comporter moins d’échéances.
+Le tableau succinct distingue produits, charges et résultat du premier exercice. Sa moyenne mensuelle divise le montant annuel par douze. Une assurance annuelle ou une activité saisonnière exige d’examiner séparément les dates réelles d’encaissement et de paiement.
+> Exemple pratique | Pour Mosaïque, le tableau affiche 36 000 DT de produits et 20 168 DT de charges. Le résultat est de 15 832 DT, soit 1 319,333 DT par mois en moyenne. La matière à 20 % des ventes représente 7 200 DT. Les 1 600 DT d’amortissement correspondent à deux machines de 4 000 DT HTVA sur cinq ans.
+> Vérification finale | Relisez les bases, les quantités, les périodes et les modes de calcul avant de commenter le résultat.
+
+# resultats | Lire la rentabilité, les flux et les ratios
+@ Dans quel ordre relire
+1. Comparez produits et dépenses. Le résultat d’exploitation résume l’activité. Le résultat net tient compte des autres charges, dont intérêts et impôts selon le calcul. Un résultat négatif appelle une revue des volumes, prix et postes les plus sensibles.
+2. Lisez la capacité d’autofinancement ou le flux affiché selon son libellé. Une charge sans décaissement telle que l’amortissement est réintégrée pour passer du résultat à une capacité de financement. Examinez ensuite les flux et les échéances. Un projet bénéficiaire peut manquer de liquidités avant le règlement des clients.
+3. Lisez le seuil de rentabilité comme le chiffre d’affaires qui couvre les charges avec la marge variable retenue. Le moteur utilise sa ventilation des charges et l’année de croisière pour le résumé. Avec 30 000 DT de charges fixes et 60 % de marge sur coûts variables, le seuil est de 50 000 DT. Avec 60 000 DT de ventes, l’écart est de 10 000 DT. Une marge non positive rend le seuil non calculable.
+4. La VAN additionne les flux actualisés et tient compte de l’investissement initial selon la convention du dossier. Le TRI est le taux qui annule la VAN, lorsqu’une solution pertinente est calculable. Le délai de récupération est le temps estimé pour compenser le montant initial par les flux cumulés. Comparez ces mesures avec les hypothèses de flux et leur horizon. Relisez le traitement de l’année de démarrage pour un dossier historique.
+5. Le ratio de couverture rapporte la capacité dégagée pour le service de la dette aux paiements de dette retenus. Un exemple de 9 000 DT face à 12 000 DT donne 0,75, soit un manque de 3 000 DT sur cette période. Lisez les années avec échéances, le minimum et l’année de croisière. Aucun seuil de décision n’est universel.
+> Exemple pratique | Atlas, premier exercice. Le dossier affiche 121 000 DT de ventes, 39 600 DT de matières et 32 183,058 DT de résultat net. L’ajout de 5 000 DT d’amortissement donne un flux de 37 183,058 DT avant les ajustements présentés dans le tableau des flux. Le seuil affiché est de 61 110,467 DT, soit environ 59 890 DT en dessous des ventes prévues.
+> Attention | Un indicateur non calculable appelle une vérification de la marge, des données, des flux ou de l’échéancier. Évitez d’interpréter un tiret comme zéro.
+> Conseil du conseiller | Essayez successivement une baisse de ventes, une hausse des matières et un règlement client plus tardif. Identifiez le premier point de fragilité et documentez une réponse.
+
+# bancaire | Relire les chiffres et l’analyse bancaire
+1. Dans la dernière rubrique, ouvrez « Relire les chiffres ». Comparez besoins et ressources, affectations du crédit, conditions manquantes et incohérences repérées. Utilisez les liens de relecture pour revenir à la rubrique concernée.
+2. Ouvrez « Analyse bancaire ». Lisez le score indicatif, les alertes, les ratios, les limites de calcul et les recommandations. Pour une dette courte, la période la plus fragile peut se situer avant l’année de croisière. Pour une trésorerie insuffisante, vérifiez les délais d’encaissement, la date des dépenses et le montant des échéances.
+3. Après correction, réexaminez l’analyse et les valeurs non calculables. Vous pouvez enregistrer l’analyse puis utiliser « Télécharger le rapport PDF ». Le commentaire IA, lorsqu’il est proposé, implique un choix séparé et la vérification des données envoyées.
+> Conseil du conseiller | Considérez l’analyse de la plateforme comme une aide à la préparation. L’avis du conseiller et la décision de l’établissement de financement relèvent chacun d’une démarche distincte.
+
+# ffom | Construire une FFOM exploitable
+Ouvrez « Analyse FFOM ». Les forces et faiblesses décrivent des éléments internes. Les opportunités et menaces viennent de l’environnement. Rédigez des constats précis et associez-leur une action.
+@ Matrice Atlas
+- Force. Cinq ans de pratique et fabrication sur mesure. Utiliser des photos de réalisations, avec autorisation, pour documenter la compétence.
+- Faiblesse. Une seule unité de production. Planifier l’entretien et prévoir une solution en cas de panne.
+- Opportunité. Prospection des petits commerces en complément des particuliers. Tester des offres avec quelques devis pilotes.
+- Menace. Variation du coût des panneaux. Comparer les devis fournisseurs et estimer l’effet sur la marge avant de fixer les prix.
+> Erreur fréquente | Répéter un même argument dans les quatre cases. Vérifiez si vous contrôlez directement le facteur et si son effet est favorable ou défavorable.
+
+# conclusion | Rédiger la conclusion et l’avis du conseiller
+Dans la dernière rubrique, écrivez la conclusion au nom du promoteur, à la première personne du pluriel, sans données quantitatives. Présentez la finalité du projet, l’usage envisagé du financement et les engagements.
+> Exemple pratique | « Nous souhaitons développer un atelier de mobilier sur mesure pour les particuliers et commerces proches. Le financement soutiendra l’installation. Nous vérifierons nos hypothèses commerciales avant de développer notre activité et suivrons régulièrement les commandes et les coûts. »
+L’« Avis du conseiller » analyse les hypothèses, les chiffres et les risques avec une appréciation indépendante. Terminez par une position motivée sur le financement lorsqu’il est demandé. Pour un dossier non vérifié, formulez les réserves au lieu de prêter une décision à la banque.
+@ Quatre formulations selon ce que démontrent les pièces
+- Favorable. « Les devis, le budget et l’échéancier ont été rapprochés. La capacité de remboursement est documentée pour les périodes analysées. Avis favorable à la demande. »
+- Favorable sous réserves. « Les emplois sont couverts par les ressources prévues. Avis favorable sous réserve de justifier l’apport disponible et de confirmer les délais de règlement. »
+- Défavorable. « Dans les hypothèses examinées, les flux ne couvrent pas les échéances prévues. Avis défavorable au montage en l’état. »
+- Réservé. « Les hypothèses de vente et l’échéancier restent à vérifier. Avis réservé jusqu’à réception des pièces permettant d’apprécier la capacité de remboursement. »
+> Vérification finale | Relisez les deux voix, les chiffres de l’avis et les zones réservées aux évaluateurs.
+
+# ia | Travailler avec ou sans assistance IA
+1. Dans les outils de l’éditeur, ouvrez « Mode Expert ». La fenêtre propose notamment Groq et Google Gemini avec des champs de clé selon la configuration. Choisissez le fournisseur et utilisez « Enregistrer la configuration ». Le serveur interne marqué « Bientôt » est indisponible. Gardez les clés hors des dossiers et des captures.
+2. Dans un champ équipé, indiquez le but du texte et fournissez des notes factuelles. Selon le champ, utilisez la proposition, la reformulation ou la traduction. Lisez l’aperçu avant d’accepter tout envoi à un fournisseur.
+3. Comparez la proposition au texte d’origine. Vérifiez les faits, les chiffres, les réserves et la langue. Appliquez uniquement un texte fiable, corrigez-le dans le champ ou fermez la proposition pour conserver votre texte.
+> Exemple pratique | Note en derja « نخدم أثاث على القياس حسب الطلب » → « Nous fabriquons du mobilier sur mesure à la commande. » Vérifiez surtout qu’aucune offre, expérience ou commande supplémentaire n’a été inventée.
+> Attention | Les textes et calculs peuvent être renseignés manuellement. Si la génération échoue, conservez vos notes, vérifiez les indications de configuration et poursuivez la saisie. L’accès et les conditions des fournisseurs varient.
+
+# sauvegarde | Sauvegarder, reprendre et importer
+1. Le brouillon est enregistré dans le stockage de ce navigateur pour ce site. Sur l’accueil, la carte de reprise permet de rouvrir l’état local. En début de création, si un dossier est déjà présent, téléchargez une copie JSON avant tout remplacement.
+2. Avant un changement d’appareil, de profil ou de navigateur, ou avant d’effacer les données du site, conservez un JSON ou un PDF modifiable dans un emplacement maîtrisé. L’export JSON sert également au contrôle des données saisies.
+3. Depuis l’accueil, choisissez un fichier JSON ou PDF. Examinez l’aperçu, les avertissements et les montants proposés. Confirmez l’ouverture, puis le remplacement lorsqu’il est demandé. Vérifiez ensuite titre, modèle et dernière rubrique connue.
+4. Pour un PDF historique avec texte sans sauvegarde intégrée, vérifiez les valeurs proposées à partir de la page source et complétez le reste. Pour un scan sans texte, gardez l’original et reprenez manuellement les données. En cas de brouillon concurrent ou de fermeture, examinez les copies récupérables affichées à l’accueil et comparez-les avant d’en choisir une.
+> Vérification finale | Retrouvez votre sauvegarde et faites un essai d’ouverture dans un profil de test avant de supprimer une copie.
+
+# exports | Générer et vérifier les livrables
+1. Choisissez la langue du document dans l’éditeur. Relisez aussi les textes libres. Dans la dernière rubrique, corrigez les alertes de remise et les montants historiques qui demandent confirmation.
+2. Dans « Exporter le dossier », choisissez le fichier adapté. Attendez la fin de la génération. Si l’application affiche un échec de PDF modifiable, conservez une sauvegarde JSON et vérifiez les alertes avant une nouvelle tentative.
+3. Ouvrez le fichier depuis les téléchargements. Relisez la couverture, les totaux, les périodes, la conclusion, l’avis et les pages en arabe le cas échéant. Vérifiez ce que vous communiquez au destinataire.
+@ Quel fichier choisir
+| Format | Usage | Reprise dans la plateforme
+| PDF de présentation | Lecture, impression et partage du dossier visible | Lecture partielle possible d’un PDF texte
+| PDF modifiable | Édition et sauvegarde intégrée | Oui, par import dans la plateforme. La modification des champs se fait dans l’éditeur web.
+| Word | Mise en forme et transmission d’un document éditable | Conservez aussi une sauvegarde JSON ou PDF modifiable.
+| JSON | Sauvegarde et transfert des données. Peut contenir des données privées. | Oui, par import du fichier.
+| Rapport d’analyse bancaire | Ratios, alertes et recommandations. Téléchargement depuis la fenêtre d’analyse. | Utilisez une sauvegarde du dossier pour reprendre la saisie.
+
+# finaliser | Vérifier avant de transmettre
+1. Relisez les coordonnées nécessaires, les dates, les qualifications et la description du projet. Corrigez les incohérences entre les pièces et les textes.
+2. Contrôlez prix, quantités, TVA, coût de projet, amortissements et ressources. Rapprochez l’affectation du crédit du financement total.
+3. Comparez les ventes avec les devis ou observations disponibles. Vérifiez matières, personnel, charges récurrentes et mois d’activité.
+4. Examinez la rentabilité, les flux, les écarts de financement et la couverture de dette aux périodes fragiles. Justifiez chaque hypothèse importante.
+5. Relisez les textes assistés, la langue, les réserves et les cadres bancaires. Ouvrez la version à transmettre et conservez une sauvegarde réimportable.
+> Vérification finale | Vous pouvez retrouver la source de chaque chiffre important, ouvrir le fichier final et retrouver une copie de travail.
+
+# faq | Questions fréquentes et dépannage
+@ Quel modèle choisir et où commencer ?
+Depuis l’accueil, ouvrez le choix des modèles avec « Créer un nouveau plan d’affaires ». Comparez les rubriques et vérifiez le choix auprès du destinataire s’il existe un doute. Une démonstration permet de s’entraîner sans modifier le brouillon.
+@ Comment corriger un prix ou des charges trop élevées ?
+Revenez à la ligne d’investissement, vérifiez HTVA ou TTC, quantité et taux. Dans les charges, comparez périodes mensuelles et annuelles, salaires bruts et coût employeur, ou taux appliqué au chiffre d’affaires. Vérifiez les doublons.
+@ Pourquoi un résultat est-il négatif ou non calculable ?
+Comparez produits et charges, puis corrigez une hypothèse à la fois. Vérifiez aussi marge, données de crédit, initialisation et horizon de calcul. Reportez une incertitude lorsque la donnée manque.
+@ Comment changer la langue ou traduire du texte ?
+Utilisez le sélecteur d’interface puis le réglage de langue du document. Traduisez les textes manuellement ou utilisez l’action du champ lorsqu’elle existe. Relisez les noms, montants et unités dans l’aperçu.
+@ Puis-je continuer si l’IA ou un téléchargement échoue ?
+Oui. Écrivez directement dans les champs. En cas d’échec d’export, gardez le dossier ouvert, vérifiez les alertes du formulaire et faites une copie JSON si disponible. Contrôlez les téléchargements du navigateur.
+@ Comment récupérer un dossier ancien ?
+Importez la sauvegarde structurée et vérifiez les données de l’aperçu. Pour un PDF texte, confirmez les éléments extraits en regard de l’original. Pour un scan, préparez une saisie manuelle. Les formats de reprise sont décrits au chapitre 18.
+
+# glossaire | Annexes et glossaire
+- Apport propre. Ressources que le promoteur mobilise pour son projet.
+- Besoin de fonds de roulement. Financement du décalage entre paiements et encaissements du cycle d’exploitation.
+- Chiffre d’affaires. Valeur des ventes prévues ou réalisées sur une période.
+- Charge fixe. Charge peu sensible au volume à court terme, par exemple un loyer. Charge variable. Charge qui évolue avec le volume, par exemple la matière consommée.
+- HTVA, TVA, TTC. Prix hors TVA, taxe sur la valeur ajoutée et prix toutes taxes comprises.
+- Échéance. Paiement prévu à une date, constitué du capital et des intérêts selon le contrat.
+- Amortissement. Répartition de la base d’un bien sur sa durée d’utilisation.
+- CAF et DSCR. Capacité d’autofinancement et ratio de couverture du service de la dette. Consultez les libellés et conventions de l’analyse.
+- VAN et TRI. Valeur actuelle nette et taux de rentabilité interne.
+- FFOM. Forces, faiblesses, opportunités et menaces.
+@ Repères de travail
+Pour préparer les pièces, commencez au chapitre 2. Pour une correction de devis, utilisez le chapitre 9. Pour interpréter les chiffres, relisez les chapitres 12 et 13. Pour comparer les formats et valider une remise, utilisez les chapitres 18 et 19.
