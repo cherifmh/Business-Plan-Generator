@@ -16,7 +16,7 @@ function hasUnicodeDocumentText(value: unknown): boolean {
 
 export function keepDocumentMeasuresTogether(text: string) {
   return text.replace(/(?<=\p{N})[ \u202f](?=\p{N}{3}(?!\p{N}))/gu, "\u00a0")
-    .replace(/(?<=\p{N})[ \u202f](?=(?:TND|[%٪])(?!\p{L}))/gu, "\u00a0");
+    .replace(/(?<=\p{N})[ \u202f](?=(?:TND|د\.ت|[%٪])(?!\p{L}))/gu, "\u00a0");
 }
 
 export const pdfCellDirections = new WeakMap<jsPDF, boolean>();

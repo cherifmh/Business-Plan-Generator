@@ -1,3 +1,5 @@
+import { useLanguage, useMessages } from "@/i18n/languageContext";
+import { amortizationDecreeLabel, amortizationGroupLabel, amortizationLabel } from "@/i18n/amortization";
 import {
   Select,
   SelectContent,
@@ -11,7 +13,6 @@ import {
 import {
   AMORTIZATION_CATEGORIES,
   AMORTIZATION_GROUP_LABELS,
-  AMORTIZATION_DECREE,
   type AmortizationGroup,
 } from "@/data/amortizationCategories";
 
@@ -21,7 +22,6 @@ export const CUSTOM_CATEGORY_VALUE = "__custom__";
 const SELECTABLE_BY_GROUP = (Object.keys(AMORTIZATION_GROUP_LABELS) as AmortizationGroup[]).map(
   (group) => ({
     group,
-    label: AMORTIZATION_GROUP_LABELS[group],
     categories: AMORTIZATION_CATEGORIES.filter(
       (category) => category.group === group && !category.repair
     ),
@@ -45,6 +45,8 @@ export function AmortizationCategorySelect({
   className,
   disabled,
 }: AmortizationCategorySelectProps) {
+  const localized = useMessages();
+  const { language } = useLanguage();
   return (
     <Select
       value={value || CUSTOM_CATEGORY_VALUE}
@@ -53,21 +55,21 @@ export function AmortizationCategorySelect({
       }
       disabled={disabled}
     >
-      <SelectTrigger className={className ?? "h-8 w-full text-xs"} title={AMORTIZATION_DECREE}>
-        <SelectValue placeholder="Catégorie…" />
+      <SelectTrigger className={className ?? "h-8 w-full text-xs"} title={amortizationDecreeLabel(language)}>
+        <SelectValue placeholder={localized("amortizationCategorySelect_categorie")} />
       </SelectTrigger>
       <SelectContent className="max-h-80">
         <SelectItem value={CUSTOM_CATEGORY_VALUE}>
-          Personnalisé / non classé
+          {localized("amortizationCategorySelect_personnalise_non_classe")}
         </SelectItem>
         <SelectSeparator />
-        {SELECTABLE_BY_GROUP.map(({ group, label, categories }) =>
+        {SELECTABLE_BY_GROUP.map(({ group, categories }) =>
           categories.length === 0 ? null : (
             <SelectGroup key={group}>
-              <SelectLabel>{label}</SelectLabel>
+              <SelectLabel>{amortizationGroupLabel(group, language)}</SelectLabel>
               {categories.map((category) => (
                 <SelectItem key={category.id} value={category.id}>
-                  {category.id} — {category.label} ({category.rate.toLocaleString("fr-TN")} %)
+                  <bdi>{category.id}</bdi> — {amortizationLabel(category, language)} (<bdi>{category.rate.toLocaleString("fr-TN")} %</bdi>)
                 </SelectItem>
               ))}
             </SelectGroup>

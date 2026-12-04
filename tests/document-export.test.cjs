@@ -8,6 +8,8 @@ const { outputFiles: [bundle] } = buildSync({
   stdin: { loader: "ts", resolveDir: process.cwd(), contents: [
     'export * from "./src/utils/documentData";',
     'export * from "./src/utils/documentUnicode";',
+    'export * from "./src/utils/bankingAnalysis";',
+    'export * from "./src/utils/projectReview";',
     'export * from "./src/utils/financialCalculations";',
     'export * from "./src/data/demoData";',
   ].join("\n") },
@@ -19,6 +21,7 @@ new Function("module", "require", bundle.text)(compiled, require);
 const {
   demoData, calculateOperatingResults, manualCostReconciliation,
   documentChargeTables, documentEquipmentTable, documentOperatingTables, documentAnnualTables, splitDocumentYearTable, setupUnicodePdf,
+  creditDocumentFields, promoterDocumentFields, generateBankingAnalysis,
 } = compiled.exports;
 const display = text => text.replace(/\u00a0/g, " ");
 
@@ -95,4 +98,37 @@ test("Les dix exercices des tableaux annuels conservent les montants et les tota
   assert.deepEqual(sections.flatMap(table => table.head.slice(1)), original.head.slice(1));
   assert.deepEqual(sections.flatMap(table => table.total.slice(1)), original.total.slice(1));
   assert.ok(sections.every(table => table.body[0][0] === original.body[0][0]));
+});
+
+test("Les éditions arabes traduisent les champs structurés et conservent les données libres et les montants", () => {
+  const french = {
+    ...demoData, projectionYears: 10, includeYearZero: true, promoterEducationLevel: "universitaire",
+    projectTitle: "Atelier أطلس", promoterName: "Salma بن صالح", loanPurpose: "Machine de découpe",
+    equipments: [{ name: "Machine آلة", quantity: 3, tvaRate: 19, priceUnitHT: 1000, priceInputMode: "HT" }],
+  };
+  const arabic = { ...french, documentLanguage: "ar" };
+  const results = calculateOperatingResults(french);
+  assert.deepEqual(calculateOperatingResults(arabic), results);
+  assert.deepEqual(promoterDocumentFields(arabic)[0], ["الاسم واللقب", french.promoterName]);
+  assert.ok(promoterDocumentFields(arabic).some(([, value]) => value === "جامعي"));
+  assert.equal(creditDocumentFields(arabic, "ar")[3][1], french.loanPurpose);
+  assert.match(creditDocumentFields(arabic, "ar")[0][1], /د\.ت$/);
+  const annualFr = splitDocumentYearTable(documentAnnualTables(french, results.years).external);
+  const annualAr = splitDocumentYearTable(documentAnnualTables(arabic, results.years).external, "ar");
+  assert.deepEqual(annualAr.map(table => table.total.slice(1)), annualFr.map(table => table.total.slice(1)));
+  assert.deepEqual(annualAr.flatMap(table => table.head.slice(1)), annualFr.flatMap(table =>
+    table.head.slice(1).map(header => header.replace("An ", "السنة "))));
+  assert.deepEqual(documentEquipmentTable(arabic).body, documentEquipmentTable(french).body);
+});
+
+test("Les rapports bancaires bilingues éditent les mêmes montants et ratios", () => {
+  const french = generateBankingAnalysis(demoData, "fr");
+  const arabic = generateBankingAnalysis({ ...demoData, documentLanguage: "ar" });
+  const amounts = report => [...report.matchAll(/-?\d+(?:[\u00a0\u202f]\d{3})*,\d{3}(?=[\u00a0\u202f ](?:DT|TND|د\.ت))/gu)]
+    .map(match => match[0]).sort();
+  assert.ok(amounts(french).length > 10);
+  assert.deepEqual(amounts(arabic), amounts(french));
+  assert.match(arabic, /تحليل النسب المالية/);
+  assert.match(arabic, /درجة قابلية التمويل/);
+  assert.doesNotMatch(arabic, /Risque|Non calculable|Apport|En attente de données/);
 });

@@ -5,14 +5,15 @@ import { keepDocumentMeasuresTogether, needsPdfUnicode, pdfCellDirections, pdfUn
 
 export const pdfMargin = 18;
 
-export function drawDocumentTable(pdf: jsPDF, options: UserOptions) {
+export function drawDocumentTable(pdf: jsPDF, options: UserOptions, rtl = false) {
   const firstRow = options.head?.[0];
-  if (Array.isArray(firstRow) && firstRow.length >= 9) {
-    const firstYear = firstRow.findIndex(cell => typeof cell === "string" && /^Ann?(?:ée)? \d+$/iu.test(cell));
-    if (firstYear > 0 && firstRow.slice(firstYear).every(cell => typeof cell === "string" && /^Ann?(?:ée)? \d+$/iu.test(cell))) {
+  if (Array.isArray(firstRow) && firstRow.length >= 8) {
+    const isYear = (cell: unknown) => typeof cell === "string" && /^(?:Ann?(?:ée)?|السنة) \d+$/iu.test(cell);
+    const firstYear = firstRow.findIndex(isYear);
+    if (firstYear > 0 && firstRow.slice(firstYear).every(isYear)) {
       const fixed = firstRow.slice(0, firstYear).map((_, index) => index);
       const annual = firstRow.slice(firstYear).map((_, index) => firstYear + index);
-      const groupSize = Math.max(3, 8 - firstYear);
+      const groupSize = Math.max(3, Math.ceil(annual.length / Math.ceil(annual.length / (7 - firstYear))));
       let startY = options.startY;
       for (let offset = 0; offset < annual.length; offset += groupSize) {
         const columns = [...fixed, ...annual.slice(offset, offset + groupSize)];
@@ -25,20 +26,31 @@ export function drawDocumentTable(pdf: jsPDF, options: UserOptions) {
           foot: select(options.foot),
           columnStyles: Object.fromEntries(columns.flatMap((original, index) =>
             options.columnStyles?.[original] ? [[index, options.columnStyles[original]]] : [])),
-        });
+        }, rtl);
         const rendered = pdf as jsPDF & { lastAutoTable: { finalY: number } };
         startY = rendered.lastAutoTable.finalY + 4;
       }
       return;
     }
   }
+  const columnCount = Array.isArray(firstRow) ? firstRow.length
+    : Array.isArray(options.body?.[0]) ? options.body[0].length : 0;
+  const reverseRows = (rows: UserOptions["body"]) => rows?.map(row => Array.isArray(row) ? [...row].reverse() : row);
+  const displayOptions = rtl ? {
+    ...options,
+    head: reverseRows(options.head),
+    body: reverseRows(options.body),
+    foot: reverseRows(options.foot),
+    columnStyles: Object.fromEntries(Object.entries(options.columnStyles ?? {}).map(([column, style]) =>
+      [columnCount - 1 - Number(column), style])),
+  } : options;
   autoTable(pdf, {
     theme: "striped",
     showHead: "everyPage",
     showFoot: "lastPage",
     margin: { top: 20, bottom: 20, left: pdfMargin, right: pdfMargin },
-    ...options,
-    styles: { fontSize: 9, cellPadding: 2.1, textColor: "#" + documentPalette.ink, ...options.styles },
+    ...displayOptions,
+    styles: { fontSize: 9, cellPadding: 2.1, textColor: "#" + documentPalette.ink, ...options.styles, ...(rtl ? { halign: "right" } : {}) },
     headStyles: { cellPadding: 2.4, ...options.headStyles, fillColor: "#" + documentPalette.primary, textColor: 255 },
     alternateRowStyles: { fillColor: "#" + documentPalette.tint, ...options.alternateRowStyles },
     footStyles: { fillColor: "#" + documentPalette.tint, textColor: "#" + documentPalette.ink, ...options.footStyles },
@@ -52,7 +64,8 @@ export function drawDocumentTable(pdf: jsPDF, options: UserOptions) {
         if (startsRightToLeft(text)) data.cell.styles.halign = "right";
       }
       if (data.section === "body" && /^[\s(-]*\d[\d\s.,%)]*$/.test(text)) data.cell.styles.halign = "right";
-      if (data.section === "body" && /^(?:total\b|résultat net\b|charges retenues\b)/iu.test(String(data.row.cells[0]?.text[0]))) {
+      const label = String(data.row.cells[rtl ? columnCount - 1 : 0]?.text[0]);
+      if (data.section === "body" && /^(?:total\b|résultat net\b|charges retenues\b|إجمالي|النتيجة الصافية|الأعباء المعتمدة)/iu.test(label)) {
         data.cell.styles.fillColor = "#" + documentPalette.tint;
         if (data.cell.styles.font !== pdfUnicodeFamily) data.cell.styles.fontStyle = "bold";
       }

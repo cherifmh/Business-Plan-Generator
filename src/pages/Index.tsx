@@ -1,4 +1,6 @@
 import { initialData } from "@/data/initialData";
+import { createDemoProject } from "@/data/demoData";
+import { useFixedText, useLanguage, useMessages } from "@/i18n/languageContext";
 import { createProjectBackup } from "@/data/projectModel";
 import { lazy, Suspense, useEffect, useRef, useState } from "react";
 import { ArrowLeft, Loader2 } from "lucide-react";
@@ -29,12 +31,12 @@ function readDraft(): DraftOverview | null {
       if (!data || Array.isArray(data) || typeof data !== "object") throw new Error("Format du brouillon");
       const step = record.step ?? readProjectStep();
       const savedAt = new Date(record.exportedAt);
-      const title = typeof data.projectTitle === "string" && data.projectTitle.trim() ? data.projectTitle : "Dossier sans titre";
+      const title = typeof data.projectTitle === "string" ? data.projectTitle : "";
       const cost = data.investmentCost || calculateFinancialPlan(data).uses;
       return { title, step, cost, loan: data.loanAmount || data.bankLoan,
-        savedAt: Number.isNaN(savedAt.getTime()) ? undefined : savedAt.toLocaleDateString("fr-TN", { day: "numeric", month: "short", year: "numeric" }) };
+        savedAt: Number.isNaN(savedAt.getTime()) ? undefined : savedAt.toISOString() };
     } catch {
-      return { title: "Brouillon à récupérer", step: 1, damaged: true };
+      return { title: "", step: 1, damaged: true };
     }
   } catch {
     return null;
@@ -46,7 +48,8 @@ function sessionFlag(name: string) {
 }
 
 function Loading() {
-  return <div className="bpg-loading" role="status"><Loader2 className="animate-spin" size={20} /> Chargement…</div>;
+  const localized = useMessages();
+  return <div className="bpg-loading" role="status"><Loader2 className="animate-spin" size={20} /> {localized("index_chargement")}</div>;
 }
 
 const panelTitles: Record<Panel, string> = {
@@ -55,6 +58,9 @@ const panelTitles: Record<Panel, string> = {
 };
 
 export default function Index() {
+  const localized = useMessages();
+  const { language } = useLanguage();
+  const fixedText = useFixedText();
   const [showForm, setShowForm] = useState(() => sessionFlag("bpg_show_form") && !readDraft()?.damaged);
   const [demo, setDemo] = useState(() => sessionFlag("bpg_demo_mode"));
   const [imported, setImported] = useState<ImportedProject>();
@@ -98,7 +104,10 @@ export default function Index() {
     if (mode !== "resume") saveProjectStep(1, mode === "demo");
     setPanel(null);
     setFile(null);
-    setImported(project);
+    setImported(project ?? (mode === "new" || mode === "demo" ? {
+      data: mode === "demo" ? createDemoProject(language) : { ...initialData, documentLanguage: language },
+      auditReport: null,
+    } : undefined));
     setDemo(mode === "demo");
     setFormKey(key => key + 1);
     setShowForm(true);
@@ -110,7 +119,7 @@ export default function Index() {
     else openForm("new");
   };
 
-  const replaceDraft = () => openForm("new", { data: initialData, auditReport: null });
+  const replaceDraft = () => openForm("new");
 
   const keepRawDraft = () => {
     try {
@@ -127,7 +136,7 @@ export default function Index() {
       link.download = "brouillon-a-recuperer.json";
       link.click();
       window.setTimeout(() => URL.revokeObjectURL(url), 1000);
-    } catch { toast.error("La copie du brouillon est indisponible."); }
+    } catch { toast.error(localized("index_la_copie_du_brouillon_est_indisponible")); }
   };
 
   const openFile = () => { setPanel(null); input.current?.click(); };
@@ -137,21 +146,21 @@ export default function Index() {
     try {
       const { exportBusinessPlan } = await import("@/utils/exportDocument");
       await exportBusinessPlan(data, format, auditReport);
-      toast.success(`Dossier exporté en ${formatName}.`);
+      toast.success(localized("index_dossier_exporte_en_v1", { v1: fixedText(formatName) }));
     } catch {
-      toast.error(format === "pdf" ? "La création du PDF modifiable a échoué. Utilisez le bouton JSON pour conserver toutes vos données." : `L’export en ${formatName} a échoué. Votre dossier reste ouvert.`);
+      toast.error(format === "pdf" ? localized("index_la_creation_du_pdf_modifiable_a_echoue_utilise") : localized("index_l_export_en_v1_a_echoue_votre_dossier_reste_ou", { v1: formatName }));
     } finally { setExporting(null); }
   };
 
   return <div className="bpg-page">
-    <a className="bpg-skip" href="#bpg-main">Aller au contenu</a>
+    <a className="bpg-skip" href="#bpg-main">{localized("index_aller_au_contenu")}</a>
     <Header onHomeClick={home} home={!showForm} onGuide={() => setPanel("guide")} onHelp={() => setPanel("help")} />
-    <input hidden type="file" ref={input} accept=".json,.pdf,application/json,application/pdf" aria-label="Choisir un dossier PDF ou JSON" onChange={event => {
+    <input hidden type="file" ref={input} accept=".json,.pdf,application/json,application/pdf" aria-label={localized("index_choisir_un_dossier_pdf_ou_json")} onChange={event => {
       setFile(event.target.files?.[0] ?? null);
       event.target.value = "";
     }} />
     {showForm ? <main id="bpg-main" className="bpg-editor">
-      <button type="button" className="bpg-back" onClick={home}><ArrowLeft size={16} /> Retour à l’accueil</button>
+      <button type="button" className="bpg-back" onClick={home}><ArrowLeft data-directional="" size={16} /> {localized("index_retour_a_l_accueil")}</button>
       <Suspense fallback={<Loading />}>
         <BusinessPlanForm key={formKey} onExport={handleExport} isExporting={exporting} initialValues={imported?.data}
           initialAuditReport={imported?.auditReport} isDemoMode={demo} onExitDemoMode={home}
@@ -162,27 +171,27 @@ export default function Index() {
       <Features hasDraft={Boolean(draft)} onOpen={openFile} onCreate={startNew} onDemo={() => openForm("demo")}
         onPrivacy={() => setPanel("privacy")} onHelp={() => setPanel("help")} />
       {recoveries.length > 0 && <section className="my-5 rounded-lg border p-4">
-        <h2 className="font-semibold">Versions de brouillon à récupérer</h2>
-        <p className="text-sm">Ces copies ont été mises de côté lors d’une fermeture rapide ou d’une modification concurrente. Vérifiez la copie avant de remplacer le brouillon actif.</p>
+        <h2 className="font-semibold">{localized("index_versions_de_brouillon_a_recuperer")}</h2>
+        <p className="text-sm">{localized("index_ces_copies_ont_ete_mises_de_cote_lors_d_une_fe")}</p>
         {recoveries.map(({ raw, savedAt, id }, index) => <Button key={id} variant="outline" className="m-1" onClick={() =>
           setFile(new File([raw], `Copie de brouillon ${index + 1}.json`, { type: "application/json" }))
-        }>Vérifier la copie {index + 1} · {new Date(savedAt).toLocaleString("fr-TN")}</Button>)}
+        }>{localized("index_verifier_la_copie")} {index + 1} · {new Date(savedAt).toLocaleString(language === "ar" ? "ar-TN-u-nu-latn" : "fr-TN")}</Button>)}
       </section>}
     </main>}
     {file && <Suspense fallback={<Loading />}><ProjectImportDialog file={file} onClose={() => setFile(null)} onConfirm={project => openForm("import", project)} /></Suspense>}
     <Dialog open={panel !== null} onOpenChange={open => { if (!open) setPanel(null); }}>
       <DialogContent className="max-w-lg max-h-[85dvh] overflow-auto">
         <DialogHeader><DialogTitle>{panel && panelTitles[panel]}</DialogTitle>
-          <DialogDescription>{panel === "new" ? "Un brouillon est déjà enregistré sur cet appareil." : panel === "privacy" ? "Où se trouvent les données de votre dossier ?" : panel === "recovery" ? "Le navigateur ne peut pas lire le contenu de ce brouillon." : panel === "help" ? "Choisissez le fichier que vous aviez conservé lors de l’export." : "Du projet au dossier de financement BTS."}</DialogDescription>
+          <DialogDescription>{panel === "new" ? localized("index_un_brouillon_est_deja_enregistre_sur_cet_appar") : panel === "privacy" ? localized("index_ou_se_trouvent_les_donnees_de_votre_dossier") : panel === "recovery" ? localized("index_le_navigateur_ne_peut_pas_lire_le_contenu_de_c") : panel === "help" ? localized("index_choisissez_le_fichier_que_vous_aviez_conserve") : localized("index_du_projet_au_dossier_de_financement_bts")}</DialogDescription>
         </DialogHeader>
         <div className="bpg-guide-content">
-          {panel === "guide" && <><ol><li><strong>Décrivez le projet et votre parcours.</strong> Les dix rubriques sont accessibles dans l’ordre qui vous convient.</li><li><strong>Renseignez les hypothèses.</strong> Détaillez l’objet du crédit, le fonds de roulement, les investissements, les ventes et les charges.</li><li><strong>Relisez et exportez.</strong> Vérifiez les montants et les textes proposés avant de télécharger le dossier. Conservez une copie JSON pour vos prochaines modifications.</li></ol>{!showForm && <Button variant="outline" onClick={() => openForm("demo")}>Explorer un exemple</Button>}</>}
-          {panel === "help" && <><p>Un fichier JSON de la plateforme permet de retrouver les champs du projet. Un PDF peut aussi contenir les données du dossier en pièce jointe.</p><p>Après la lecture du fichier, vérifiez l’aperçu et confirmez le chargement. Pour un PDF ancien sans données intégrées, l’écran de reprise indique les éléments récupérables.</p><p lang="ar" dir="rtl">لاستئناف ملف سابق، اختر ملف PDF أو JSON، ثم راجع المعلومات المسترجعة قبل تأكيد فتح الملف.</p><Button onClick={openFile}>Choisir un PDF ou un JSON</Button></>}
-          {panel === "privacy" && <><p>Le brouillon est enregistré dans le stockage de ce navigateur. Exportez une copie JSON avant de changer d’appareil ou d’effacer les données du navigateur.</p><p>La génération locale traite le texte sur l’appareil. Si vous choisissez un fournisseur d’IA en ligne, les informations nécessaires à la rédaction sont transmises à ce fournisseur.</p></>}
-          {panel === "new" && <><p>Le nouveau dossier remplacera le brouillon local. Téléchargez une copie pour pouvoir y revenir.</p><Button variant="outline" onClick={keepRawDraft}>Télécharger une copie JSON</Button></>}
-          {panel === "recovery" && <><p>Téléchargez une copie du contenu enregistré, puis ouvrez un fichier PDF ou JSON de votre projet.</p><Button variant="outline" onClick={keepRawDraft}>Télécharger le brouillon brut</Button><Button onClick={openFile}>Ouvrir un autre fichier</Button></>}
+          {panel === "guide" && <><ol><li><strong>{localized("index_decrivez_le_projet_et_votre_parcours")}</strong> {localized("index_les_dix_rubriques_sont_accessibles_dans_l_ordr")}</li><li><strong>{localized("index_renseignez_les_hypotheses")}</strong> {localized("index_detaillez_l_objet_du_credit_le_fonds_de_roulem")}</li><li><strong>{localized("index_relisez_et_exportez")}</strong> {localized("index_verifiez_les_montants_et_les_textes_proposes_a")}</li></ol>{!showForm && <Button variant="outline" onClick={() => openForm("demo")}>{localized("index_explorer_un_exemple")}</Button>}</>}
+          {panel === "help" && <><p>{localized("index_un_fichier_json_de_la_plateforme_permet_de_ret")}</p><p>{localized("index_apres_la_lecture_du_fichier_verifiez_l_apercu")}</p><p lang="ar" dir="rtl">{localized("index_pdf_json")}</p><Button onClick={openFile}>{localized("index_choisir_un_pdf_ou_un_json")}</Button></>}
+          {panel === "privacy" && <><p>{localized("index_le_brouillon_est_enregistre_dans_le_stockage_d")}</p><p>{localized("index_la_generation_locale_traite_le_texte_sur_l_app")}</p></>}
+          {panel === "new" && <><p>{localized("index_le_nouveau_dossier_remplacera_le_brouillon_loc")}</p><Button variant="outline" onClick={keepRawDraft}>{localized("index_telecharger_une_copie_json")}</Button></>}
+          {panel === "recovery" && <><p>{localized("index_telechargez_une_copie_du_contenu_enregistre_pu")}</p><Button variant="outline" onClick={keepRawDraft}>{localized("index_telecharger_le_brouillon_brut")}</Button><Button onClick={openFile}>{localized("index_ouvrir_un_autre_fichier")}</Button></>}
         </div>
-        {panel === "new" && <DialogFooter><Button variant="outline" onClick={() => setPanel(null)}>Garder mon brouillon</Button><Button onClick={replaceDraft}>Remplacer et créer</Button></DialogFooter>}
+        {panel === "new" && <DialogFooter><Button variant="outline" onClick={() => setPanel(null)}>{localized("index_garder_mon_brouillon")}</Button><Button onClick={replaceDraft}>{localized("index_remplacer_et_creer")}</Button></DialogFooter>}
       </DialogContent>
     </Dialog>
   </div>;

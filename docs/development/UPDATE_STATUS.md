@@ -191,3 +191,65 @@ Trois commits locaux isolent les fichiers qui ne faisaient pas partie des modifi
 Le commit `fa88551` rétablit une page de garde dédiée dans le PDF de présentation, le PDF modifiable et Word. Les légendes entrent dans la zone de capture. Les graphiques conservent leurs proportions et utilisent une image opaque dans le PDF, ce qui corrige l’affichage déformé observé dans Poppler.
 
 Les fichiers Atlas, le dossier à dix exercices et le comparatif de `.tmp-documentaire/livraison/` ont été régénérés. Le contrôle des fichiers confirme quatre graphiques dans chacun des PDF et Word. Le PDF Atlas modifiable pèse 256 259 octets. Le PDF de présentation compte 12 pages et le Word rendu natif 11. Les pages de garde et les graphiques d’Atlas ont été relus dans les rendus finaux. Les preuves sont dans `Verification_couverture_graphiques.json`. Tests Node 217/217, typage et build de production réussis, ESLint avec trois avertissements préexistants.
+
+## Internationalisation français-arabe
+
+Branche `codex/bts-local`, référence initiale `4b35097`. Les fichiers de guides et les captures préexistants hors suivi restent hors du chantier.
+
+### Interface, navigation et formats de dossier
+
+Les préférences d’interface et de rédaction sont indépendantes. `src/i18n` regroupe les couples de libellés, le glossaire métier, les catégories d’amortissement et le contexte React. Le document HTML suit la direction de l’interface. Les champs libres suivent leur contenu. Les champs monétaires normalisent les chiffres orientaux lors de la saisie et gardent la valeur canonique. Les paramètres de calcul et les codes de listes restent identiques. Les historiques JSON sans préférence s’ouvrent en français pour la rédaction. Le lecteur partagé restaure les préférences du dossier et l’historique des traductions dans les reprises structurées, y compris celles des PDF modifiables.
+
+Les dix rubriques et l’accueil ont été contrôlés dans Chrome aux largeurs 320, 360, 390, 768 et 1440 px, soit 110 combinaisons écran et langue sans débordement horizontal global au premier passage complet. Le même parcours a conservé un texte mixte lors des quatre combinaisons de langue et après rechargement. Captures et relevés locaux dans `.tmp-audit-post/i18n-proof/`.
+
+### Rédaction et traduction des textes
+
+Le catalogue commun passe à la version 4. La requête conserve la langue de rédaction ainsi que celle de la question complémentaire. La mise en cache tient compte de ces paramètres. Le choix de traduire passe par le consentement et la comparaison avec le texte source, qui est conservé après acceptation. La sauvegarde inclut le texte accepté et indique les versions qui diffèrent du champ courant. Avant export, les rubriques à vérifier sont signalées par détection d’écriture dominante. Les contrôles prennent en charge les chiffres orientaux et renforcent la distinction entre conclusion du promoteur et avis du conseiller. Les essais reproductibles utilisent des réponses simulées.
+
+La terminologie « contribution personnelle », « fonds de roulement » et « besoin en fonds de roulement » conserve trois notions distinctes. Les libellés fiscaux arabes retenus suivent l’usage du ministère tunisien des Finances. Le formulaire de crédit sur l’honneur de la BTS utilise « رأس المال المتداول ». Le libellé « سنة الاستقرار » pour l’année de croisière reste à valider avec le conseiller.
+
+Sources terminologiques.
+- [Ministère des Finances tunisien, terminologie de l’assiette de la TVA](https://www.finances.gov.tn/ar/node/884)
+- [BTS Bank, formulaire de crédit sur l’honneur](https://www.bts.com.tn/credit-h)
+
+### Exemples rédactionnels sur le dossier fictif Atlas
+
+**Conclusion générale · français.** Nous souhaitons développer un atelier qui fabrique du mobilier sur mesure pour les particuliers et les commerces de proximité. Notre expérience de la menuiserie et notre préparation de l’atelier soutiennent la mise en œuvre du projet.
+
+Nous utiliserons le financement sollicité pour équiper l’atelier et couvrir les besoins du démarrage. Nous vérifierons nos hypothèses commerciales à partir des devis et des commandes, puis ajusterons l’organisation de l’atelier à la demande observée.
+
+**الخاتمة العامة · العربية.** نسعى إلى تطوير ورشة تصنع الأثاث حسب الطلب للأفراد والمحلات التجارية في المنطقة. وتدعم خبرتنا في النجارة واستعدادنا لتجهيز الورشة تنفيذ مشروعنا.
+
+سنخصص التمويل المطلوب لتجهيز الورشة وتغطية احتياجات الانطلاق. وسنتحقق من فرضياتنا التجارية اعتماداً على عروض الأسعار والطلبيات، ثم نكيّف تنظيم الورشة مع الطلب الفعلي.
+
+**Avis du conseiller · français.** Le projet de menuiserie sur mesure s’appuie sur l’expérience de la promotrice et sur une offre ciblée. La prévision de chiffre d’affaires de 121 000 TND en année 1 dépend de la confirmation des commandes prises en compte.
+
+Les besoins et les ressources s’équilibrent à 75 000 TND. En année 1, la capacité d’autofinancement prévisionnelle de 37 183,058 TND doit être appréciée au regard de l’annuité de 11 952,852 TND et du calendrier d’encaissement des ventes.
+
+Un avis favorable sous réserves peut être formulé sur le financement demandé de 60 000 TND, sous réserve de confirmer les devis, le carnet de commandes et les délais de règlement.
+
+**رأي المستشار · العربية.** يستند مشروع النجارة حسب الطلب إلى خبرة الباعثة وعرض موجّه للحرفاء المحليين. ويتوقف بلوغ رقم المعاملات المتوقع وقدره 121 000 د.ت في السنة 1 على تأكيد الطلبيات المعتمدة في التوقعات.
+
+تتوازن احتياجات التمويل وموارده عند 75 000 د.ت. وتُقدّر القدرة على التمويل الذاتي في السنة 1 بـ37 183,058 د.ت، وتُقيّم بالنظر إلى القسط السنوي البالغ 11 952,852 د.ت وآجال استخلاص المبيعات.
+
+يمكن إبداء رأي إيجابي بخصوص التمويل المطلوب وقدره 60 000 د.ت، شريطة التأكد من عروض الأسعار والطلبيات وآجال السداد والاستخلاص.
+
+Ces exemples ont été rédigés localement à partir du dossier fictif et des résultats du moteur. La recette IA utilise des simulations déterministes.
+
+### Mesures locales
+
+Le catalogue d’interface compte 832 couples de libellés et 31673 octets gzip en source. La police DejaVu Sans existante fait 756 072 octets et reste chargée pour les éditions Unicode concernées. Les 24 requêtes de reformulation comparées à partir des mêmes notes contiennent 12 704 caractères de contexte par langue. Les consignes totalisent 30 072 caractères en français et 31 767 en arabe. Ces métriques portent sur les caractères. Le décompte de jetons fournisseur varie selon le modèle. Données détaillées dans `.tmp-audit-post/i18n-proof/metrics.json`.
+
+### Éditions documentaires et clôture technique
+
+Le socle de rédaction et de sauvegarde est au commit `332db11`. Les générateurs `exportDocument.ts`, `documentData.ts`, `documentPdf.ts` et `documentWord.ts` partagent leur préparation bilingue. Le rapport bancaire suit la langue du dossier à l’export et conserve la langue des rapports enregistrés. La police Unicode et les retours bidirectionnels sont partagés entre les éditions concernées.
+
+Le lot local `.tmp-documentaire/i18n-references/Exemples_Atelier_Atlas_fr_ar.zip` contient neuf éditions, dont un PDF à contenu mixte. Les PDF monolingues ont 12 pages en français et 13 en arabe. Les deux Word rendus dans Microsoft Word ont 11 pages. Les deux rapports bancaires ont 3 pages. Les Word contiennent 122 valeurs identiques au millime et les plans de référence contiennent quatre graphiques. Dans chaque langue, le PDF de présentation et le PDF modifiable ont le même rendu. La pièce jointe du modifiable restitue le dossier et sa préférence.
+
+En Chrome, un montant saisi sous la forme « ١٢٣٤٥٫٦٧٨ » a été enregistré à 12 345,678 dans les deux champs du crédit. La fenêtre de consentement de traduction, l’avertissement avant l’export d’un contenu mixte et l’ouverture RTL de l’analyse bancaire ont été vérifiés. Les captures sont dans `.tmp-audit-post/i18n-proof/` et le détail des interactions dans `interaction.json`.
+
+Les tests automatisés incluent l’égalité des valeurs sur les quatre configurations linguistiques, la restauration structurée, l’interpolation des dictionnaires, la conclusion et l’avis bilingues simulés, les mots et chiffres arabes correspondant à des quantités, et le rejet d’une traduction qui altère un montant. Les PDF simples historiques continuent d’utiliser la reprise existante. Les fournisseurs IA réels, les autres lecteurs Word et le téléphone physique restent hors de la recette exécutée.
+
+Reprise recommandée avec Sol High pour les retours métier. Soumettre au conseiller le terme « سنة الاستقرار » pour l’année de croisière et le registre documentaire arabe. Les simulations et les rendus servent de base à cette validation métier. La remise est locale.
+
+Vérifications de livraison. 225 tests Node réussis, TypeScript validé et ESLint sans erreur avec trois avertissements Fast Refresh préexistants. Le build normal et le build legacy sans rédaction assistée ont abouti. La mesure Chrome sur vingt changements d’interface donne 33,35 ms de médiane jusqu’à deux trames après le changement, sur ce poste. L’archive de référence pèse environ 1,61 Mo.

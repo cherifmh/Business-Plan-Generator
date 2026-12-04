@@ -1,3 +1,5 @@
+import { documentTranslator, type DocumentTranslator } from "@/i18n/documentMessages";
+import { projectLanguage, type Language } from "@/i18n/language";
 import type { BusinessPlanData, OperatingResults } from "@/types/businessPlan";
 import { formatRate, getAmortizationCategory } from "@/data/amortizationCategories";
 import {
@@ -18,15 +20,18 @@ export const documentPalette = {
   line: "D6DED4",
 };
 
-export const formatAmount = (value: number | undefined): string => {
-  if (value === undefined || !Number.isFinite(value)) return "Non calculable";
+export const formatAmount = (value: number | undefined, language: Language = "fr"): string => {
+  const t = documentTranslator(language);
+  if (value === undefined || !Number.isFinite(value)) return t("notCalculable");
   const sign = value < 0 ? "-" : "";
   const [integerPart, decimalPart] = Math.abs(value).toFixed(3).split(".");
   return sign + integerPart.replace(/\B(?=(\d{3})+(?!\d))/g, "\u00a0") + "." + decimalPart;
 };
 
-export const formatCurrency = (value: number | undefined): string =>
-  value === undefined || !Number.isFinite(value) ? "Non calculable" : formatAmount(value) + " TND";
+export const formatCurrency = (value: number | undefined, language: Language = "fr"): string => {
+  const t = documentTranslator(language);
+  return value === undefined || !Number.isFinite(value) ? t("notCalculable") : formatAmount(value, language) + t("currency");
+};
 
 export interface DocumentChargeTable {
   title: string;
@@ -41,12 +46,15 @@ export function documentChargeTables(
   years: OperatingResults["years"],
   adjustments: ReturnType<typeof manualCostReconciliation>,
 ): DocumentChargeTable[] {
+  const language = projectLanguage(data.documentLanguage);
+  const t = documentTranslator(language);
+  const amount = (value: number | undefined) => formatAmount(value, language);
   const titles = {
-    materials: "8.2 Achats de matières premières et consommations (TND)",
-    personnel: "8.3 Charges de personnel et cotisations (TND)",
+    materials: t("materialsHeading"),
+    personnel: t("personnelHeading"),
   };
   const tables: DocumentChargeTable[] = [];
-  const yearHeaders = ["Désignation", ...years.map((_, index) => "An " + (index + 1))];
+  const yearHeaders = [t("description"), ...years.map((_, index) => t("yearPrefix") + (index + 1))];
   const proportional = (
     title: string,
     field: "materialsCost" | "personnelCost",
@@ -55,15 +63,15 @@ export function documentChargeTables(
   ): DocumentChargeTable => ({
     title,
     note: field === "personnelCost"
-      ? "Budget global de charges de personnel établi en proportion du chiffre d’affaires prévisionnel."
-      : "Budget des matières et consommations établi en proportion du chiffre d’affaires prévisionnel.",
-    head: ["Exercice", "CA de référence (TND)", "Taux (%)", "Base (TND)", "Ajustement (TND)", "Retenu (TND)"],
+      ? t("personnelBasis")
+      : t("materialBasis"),
+    head: [t("financialYear"), t("referenceTurnover"), t("pctRate"), t("basis"), t("adjustment"), t("retained")],
     body: years.map((year, index) => {
       const adjustment = adjustments.find(row => row.year === index + 1 && row.label === label);
       const retained = year[field];
-      return ["An " + (index + 1), formatAmount(year.chargeTurnoverBasis), formatAmount(rate),
-        formatAmount(adjustment?.baseline ?? retained), adjustment ? formatAmount(adjustment.difference) : "—",
-        formatAmount(retained)];
+      return [t("yearPrefix") + (index + 1), amount(year.chargeTurnoverBasis), amount(rate),
+        amount(adjustment?.baseline ?? retained), adjustment ? amount(adjustment.difference) : "—",
+        amount(retained)];
     }),
   });
   if (isRawMaterialsLineIgnored(data)) {
@@ -74,9 +82,9 @@ export function documentChargeTables(
       tables.push({
         title: titles.materials,
         head: yearHeaders,
-        body: materials.map(item => [item.name || "Matière sans désignation",
-          ...years.map((_, index) => formatAmount(rawMaterialLineCost(item, expensesGrowthFactor(data, index))))]),
-        total: ["Charges retenues", ...years.map(year => formatAmount(year.materialsCost))],
+        body: materials.map(item => [item.name || t("materialUnnamed"),
+          ...years.map((_, index) => amount(rawMaterialLineCost(item, expensesGrowthFactor(data, index))))]),
+        total: [t("retainedCharges"), ...years.map(year => amount(year.materialsCost))],
       });
     }
   }
@@ -89,14 +97,14 @@ export function documentChargeTables(
     if (personnel.length || years.some(year => year.personnelCost) || adjustments.some(row => row.label === "Charges de personnel")) {
       tables.push({
         title: titles.personnel,
-        note: activeYears.includes(false) ? "Les tirets signalent les exercices ou postes sans charge salariale détaillée applicable." : undefined,
+        note: activeYears.includes(false) ? t("salaryDashes") : undefined,
         head: yearHeaders,
-        body: activeYears.includes(true) ? personnel.map(item => [item.position || "Poste sans désignation",
+        body: activeYears.includes(true) ? personnel.map(item => [item.position || t("positionUnnamed"),
           ...years.map((_, index) => {
             const cost = activeYears[index] ? personnelLineCost(item, index + 1, expensesGrowthFactor(data, index), data) : null;
-            return cost === null ? "—" : formatAmount(cost);
+            return cost === null ? "—" : amount(cost);
           })]) : [],
-        total: ["Charges retenues", ...years.map(year => formatAmount(year.personnelCost))],
+        total: [t("retainedCharges"), ...years.map(year => amount(year.personnelCost))],
       });
     }
   }
@@ -104,62 +112,77 @@ export function documentChargeTables(
 }
 
 export function promoterDocumentFields(data: BusinessPlanData): [string, string | undefined][] {
+  const t = documentTranslator(projectLanguage(data.documentLanguage));
+  const choices: Record<string, Parameters<DocumentTranslator>[0]> = {
+    universitaire: "university", formation_professionnelle: "vocational",
+    secondaire: "secondary", primaire: "primary", autres: "otherEducation",
+    celibataire: "single", marie: "married", veuf: "widowed", divorce: "divorced",
+    accompli: "served", non_accompli: "notServed", non_obligatoire: "exemptService",
+    propriete: "ownerHousing", location: "rentedHousing", famille: "familyHousing",
+  };
+  const choice = (value: string) => Object.prototype.hasOwnProperty.call(choices, value) ? t(choices[value]) : value;
   return [
-    ["Nom et prénom", data.promoterName],
-    ["Date et lieu de naissance", [data.promoterBirthDate, data.promoterBirthPlace].filter(Boolean).join(" à ")],
-    ["Numéro CIN", data.promoterCin],
-    ["Délivrée le", data.promoterCinDate],
-    ["Adresse", data.promoterAddress],
-    ["Téléphone", data.promoterPhone],
-    ["Email", data.promoterEmail],
-    ["Niveau d’instruction", data.promoterEducationLevel],
-    ["Diplôme principal", data.promoterDiploma],
-    ["Situation familiale", data.promoterMaritalStatus],
-    ["Service militaire", data.promoterMilitaryService],
-    ["Logement", data.promoterHousingStatus],
+    [t("name"), data.promoterName],
+    [t("birth"), [data.promoterBirthDate, data.promoterBirthPlace].filter(Boolean).join(t("birthLink"))],
+    [t("cin"), data.promoterCin],
+    [t("cinDate"), data.promoterCinDate],
+    [t("address"), data.promoterAddress],
+    [t("phone"), data.promoterPhone],
+    [t("email"), data.promoterEmail],
+    [t("education"), choice(data.promoterEducationLevel)],
+    [t("mainDegree"), data.promoterDiploma],
+    [t("maritalStatus"), choice(data.promoterMaritalStatus)],
+    [t("militaryService"), choice(data.promoterMilitaryService)],
+    [t("housing"), choice(data.promoterHousingStatus)],
   ];
 }
 
 export function documentEquipmentTable(data: BusinessPlanData): DocumentChargeTable {
+  const language = projectLanguage(data.documentLanguage);
+  const t = documentTranslator(language);
+  const amount = (value: number | undefined) => formatAmount(value, language);
   return {
-    title: "6.1 Nouveaux équipements (TND)",
-    head: ["Désignation", "Prix unit. HTVA", "Qté", "Taux TVA", "TVA totale", "Total TTC"],
+    title: t("equipmentHeading"),
+    head: [t("description"), t("unitPrice"), t("quantity"), t("vatRate"), t("vatTotal"), t("grossTotal")],
     body: (data.equipments ?? []).map(item => {
       const amounts = equipmentLineAmounts(item);
       const rate = item.tvaRate;
       return [
-        item.name || "Équipement sans désignation",
-        formatAmount(amounts.unitHT ?? undefined),
-        item.quantity != null && Number.isFinite(item.quantity) && item.quantity > 0 ? String(item.quantity) : "À compléter",
-        rate != null && Number.isFinite(rate) && rate >= 0 ? rate + " %" : "À compléter",
-        formatAmount(amounts.totalTVA ?? undefined),
-        formatAmount(amounts.totalTTC ?? undefined),
+        item.name || t("equipmentUnnamed"),
+        amount(amounts.unitHT ?? undefined),
+        item.quantity != null && Number.isFinite(item.quantity) && item.quantity > 0 ? String(item.quantity) : t("toComplete"),
+        rate != null && Number.isFinite(rate) && rate >= 0 ? rate + " %" : t("toComplete"),
+        amount(amounts.totalTVA ?? undefined),
+        amount(amounts.totalTTC ?? undefined),
       ];
     }),
   };
 }
 
 export function documentOperatingTables(data: BusinessPlanData, results: OperatingResults): DocumentChargeTable[] {
-  const title = "8.8 Tableau d’exploitation prévisionnel (TND)";
+  const language = projectLanguage(data.documentLanguage);
+  const t = documentTranslator(language);
+  const amount = (value: number | undefined) => formatAmount(value, language);
+  const title = t("operatingHeading");
   const rows: [string, (year: OperatingResults["years"][number]) => string][] = [
-    ["Chiffre d’affaires", year => formatAmount(year.turnover)],
-    ["Achats de matières premières", year => "(" + formatAmount(year.materialsCost) + ")"],
-    ["Charges de personnel", year => "(" + formatAmount(year.personnelCost) + ")"],
-    ["Services extérieurs", year => "(" + formatAmount(year.servicesExterieursTotal) + ")"],
-    ["Autres services extérieurs", year => "(" + formatAmount(year.autresServicesExterieursTotal) + ")"],
-    ["Amortissements", year => "(" + formatAmount(year.amortization) + ")"],
-    ["Charges financières", year => "(" + formatAmount(year.financialCharges) + ")"],
-    ["Total des charges", year => "(" + formatAmount(year.totalExpenses) + ")"],
-    ["Résultat avant impôt", year => formatAmount(year.preTaxIncome)],
-    ["Impôts et fiscalité", year => "(" + formatAmount(year.totalTaxes) + ")"],
-    ["Résultat net", year => formatAmount(year.netResult)],
-    ["Variation du BFR", year => formatAmount(year.variationBFR)],
-    ["Investissement initial (flux)", year => formatAmount(year.initialInvestment)],
-    ["Flux net de trésorerie", year => formatAmount(year.netCashFlow)],
-    ["Taux d’actualisation", () => (data.discountRate ?? 12) + " %"],
-    ["Flux actualisé", year => formatAmount(year.discountedCashFlow)],
-    ["Cumul des flux actualisés", year => formatAmount(year.cumulativeDiscountedCashFlow)],
-    ["Capacité d’autofinancement (CAF)", year => formatAmount(year.cashFlow)],
+    [t("turnover"), year => amount(year.turnover)],
+    [t("rawPurchases"), year => "(" + amount(year.materialsCost) + ")"],
+    [t("personnel"), year => "(" + amount(year.personnelCost) + ")"],
+    [t("external"), year => "(" + amount(year.servicesExterieursTotal) + ")"],
+    [t("otherExternal"), year => "(" + amount(year.autresServicesExterieursTotal) + ")"],
+    [t("amortization"), year => "(" + amount(year.amortization) + ")"],
+    [t("financial"), year => "(" + amount(year.financialCharges) + ")"],
+    [t("totalCharges"), year => "(" + amount(year.totalExpenses) + ")"],
+    [t("preTax"), year => amount(year.preTaxIncome)],
+    [t("taxes"), year => "(" + amount(year.totalTaxes) + ")"],
+    [t("net"), year => amount(year.netResult)],
+    [t("workingCapitalChange"), year => amount(year.variationBFR)],
+    [t("initialInvestment"), year => amount(year.initialInvestment)],
+    [t("cashNet"), year => amount(year.netCashFlow)],
+    [t("discountRate"), () => (data.discountRate ?? 12) + " %"],
+    [t("discountedFlow"), year => amount(year.discountedCashFlow)],
+    [t("discountedCumulative"), year => amount(year.cumulativeDiscountedCashFlow)],
+    [t("caf"), year => amount(year.cashFlow)],
   ];
   // Leave room for full millime values and repeat the same designations at the next group.
   const groupSize = Math.max(1, Math.ceil(results.years.length / Math.ceil(results.years.length / 6)));
@@ -167,8 +190,8 @@ export function documentOperatingTables(data: BusinessPlanData, results: Operati
   for (let start = 0; start < results.years.length; start += groupSize) {
     const years = results.years.slice(start, start + groupSize);
     tables.push({
-      title: start ? "Tableau d’exploitation prévisionnel, suite (TND)" : title,
-      head: ["Désignation", ...years.map((_, index) => "An " + (start + index + (data.includeYearZero ? 0 : 1)))],
+      title: start ? t("operatingContinued") : title,
+      head: [t("description"), ...years.map((_, index) => t("yearPrefix") + (start + index + (data.includeYearZero ? 0 : 1)))],
       body: rows.map(([label, get]) => [label, ...years.map(get)]),
     });
   }
@@ -176,18 +199,20 @@ export function documentOperatingTables(data: BusinessPlanData, results: Operati
 }
 
 
-export function documentAmortizationTables(results: OperatingResults, yearCount: number): DocumentChargeTable[] {
+export function documentAmortizationTables(results: OperatingResults, yearCount: number, language: Language = "fr"): DocumentChargeTable[] {
+  const t = documentTranslator(language);
+  const amount = (value: number | undefined) => formatAmount(value, language);
   if (!results.detailedAmortization.length) return [];
   const tables: DocumentChargeTable[] = [];
   const groupSize = Math.ceil(yearCount / Math.ceil(yearCount / 4));
   for (let start = 0; start < yearCount; start += groupSize) {
     const count = Math.min(groupSize, yearCount - start);
     tables.push({
-      title: start ? "Amortissements, suite (TND)" : "8.6 Tableau détaillé des amortissements (TND)",
-      head: ["Investissement", "Catégorie", "Taux", "Valeur", ...Array.from({ length: count }, (_, index) => "An " + (start + index + 1))],
+      title: start ? t("amortizationContinued") : t("amortizationHeading"),
+      head: [t("investment"), t("category"), t("rate"), t("value"), ...Array.from({ length: count }, (_, index) => t("yearPrefix") + (start + index + 1))],
       body: results.detailedAmortization.map(item => [
-        item.name, getAmortizationCategory(item.categoryId)?.id ?? "Personnalisé", formatRate(item.rate),
-        formatAmount(item.ht), ...item.yearlyValues.slice(start, start + count).map(formatAmount),
+        item.name, getAmortizationCategory(item.categoryId)?.id ?? t("custom"), formatRate(item.rate),
+        amount(item.ht), ...item.yearlyValues.slice(start, start + count).map(amount),
       ]),
     });
   }
@@ -195,46 +220,50 @@ export function documentAmortizationTables(results: OperatingResults, yearCount:
 }
 
 export function documentAnnualTables(data: BusinessPlanData, years: OperatingResults["years"]) {
-  const period = years.map((_, index) => "An " + (index + 1));
+  const language = projectLanguage(data.documentLanguage);
+  const t = documentTranslator(language);
+  const amount = (value: number | undefined) => formatAmount(value, language);
+  const period = years.map((_, index) => t("yearPrefix") + (index + 1));
   const turnover: DocumentChargeTable = {
-    title: "8.1 Chiffre d’affaires prévisionnel (TND)",
-    head: ["Désignation", ...period],
-    body: [["Chiffre d’affaires", ...years.map(year => formatAmount(year.turnover))]],
+    title: t("turnoverHeading"),
+    head: [t("description"), ...period],
+    body: [[t("turnover"), ...years.map(year => amount(year.turnover))]],
   };
   const labels: Record<string, string> = {
-    rent: "Loyer", utilities: "Énergie (eau, électricité)", maintenance: "Entretien", insurance: "Assurance",
-    fuel: "Carburant", telecom: "Télécom", advertising: "Publicité", bankFees: "Frais bancaires", other: "Divers",
+    rent: t("rent"), utilities: t("utilities"), maintenance: t("maintenance"), insurance: t("insurance"),
+    fuel: t("fuel"), telecom: t("telecom"), advertising: t("ads"), bankFees: t("bankFees"), other: t("miscellaneous"),
   };
   const external: DocumentChargeTable = {
-    title: "8.4 Charges extérieures (TND)",
-    head: ["Charge", ...period],
-    body: Object.entries(data.externalCharges ?? {}).map(([key, amount]) => [
+    title: t("externalHeading"),
+    head: [t("charge"), ...period],
+    body: Object.entries(data.externalCharges ?? {}).map(([key, chargeAmount]) => [
       labels[key] ?? key,
-      ...years.map((_, index) => formatAmount(amount * expensesGrowthFactor(data, index))),
+      ...years.map((_, index) => amount(chargeAmount * expensesGrowthFactor(data, index))),
     ]),
-    total: ["Total des charges extérieures", ...years.map(year => formatAmount(year.externalChargesTotal))],
+    total: [t("externalTotal"), ...years.map(year => amount(year.externalChargesTotal))],
   };
   const tax: DocumentChargeTable = {
-    title: "8.5 Fiscalité et taxes (TND)",
-    head: ["Désignation", ...period],
+    title: t("taxHeading"),
+    head: [t("description"), ...period],
     body: [
-      ["TCL (taxe des collectivités locales)", ...years.map(year => formatAmount(year.tcl))],
-      ["Impôt sur les sociétés", ...years.map(year => formatAmount(year.corporateTax))],
+      [t("tcl"), ...years.map(year => amount(year.tcl))],
+      [t("corporateTax"), ...years.map(year => amount(year.corporateTax))],
     ],
-    total: ["Total fiscalité", ...years.map(year => formatAmount(year.totalTaxes))],
+    total: [t("taxTotal"), ...years.map(year => amount(year.totalTaxes))],
   };
   return { turnover, external, tax };
 }
 
-export function splitDocumentYearTable(table: DocumentChargeTable): DocumentChargeTable[] {
+export function splitDocumentYearTable(table: DocumentChargeTable, language: Language = "fr"): DocumentChargeTable[] {
+  const t = documentTranslator(language);
   const periods = table.head.slice(1);
-  if (periods.length <= 7 || !periods.every(period => /^An \d+$/u.test(period))) return [table];
+  if (periods.length <= 7 || !periods.every(period => /^(?:An|السنة) \d+$/u.test(period))) return [table];
   const groupSize = Math.ceil(periods.length / Math.ceil(periods.length / 7));
   const blocks: DocumentChargeTable[] = [];
   for (let start = 0; start < periods.length; start += groupSize) {
     const select = (row: string[]) => [row[0], ...row.slice(start + 1, start + 1 + groupSize)];
     blocks.push({
-      title: start ? table.title.replace(/^\d+\.\d+\s+/u, "") + " — suite" : table.title,
+      title: start ? table.title.replace(/^\d+\.\d+\s+/u, "") + t("continued") : table.title,
       note: start ? undefined : table.note,
       head: select(table.head),
       body: table.body.map(select),

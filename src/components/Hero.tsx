@@ -1,3 +1,4 @@
+import { useFixedText, useLanguage, useMessages } from "@/i18n/languageContext";
 import { ArrowRight, BriefcaseBusiness, Calculator, FileText, Folder, LockKeyhole, UserRound } from "lucide-react";
 import { projectSteps } from "@/data/projectSteps";
 
@@ -16,34 +17,41 @@ const preparation = [
   { icon: Calculator, title: "Vos chiffres", detail: "Devis, apport personnel et montant du crédit." },
 ];
 
-const displayAmount = (amount?: number) => amount && Number.isFinite(amount)
-  ? `${amount.toLocaleString("fr-TN", { maximumFractionDigits: 3 })} TND` : "À renseigner";
 
 export function Hero({ draft, onStart }: { draft: DraftOverview | null; onStart: () => void }) {
+  const localized = useMessages();
+  const fixedText = useFixedText();
+  const { language } = useLanguage();
+  const unit = language === "ar" ? "د.ت" : "TND";
+  const savedDate = draft?.savedAt && new Date(draft.savedAt).toLocaleDateString(language === "ar" ? "ar-TN-u-ca-gregory-nu-latn" : "fr-TN", {
+    day: "numeric", month: "short", year: "numeric",
+  });
+  const displayAmount = (amount?: number) => amount && Number.isFinite(amount)
+    ? `${amount.toLocaleString("fr-TN", { maximumFractionDigits: 3 })} ${unit}` : localized("creditWorkspace_a_renseigner");
   return (
     <section className="bpg-hero" aria-labelledby="home-title">
       <div className="bpg-hero-copy">
-        <p className="bpg-eyebrow">Étude de projet BTS · Modèle détaillé</p>
-        <h1 id="home-title">{draft ? <>Votre plan d’affaires,<br /><em>étape par étape.</em></> : <>Préparez votre<br /><em>plan d’affaires.</em></>}</h1>
-        <p className="bpg-intro">Préparez votre dossier pour une demande de crédit supérieure à <strong>30 000 TND</strong>.</p>
-        <button type="button" className="bpg-primary" onClick={onStart}>{draft ? "Reprendre mon dossier" : "Créer mon dossier"}<ArrowRight size={19} /></button>
-        <p className="bpg-meta"><LockKeyhole size={15} aria-hidden="true" />{draft ? (draft.damaged ? "Brouillon à récupérer sur cet appareil" : `Enregistré sur cet appareil${draft.savedAt ? " · " + draft.savedAt : ""}`) : "Vous pouvez enregistrer votre travail et y revenir."}</p>
+        <p className="bpg-eyebrow">{localized("hero_etude_de_projet_bts_modele_detaille")}</p>
+        <h1 id="home-title">{draft ? <>{localized("hero_votre_plan_d_affaires")}<br /><em>{localized("hero_etape_par_etape")}</em></> : <>{localized("hero_preparez_votre")}<br /><em>{localized("hero_plan_d_affaires")}</em></>}</h1>
+        <p className="bpg-intro">{localized("hero_preparez_votre_dossier_pour_une_demande_de_cre")} <strong>30 000 {unit}</strong>.</p>
+        <button type="button" className="bpg-primary" onClick={onStart}>{draft ? localized("hero_reprendre_mon_dossier") : localized("hero_creer_mon_dossier")}<ArrowRight data-directional="" size={19} /></button>
+        <p className="bpg-meta"><LockKeyhole size={15} aria-hidden="true" />{draft ? (draft.damaged ? localized("draftRecover") : `${localized("draftSaved")}${savedDate ? " · " + savedDate : ""}`) : localized("hero_vous_pouvez_enregistrer_votre_travail_et_y_rev")}</p>
       </div>
       {draft ? (
-        <aside className="bpg-cover bpg-cover-draft" aria-label="Dossier en cours">
+        <aside className="bpg-cover bpg-cover-draft" aria-label={localized("hero_dossier_en_cours")}>
           <span className="bpg-cover-art" aria-hidden="true" />
           <div className="bpg-cover-content">
-            <span className="bpg-cover-label"><Folder size={16} /> Dossier en cours</span>
-            <h2>{draft.title}</h2>
-            <p>{draft.damaged ? "Lecture du brouillon à vérifier" : `Reprendre à l’étape ${draft.step} · ${projectSteps[draft.step - 1].title}`}</p>
-            <dl className="bpg-cover-stats"><div><dt>Coût du projet</dt><dd>{displayAmount(draft.cost)}</dd></div><div><dt>Crédit demandé</dt><dd>{displayAmount(draft.loan)}</dd></div></dl>
+            <span className="bpg-cover-label"><Folder size={16} /> {localized("hero_dossier_en_cours")}</span>
+            <h2 dir="auto">{draft.damaged ? localized("index_brouillon_a_recuperer") : draft.title.trim() || localized("draftUntitled")}</h2>
+            <p>{draft.damaged ? localized("hero_lecture_du_brouillon_a_verifier") : localized("hero_reprendre_a_l_etape_v1_v2", { v1: draft.step, v2: fixedText(projectSteps[draft.step - 1].title) })}</p>
+            <dl className="bpg-cover-stats"><div><dt>{localized("hero_cout_du_projet")}</dt><dd>{displayAmount(draft.cost)}</dd></div><div><dt>{localized("hero_credit_demande")}</dt><dd>{displayAmount(draft.loan)}</dd></div></dl>
           </div>
         </aside>
       ) : (
         <aside className="bpg-cover bpg-cover-first">
           <span className="bpg-cover-art" aria-hidden="true" />
-          <h2><FileText size={22} aria-hidden="true" />À préparer</h2>
-          <ul>{preparation.map(({ icon: Icon, title, detail }) => <li key={title}><Icon size={22} aria-hidden="true" /><div><strong>{title}</strong><span>{detail}</span></div></li>)}</ul>
+          <h2><FileText size={22} aria-hidden="true" />{localized("hero_a_preparer")}</h2>
+          <ul>{preparation.map(({ icon: Icon, title, detail }) => <li key={title}><Icon size={22} aria-hidden="true" /><div><strong>{fixedText(title)}</strong><span>{fixedText(detail)}</span></div></li>)}</ul>
         </aside>
       )}
     </section>

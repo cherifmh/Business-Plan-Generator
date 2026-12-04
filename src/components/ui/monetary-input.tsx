@@ -1,5 +1,6 @@
 import { useRef, useState } from "react";
 import { cn } from "@/lib/utils";
+import { normalizeDecimalDigits } from "@/i18n/language";
 
 type MonetaryInputProps = {
   placeholder?: string;
@@ -81,7 +82,7 @@ export function MonetaryInput(props: MonetaryInputProps) {
   };
 
   const handleChange = (e: React.ChangeEvent<HTMLInputElement>) => {
-    const v = e.target.value;
+    const v = normalizeDecimalDigits(e.target.value);
     // Allow: digits, one comma OR one dot, leading minus
     // Block multiple separators
     const separators = (v.match(/[.,]/g) || []).length;
@@ -95,6 +96,10 @@ export function MonetaryInput(props: MonetaryInputProps) {
 
   const handleBlur = () => {
     setFocused(false);
+    if (raw && !/\d/.test(raw)) {
+      setRaw("");
+      return;
+    }
     const parsed = parseRaw(raw);
     const clamped =
       parsed !== null && min !== undefined && parsed < min ? min
@@ -118,6 +123,7 @@ export function MonetaryInput(props: MonetaryInputProps) {
       ref={inputRef}
       id={id}
       inputMode="decimal"
+      dir="ltr"
       value={displayValue}
       onChange={handleChange}
       onFocus={handleFocus}

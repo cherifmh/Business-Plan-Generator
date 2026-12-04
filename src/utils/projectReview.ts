@@ -1,9 +1,15 @@
+import { documentTranslator } from "@/i18n/documentMessages";
+import type { Language } from "@/i18n/language";
 import type { BusinessPlanData } from "@/types/businessPlan";
 import { calculateFinancialPlan, equipmentInputsComplete } from "./financialCalculations";
 
 export const tnd = (value: number) => new Intl.NumberFormat("fr-TN", {
   maximumFractionDigits: 3,
 }).format(value).replace(/[\u202f\u00a0]/g, " ") + " TND";
+
+function localizedTnd(value: number, language: Language) {
+  return language === "fr" ? tnd(value) : tnd(value).replace(/ TND$/u, documentTranslator(language)("currency"));
+}
 
 export function workingCapitalEstimate(data: BusinessPlanData) {
   const { workingCapitalStock: stock, workingCapitalReceivables: clients, workingCapitalPayables: suppliers } = data;
@@ -41,33 +47,38 @@ export function reviewProject(data: BusinessPlanData) {
   return issues;
 }
 
-export function creditDocumentFields(data: BusinessPlanData): [string, string][] {
+export function creditDocumentFields(data: BusinessPlanData, language: Language = "fr"): [string, string][] {
+  const t = documentTranslator(language);
+  const currency = (value: number) => localizedTnd(value, language);
   return [
-    ["Montant du crédit sollicité", tnd(data.loanAmount)],
-    ["Durée du crédit", data.loanDuration + " mois"],
-    ["Taux annuel retenu", data.loanInterestRate + " %"],
-    ["Objet du crédit", data.loanPurpose || "À compléter"],
-    ...(data.loanForEquipment == null ? [] : [["Part du crédit pour les équipements", tnd(data.loanForEquipment)] as [string, string]]),
-    ...(data.loanForWorkingCapital == null ? [] : [["Part du crédit pour le fonds de roulement", tnd(data.loanForWorkingCapital)] as [string, string]]),
-    ["Justification du crédit", data.creditRationale?.trim() || "Motif à confirmer en relecture"],
+    [t("amountRequested"), currency(data.loanAmount)],
+    [t("loanDuration"), data.loanDuration + t("months")],
+    [t("annualRate"), data.loanInterestRate + " %"],
+    [t("loanPurpose"), data.loanPurpose || t("toComplete")],
+    ...(data.loanForEquipment == null ? [] : [[t("loanForEquipment"), currency(data.loanForEquipment)] as [string, string]]),
+    ...(data.loanForWorkingCapital == null ? [] : [[t("loanForWorkingCapital"), currency(data.loanForWorkingCapital)] as [string, string]]),
+    [t("creditRationale"), data.creditRationale?.trim() || t("creditRationaleReview")],
   ];
 }
 
-export function workingCapitalDisplay(data: BusinessPlanData, format: (amount: number) => string) {
+export function workingCapitalDisplay(data: BusinessPlanData, format: (amount: number) => string, language: Language = "fr") {
+  const t = documentTranslator(language);
   if (data.workingCapitalConfirmed) return format(data.workingCapital);
-  return data.workingCapital ? format(data.workingCapital) + " · à confirmer" : "À renseigner";
+  return data.workingCapital ? format(data.workingCapital) + t("confirmationSuffix") : t("toEnter");
 }
 
-export function workingCapitalDocumentFields(data: BusinessPlanData): [string, string][] {
+export function workingCapitalDocumentFields(data: BusinessPlanData, language: Language = "fr"): [string, string][] {
+  const t = documentTranslator(language);
+  const currency = (value: number) => localizedTnd(value, language);
   const rows: [string, string][] = [
-    [data.workingCapitalConfirmed ? "Fonds de roulement retenu" : "Fonds de roulement à confirmer", workingCapitalDisplay(data, tnd)],
-    ["Justification du fonds de roulement", data.workingCapitalJustification || "À compléter"],
+    [data.workingCapitalConfirmed ? t("workingCapitalRetained") : t("workingCapitalReview"), workingCapitalDisplay(data, currency, language)],
+    [t("workingCapitalRationale"), data.workingCapitalJustification || t("toComplete")],
   ];
   for (const [label, amount] of [
-    ["Stock", data.workingCapitalStock], ["Créances clients", data.workingCapitalReceivables],
-    ["Dettes fournisseurs", data.workingCapitalPayables],
+    [t("stock"), data.workingCapitalStock], [t("receivables"), data.workingCapitalReceivables],
+    [t("payables"), data.workingCapitalPayables],
   ] as const) {
-    if (amount != null) rows.push([label, tnd(amount)]);
+    if (amount != null) rows.push([label, currency(amount)]);
   }
   return rows;
 }

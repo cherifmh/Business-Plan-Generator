@@ -1,3 +1,4 @@
+import { useMessages } from "@/i18n/languageContext";
 import { useState, useEffect } from "react";
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle, DialogTrigger } from "@/components/ui/dialog";
 import { Button } from "@/components/ui/button";
@@ -14,6 +15,7 @@ import { GROQ_CHAT_MODELS } from "@/lib/ai/groq";
 const GROQ_MODEL_IDS: string[] = ["auto", ...GROQ_CHAT_MODELS.map((m) => m.id)];
 
 export function AISettings() {
+  const localized = useMessages();
     const [provider, setProvider] = useState<AIProviderId>('local');
     const [isOpen, setIsOpen] = useState(false);
 
@@ -73,7 +75,7 @@ export function AISettings() {
 
         await aiManager.setProvider(provider);
 
-        toast.success("Configuration ANETI mise à jour");
+        toast.success(localized("aiSettings_configuration_aneti_mise_a_jour"));
         setIsOpen(false);
     };
 
@@ -82,14 +84,14 @@ export function AISettings() {
             <DialogTrigger asChild>
                 <Button variant="outline" size="sm" className="gap-2">
                     <Settings className="h-4 w-4" />
-                    Mode Expert
+                    {localized("aiSettings_mode_expert")}
                 </Button>
             </DialogTrigger>
             <DialogContent className="sm:max-w-[600px] overflow-y-auto max-h-[80vh]">
                 <DialogHeader>
-                    <DialogTitle>Configuration Expert ANETI</DialogTitle>
+                    <DialogTitle>{localized("aiSettings_configuration_expert_aneti")}</DialogTitle>
                     <DialogDescription>
-                        Choisissez et configurez le moteur d'intelligence artificielle.
+                        {localized("aiSettings_choisissez_et_configurez_le_moteur_d_intellige")}
                     </DialogDescription>
                 </DialogHeader>
 
@@ -103,35 +105,34 @@ export function AISettings() {
                                 <div className="flex-1 grid gap-1.5">
                                     <Label htmlFor="groq" className="font-semibold flex items-center gap-2">
                                         <Zap className="h-4 w-4 text-amber-500 dark:text-amber-400" />
-                                        Groq (Par défaut)
+                                        {localized("aiSettings_groq_par_defaut")}
                                     </Label>
                                     <p className="text-sm text-muted-foreground">
-                                        Inférence ultra-rapide via Llama 3.3 / Groq Compound.
+                                        {localized("aiSettings_inference_ultra_rapide_via_llama_3_3_groq_comp")}
                                     </p>
                                     {provider === 'groq' && (
                                         <div className="mt-2 space-y-3">
                                             <div className="space-y-1">
-                                                <Label className="text-xs">Modèle</Label>
+                                                <Label className="text-xs">{localized("aiSettings_modele")}</Label>
                                                 <select
                                                     value={groqModel}
                                                     onChange={(e) => setGroqModel(e.target.value)}
                                                     className="w-full text-xs rounded border border-input bg-background px-3 py-1"
                                                 >
-                                                    <option value="auto">Automatique — meilleur modèle disponible (recommandé)</option>
+                                                    <option value="auto">{localized("aiSettings_automatique_meilleur_modele_disponible_recomma")}</option>
                                                     {GROQ_CHAT_MODELS.map((m) => (
                                                         <option key={m.id} value={m.id}>
-                                                            {m.id} — {m.label} ({m.requestsPerDay} req/j, {Math.round(m.tokensPerMinute / 1000)}k tok/min)
+                                                            {m.id} — {m.label} ({m.requestsPerDay} {localized("aiSettings_req_j")} {Math.round(m.tokensPerMinute / 1000)}{localized("aiSettings_k_tok_min")}
                                                         </option>
                                                     ))}
                                                 </select>
                                                 <p className="text-[11px] text-muted-foreground">
-                                                    Offre gratuite Groq : les quotas sont <strong>propres à chaque modèle</strong>.
-                                                    Un modèle absent de votre clé est ignoré automatiquement.
+                                                    {localized("aiSettings_offre_gratuite_groq_les_quotas_sont")} <strong>{localized("aiSettings_propres_a_chaque_modele")}</strong>{localized("aiSettings_un_modele_absent_de_votre_cle_est_ignore_autom")}
                                                 </p>
                                             </div>
                                             <div className="space-y-1">
                                                 <div className="flex items-center justify-between">
-                                                    <Label htmlFor="groqKey" className="text-xs">Clé API Groq</Label>
+                                                    <Label htmlFor="groqKey" className="text-xs">{localized("aiSettings_cle_api_groq")}</Label>
                                                     <a
                                                         href="https://console.groq.com/keys"
                                                         target="_blank"
@@ -139,11 +140,11 @@ export function AISettings() {
                                                         className="text-xs text-primary flex items-center gap-1 hover:underline font-medium"
                                                     >
                                                         <ExternalLink className="h-3 w-3" />
-                                                        Obtenir une clé
+                                                        {localized("aiSettings_obtenir_une_cle")}
                                                     </a>
                                                 </div>
                                                 {hasGroqEnv ? (
-                                                    <div className="p-2 bg-muted rounded border text-xs flex items-center gap-2 text-green-600 dark:text-green-400"><Check className="h-3 w-3" /> Configurée via ENV</div>
+                                                    <div className="p-2 bg-muted rounded border text-xs flex items-center gap-2 text-green-600 dark:text-green-400"><Check className="h-3 w-3" /> {localized("aiSettings_configuree_via_env")}</div>
                                                 ) : (
                                                     <div className="relative">
                                                         <Input
@@ -151,7 +152,7 @@ export function AISettings() {
                                                             type={showGroqKey ? "text" : "password"}
                                                             value={groqKey}
                                                             onChange={e => setGroqKey(e.target.value)}
-                                                            placeholder="gsk_..."
+                                                            placeholder={localized("aiSettings_gsk")}
                                                             className="h-8 text-xs pr-8"
                                                         />
                                                         <Button
@@ -179,16 +180,16 @@ export function AISettings() {
                                 <div className="flex-1 grid gap-1.5">
                                     <Label htmlFor="gemini" className="font-semibold flex items-center gap-2">
                                         <ExternalLink className="h-4 w-4 text-blue-500 dark:text-blue-400" />
-                                        Google Gemini
+                                        {localized("aiSettings_google_gemini")}
                                     </Label>
                                     <p className="text-sm text-muted-foreground">
-                                        Sélectionne automatiquement le <strong>meilleur modèle Gemini disponible</strong> avec votre clé API.
+                                        {localized("aiSettings_selectionne_automatiquement_le")} <strong>{localized("aiSettings_meilleur_modele_gemini_disponible")}</strong> {localized("aiSettings_avec_votre_cle_api")}
                                     </p>
                                     {provider === 'gemini' && (
                                         <div className="mt-2 space-y-3">
                                             <div className="space-y-1">
                                                 <div className="flex items-center justify-between">
-                                                    <Label htmlFor="geminiKey" className="text-xs">Clé API Gemini</Label>
+                                                    <Label htmlFor="geminiKey" className="text-xs">{localized("aiSettings_cle_api_gemini")}</Label>
                                                     <a
                                                         href="https://aistudio.google.com/api-keys"
                                                         target="_blank"
@@ -196,11 +197,11 @@ export function AISettings() {
                                                         className="text-xs text-primary flex items-center gap-1 hover:underline font-medium"
                                                     >
                                                         <ExternalLink className="h-3 w-3" />
-                                                        Obtenir une clé
+                                                        {localized("aiSettings_obtenir_une_cle")}
                                                     </a>
                                                 </div>
                                                 {hasGeminiEnv ? (
-                                                    <div className="p-2 bg-muted rounded border text-xs flex items-center gap-2 text-green-600 dark:text-green-400"><Check className="h-3 w-3" /> Configurée via ENV</div>
+                                                    <div className="p-2 bg-muted rounded border text-xs flex items-center gap-2 text-green-600 dark:text-green-400"><Check className="h-3 w-3" /> {localized("aiSettings_configuree_via_env")}</div>
                                                 ) : (
                                                     <div className="relative">
                                                         <Input
@@ -208,7 +209,7 @@ export function AISettings() {
                                                             type={showGeminiKey ? "text" : "password"}
                                                             value={geminiKey}
                                                             onChange={e => setGeminiKey(e.target.value)}
-                                                            placeholder="AIzaSy..."
+                                                            placeholder={localized("aiSettings_aizasy")}
                                                             className="h-8 text-xs pr-8"
                                                         />
                                                         <Button
@@ -235,10 +236,10 @@ export function AISettings() {
                             <div className="grid gap-1.5">
                                 <Label htmlFor="puter" className="font-semibold flex items-center gap-2">
                                     <Laptop className="h-4 w-4 text-purple-500 dark:text-purple-400" />
-                                    Standard (Puter.js)
+                                    {localized("aiSettings_standard_puter_js")}
                                 </Label>
                                 <p className="text-sm text-muted-foreground">
-                                    Solution cloud standard, équilibrée et gratuite.
+                                    {localized("aiSettings_solution_cloud_standard_equilibree_et_gratuite")}
                                 </p>
                             </div>
                         </div>
@@ -249,10 +250,10 @@ export function AISettings() {
                             <div className="grid gap-1.5">
                                 <Label htmlFor="local" className="font-semibold flex items-center gap-2">
                                     <Server className="h-4 w-4 text-gray-500 dark:text-gray-400" />
-                                    Serveur Interne (Local - Bientôt)
+                                    {localized("aiSettings_serveur_interne_local_bientot")}
                                 </Label>
                                 <p className="text-sm text-muted-foreground">
-                                    Exécution sur votre machine. Non disponible pour le moment.
+                                    {localized("aiSettings_execution_sur_votre_machine_non_disponible_pou")}
                                 </p>
                             </div>
                         </div>
@@ -260,7 +261,7 @@ export function AISettings() {
                     </RadioGroup>
                 </div>
                 <div className="flex justify-end pt-2">
-                    <Button onClick={handleSave}>Enregistrer la configuration</Button>
+                    <Button onClick={handleSave}>{localized("aiSettings_enregistrer_la_configuration")}</Button>
                 </div>
             </DialogContent>
         </Dialog>

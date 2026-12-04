@@ -10,17 +10,17 @@ export function wordRuns(text: string, style: IRunOptions = {}): TextRun[] {
   const runs: TextRun[] = [];
   for (const [index, line] of text.split(/\r?\n/u).entries()) {
     if (index) runs.push(new TextRun({ break: 1 }));
-    // Give Arabic letters and their intervening spaces a complex-script run.
-    // Digits and punctuation stay in logical order for Word's bidi layout.
-    const segments = line.split(/([\p{Script=Arabic}\p{Mark}]+(?:[ \t]+[\p{Script=Arabic}\p{Mark}]+)*)/u);
-    for (const segment of segments.filter(Boolean)) {
-      const rtl = containsArabic(segment);
-      runs.push(new TextRun({
-        ...style,
-        ...(rtl ? { font: arabicFont, rightToLeft: true, sizeComplexScript: style.size ?? 21, boldComplexScript: style.bold } : {}),
-        text: segment,
-      }));
-    }
+    // Word uses the paragraph's bidi setting to position neutral characters
+    // while shaping both scripts in a single logical run.
+    runs.push(new TextRun({
+      ...style,
+      ...(containsArabic(line) ? {
+        font: arabicFont, sizeComplexScript: style.size ?? 21,
+        boldComplexScript: style.bold, italicsComplexScript: style.italics,
+        language: { bidirectional: "ar-TN" },
+      } : {}),
+      text: line,
+    }));
   }
   return runs;
 }

@@ -238,6 +238,7 @@ function numericTokens(text: string): string[] {
     .replace(/dt\b|dinars?(?:tunisiens?)?|دينار(?:ات)?(?:تونسي(?:ة)?)?|د\.ت\.?/g, "tnd").replace("٪", "%")
     .replace(/أشهر|شهر(?:اً|ًا)?/g, "mois").replace(/أيام|يوم(?:اً|ًا)?/g, "jour")
     .replace(/سنوات|سنة|أعوام|عام(?:اً|ًا)?/g, "an").replace(/وحدات|وحدة/g, "unité").replace(/مرات|مرة/g, "fois").replace("م²", "m²")
+    .replace(/années?|ans\b/g, "an").replace(/jours\b/g, "jour").replace(/unités\b/g, "unité").replace(/m2\b/g, "m²")
     .replace(/par(mois|année|an|jour|unité)/g, "/$1").replace(/(?:fois|x|×)$/, "fois")
     .replace(/^([+-]?\d+)(?:\.(\d+))?/, (_, n: string, decimals?: string) => String(Number(n + (decimals ? "." + decimals : "")))));
 }
@@ -275,7 +276,7 @@ const topicStatus = (claim: string, pattern: RegExp) => {
 };
 
 function clauses(text: string) {
-  return text.split(/\n+|[;!?؟؛]|\.(?!\d)|,(?!\d)|\s+(?:mais|toutefois|cependant)\s+/iu).map(clause => clause.trim()).filter(Boolean);
+  return text.split(/\n+|[;!?؟؛]|\.(?!\d|ت)|,(?!\d)|،|\s+(?:mais|toutefois|cependant)\s+/iu).map(clause => clause.trim()).filter(Boolean);
 }
 
 function assertSensitiveClaims(text: string, cited: Fact[], field: SectionId) {
@@ -314,18 +315,18 @@ function assertSensitiveClaims(text: string, cited: Fact[], field: SectionId) {
 }
 
 const financialRoles = {
-  loan: /\b(?:crédit demandé|prêt demandé|crédit sollicit[ée]|montant du crédit|montant du prêt)\b/iu,
-  equipmentAllocation: /\b(?:[ée]quipements?|machines?)\b/iu,
-  fund: /\bfonds de roulement\b/iu,
-  stock: /\bstocks?\b/iu,
-  receivables: /\bcr[ée]ances? clients?\b/iu,
-  payables: /\b(?:dettes?|cr[ée]dits?) fournisseurs?\b/iu,
-  cycle: /\bbesoin (?:d[’']exploitation|net|calcul[ée])\b/iu,
-  contribution: /\bapport\b/iu,
-  totalCost: /\b(?:coût total|budget global|investissement total)\b/iu,
+  loan: /\b(?:crédit demandé|prêt demandé|crédit sollicit[ée]|montant du crédit|montant du prêt)\b|القرض المطلوب|مبلغ القرض/iu,
+  equipmentAllocation: /\b(?:[ée]quipements?|machines?)\b|التجهيزات|الآلات/iu,
+  fund: /\bfonds de roulement\b|(?<!الاحتياج إلى )رأس المال المتداول/iu,
+  stock: /\bstocks?\b|المخزون/iu,
+  receivables: /\bcr[ée]ances? clients?\b|مستحقات (?:الحرفاء|العملاء)/iu,
+  payables: /\b(?:dettes?|cr[ée]dits?) fournisseurs?\b|ديون (?:المزودين|الموردين)/iu,
+  cycle: /\bbesoin (?:d[’']exploitation|net|calcul[ée])\b|الاحتياج (?:إلى رأس المال المتداول|الصافي|المحسوب)|احتياج الاستغلال/iu,
+  contribution: /\bapport\b|المساهمة الشخصية/iu,
+  totalCost: /\b(?:coût total|budget global|investissement total)\b|كلفة المشروع|الاستثمار الجملي/iu,
 };
 
-const bankDecision = /\b(?:BTS|ANETI|banque|organisme (?:public|financeur))\b.{0,55}(?:a (?:déjà )?(?:validé|accepté|accordé|approuvé|refusé|octroyé)|donne son accord|émet un avis|accepte|accorde|octroie|approuve|a décidé|s’engage)|(?:crédit|financement|prêt)\b.{0,50}\b(?:accordé|octroyé|approuvé|accepté|validé|refusé)\b|\bnous (?:accordons|approuvons|acceptons|refusons|octroyons)\b|(?:وافقت البنك|تم قبول القرض)/iu;
+const bankDecision = /\b(?:BTS|ANETI|banque|organisme (?:public|financeur))\b.{0,55}(?:a (?:déjà )?(?:validé|accepté|accordé|approuvé|refusé|octroyé)|donne son accord|émet un avis|accepte|accorde|octroie|approuve|a décidé|s’engage)|(?:crédit|financement|prêt)\b.{0,50}\b(?:accordé|octroyé|approuvé|accepté|validé|refusé)\b|\bnous (?:accordons|approuvons|acceptons|refusons|octroyons)\b|(?:وافق البنك|وافق المصرف|قرّر البنك منح القرض|تم قبول القرض)/iu;
 const financingMention = /financ[\p{L}]*|crédit|emprunt|prêt|تمويل|قرض/iu;
 const feasibilityMention = /faisabilit[ée]|viabilit[ée]|(?:projet|activit[ée]) (?:paraît |semble |est |reste )?(?:viable|faisable|envisageable)|poursuite du projet|جدوى|قابلية المشروع للتنفيذ/iu;
 const paragraphList = /^(?:[-*•#]|\d+[.)])\s/u;
@@ -352,7 +353,7 @@ function assertConclusion(text: string, cited: Fact[], language: Language) {
     }
   }
   const quantitativeTerms = /\b(?:environ|près de|plus de|moins de) (?:un|une)\s+\p{L}+|\b(?:un|une) (?:an(?:née)?|mois|jour(?:née)?|semaine|heure|kilos?|litres?|tonnes?|mètres?|unités?|points? de pourcentage)(?!\p{L})|\b(?:moitié|demi(?:e|s|es)?|double|triple|pour cent|pour mille|premi[èe]res?|deuxi[èe]mes?|troisi[èe]mes?|(?:un|du|le) (?:tiers|quart) de)(?!\p{L})/iu;
-  const arabicQuantity = /(?<!\p{L})و?(?:(?:ال)?(?:واحد[ة]?|اثن(?:ان|ين|تان|تين)|ثلاث[ة]?|أربع[ة]?|اربع[ة]?|خمس[ة]?|ست[ة]?|سبع[ة]?|ثمان(?:ية|ي)?|تسع[ة]?|عشر[ة]?|عشر(?:ون|ين)|ثلاث(?:ون|ين)|أربع(?:ون|ين)|خمس(?:ون|ين)|ست(?:ون|ين)|سبع(?:ون|ين)|ثمان(?:ون|ين)|تسع(?:ون|ين)|ألف(?:ان|ين)?|آلاف|م[ائ]ئة|مائة|مئتان|مئتين|مليون(?:ان|ين)?|ملايين|نصف|ثلث|ربع|ضعف(?:ين)?|مرتين|سنتين|سنتان|شهرين|شهران|أسبوعين|أسبوعان|يومين|يومان)|(?:في|ب) المائة)(?!\p{L})/u;
+  const arabicQuantity = /(?<!\p{L})و?(?:(?:ال)?(?:واحد[ة]?|اثن(?:ان|ين|تان|تين)|ثلاث[ة]?|أربع[ة]?|اربع[ة]?|خمس[ة]?|ست[ة]?|سبع[ة]?|ثمان(?:ية|ي)?|تسع[ة]?|عشر[ة]?|عشر(?:ون|ين)|ثلاث(?:ون|ين)|أربع(?:ون|ين)|خمس(?:ون|ين)|ست(?:ون|ين)|سبع(?:ون|ين)|ثمان(?:ون|ين)|تسع(?:ون|ين)|ألف(?:ان|ين)?|آلاف|مليار(?:ان|ين)?|مليارات|مئة|مائة|مائتان|مائتين|مئتان|مئتين|مليون(?:ان|ين)?|ملايين|نصف|ثلث|ربع|ضعف(?:ين)?|مرتين|سنتين|سنتان|شهرين|شهران|أسبوعين|أسبوعان|يومين|يومان)|(?:في|ب) المائة)(?!\p{L})/u;
   if (/\p{N}/u.test(text) || numericTokens(text).length || narrative.match(wordsForNumbers) || quantitativeTerms.test(narrative) || arabicQuantity.test(arabic)
     || /[%٪€$]|\b(?:TND|DT|VAN|TRI|DSCR)\b/u.test(narrative) || /\b(?:pourcentage|ratios? financiers?|ratio (?:de|du|d[’']))/iu.test(narrative)) {
     throw new Error("La conclusion doit rester qualitative, sans donnée chiffrée ni ratio. Votre texte est conservé.");
@@ -403,7 +404,7 @@ function measurementValue(text: string) {
 }
 
 function assertAdviceNumbers(text: string, cited: Fact[], points: string[]) {
-  const sentences = normalizeDecimalDigits(text).split(/\n+|[;؛!?؟]|(?<!د)\.(?!\d|ت)/u);
+  const sentences = normalizeDecimalDigits(text).split(/\n+|[;؛!?؟]|\.(?!\d|ت)/u);
   for (const sentence of sentences) {
     const periodsInSentence = measurementPeriods(sentence);
     const defaultPeriod = periodsInSentence.length === 1 ? periodsInSentence : [];
