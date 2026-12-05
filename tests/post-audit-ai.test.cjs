@@ -30,14 +30,14 @@ test("La reformulation est relancée après une réponse tronquée et accepte un
   assert.ok(calls[1].options.maxTokens > calls[0].options.maxTokens);
 });
 
-test("La proposition refuse les chiffres inventés et limite les erreurs de format à deux appels", async () => {
+test("La proposition refuse les chiffres inventés et limite les relances à un seul nouvel appel", async () => {
   const { request } = prepareDraft("projectDescription", "proposer", "", { projectLocation: "Sfax", products: [{ name: "Mobilier" }] });
   let calls = 0;
   await assert.rejects(requestDraft(request, async () => {
     calls++;
     return proposal("L’atelier produit 400 meubles à Sfax.", ["place"]);
   }), /Un chiffre/);
-  assert.equal(calls, 1);
+  assert.equal(calls, 2);
 
   calls = 0;
   await assert.rejects(requestDraft(request, async () => {
@@ -45,6 +45,47 @@ test("La proposition refuse les chiffres inventés et limite les erreurs de form
     return "Une proposition sans JSON.";
   }), /illisible/);
   assert.equal(calls, 2);
+});
+
+test("Après rejet d’une conclusion, la relance indique le nombre de paragraphes attendu", async () => {
+  const { request } = prepareDraft("conclusion", "reformuler", "Nous fabriquons du mobilier à Sfax pour les artisans.", {});
+  const texte = "Nous fabriquons du mobilier\nà Sfax.\n\nNous destinons notre offre\naux artisans.";
+  const calls = [];
+  const result = await requestDraft(request, async (prompt, options) => {
+    calls.push({ prompt, options });
+    return proposal(calls.length === 1 ? "Nous fabriquons du mobilier à Sfax pour les artisans." : texte);
+  });
+  assert.equal(result.texte, texte);
+  assert.ok(result.pointsAVerifier.length);
+  assert.equal(calls.length, 2);
+  assert.equal(calls[0].prompt, calls[1].prompt);
+  assert.match(calls[1].options.systemInstruction, /La conclusion doit comporter deux ou trois paragraphes/);
+  assert.throws(() => readDraft(proposal(texte.replace("à Sfax.", "- à Sfax.")), request), /sans titre ni liste/);
+});
+
+test("La relance corrige une unité erronée et vérifie séparément le texte et la question", async () => {
+  const { request } = prepareDraft("projectDescription", "reformuler", "Le délai est de 30 jours. Le lancement est prévu en 2026.", {});
+  const texte = "Le délai est de 30 jours. Le lancement est prévu en 2026";
+  const calls = [];
+  const result = await requestDraft(request, async (_, options) => {
+    calls.push(options);
+    return calls.length === 1 ? proposal(texte.replace("30 jours", "30 mois")) : JSON.stringify({
+      ...JSON.parse(proposal(texte)), question: "Mois de lancement à confirmer ?",
+    });
+  });
+  assert.equal(result.texte, texte);
+  assert.equal(calls.length, 2);
+  assert.match(calls[1].systemInstruction, /Un chiffre, une unité ou une période diffère/);
+});
+
+test("Une erreur de connexion ne déclenche pas de relance rédactionnelle", async () => {
+  const { request } = prepareDraft("projectDescription", "reformuler", "L’atelier fabrique du mobilier.", {});
+  let calls = 0;
+  await assert.rejects(requestDraft(request, async () => {
+    calls++;
+    throw new Error("Connexion interrompue");
+  }), /Connexion interrompue/);
+  assert.equal(calls, 1);
 });
 
 test("I01 : rejeter les trois salariés et l’octroi bancaire inventés", () => {
