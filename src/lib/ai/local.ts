@@ -23,11 +23,14 @@ export class LocalProvider implements AIProvider {
     }
 
     async generate(prompt: string, options: GenerationOptions = {}) {
+        options.signal?.throwIfAborted();
         await this.init();
+        options.signal?.throwIfAborted();
         const temperature = options.temperature ?? 0.7;
         const output = await this.generator([options.systemInstruction, prompt].filter(Boolean).join("\n\n"), {
             max_new_tokens: options.maxTokens ?? 400, temperature: temperature || 1, do_sample: temperature > 0,
         }) as Array<{ generated_text: string }>;
+        options.signal?.throwIfAborted();
         return output[0]?.generated_text?.trim() || "";
     }
 

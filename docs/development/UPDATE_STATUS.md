@@ -1,5 +1,21 @@
 # Suivi de la mise à jour BTS
 
+## Assistance rédactionnelle · 5 décembre 2026
+
+Base de travail et version de production vérifiées après `git fetch` sur `0c9609784e43ad4d807b1dff9f6ddc649e0d8605`. Les fichiers de travail antérieurs sont conservés.
+
+**Diagnostic.** Le SDK Puter et le catalogue se chargent sur localhost et Vercel. Deux essais textuels sur la variante gratuite, sans session, n’ont pas abouti dans la fenêtre d’observation. L’intégration précédente déléguait la connexion à l’appel de rédaction après chargement asynchrone, sans distinguer les rejets structurés des erreurs JavaScript. Sur dossiers fictifs, le moteur rejetait une conclusion en « Notre projet », des formes arabes de la première personne, « الأعمال » interprété comme un effectif, et un avis professionnel conditionnel formulé en « financement justifié sous réserve ».
+
+**Correctifs.** L’action de connexion Puter est explicite et indépendante de l’envoi. Le modèle catalogue `infron:qwen/qwen3.8-27b:free` est nommé et le traitement distingue texte, blocs, refus et troncature. Le test de connexion envoie une consigne minimale et n’accorde aucun consentement au dossier. Les erreurs sont classées et traduites sans afficher la réponse technique brute. Groq et Gemini utilisent leur catalogue et le mode JSON. La génération est limitée à un appel fournisseur et au plus une correction rédactionnelle. Seule une troncature signalée augmente le budget de relance. Le cache tient compte de la configuration et ne conserve que les propositions validées. Fermer la fenêtre annule l’attente et, si aucun autre lecteur n’est présent, la requête compatible.
+
+**Deux rubriques.** Les variantes de voix, formulations conditionnelles et signes de ponctuation légitimes sont acceptés. Les unités, périodes, chiffres, réserves, accords bancaires inventés et risques financiers documentés restent contrôlés. Une demande de crédit absente demeure distincte d’une absence de crédit confirmée. Les calculs financiers et fiscaux restent ceux de la plateforme.
+
+**Mesures sur les démonstrations.** Sur Atlas en détaillé, le contexte et les instructions passent de 3 071 à 3 012 caractères pour la conclusion FR et de 5 040 à 4 759 pour l’avis FR. En arabe, 3 060 → 3 041 et 5 069 → 4 788. Plafonds détaillés FR de 620 et 920 tokens. En arabe, marge de 25 % sur les deux rubriques, soit 775 et 1 150. Ces valeurs sont des plafonds locaux, sans mesure de facturation fournisseur.
+
+**Vérifications locales.** 268 tests, TypeScript, lint ciblé et build réussis. Chrome a vérifié Puter simulé en français et en arabe, le consentement, le quota, le cache et l’acceptation suivie d’une réouverture. La recette des deux modèles vérifie la fiscalité, l’analyse bancaire, les exports et la reprise. Les deux guides de 24 pages ont été régénérés avec captures, contrôlés en aperçu et téléchargés depuis le build local. Le lint intégral rencontre toujours l’erreur du fichier temporaire local `.tmp-audit-post/i18n-patch.cjs`.
+
+**Recette réelle en attente.** La fenêtre de connexion Puter s’ouvre réellement et son annulation est traitée par l’éditeur. Aucune session authentifiée ni clé Groq ou Gemini n’est configurée dans la recette isolée. Le fournisseur local a échoué en production au chargement Hugging Face sous la politique CSP existante. La publication a été demandée après communication de ces résultats. La génération Puter authentifiée reste à confirmer avec un compte et un quota gratuits.
+
 ## Conditions du crédit et marché · 5 décembre 2026
 
 Base vérifiée après `git fetch` sur `main` et `origin/main` à `07f832149930a12adc206a8ae5a69d7b4046c3b1`, sans écart. Les fichiers locaux non suivis ont été conservés.

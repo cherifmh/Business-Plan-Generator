@@ -125,6 +125,7 @@ Ouvrez « Analyse FFOM ». Les forces et faiblesses décrivent des éléments in
 Dans la dernière rubrique, écrivez la conclusion au nom du promoteur, à la première personne du pluriel, sans données quantitatives. Présentez la finalité du projet, l’usage envisagé du financement et les engagements.
 > Exemple pratique | « Nous souhaitons développer un atelier de mobilier sur mesure pour les particuliers et commerces proches. Le financement soutiendra l’installation. Nous vérifierons nos hypothèses commerciales avant de développer notre activité et suivrons régulièrement les commandes et les coûts. »
 L’« Avis du conseiller » analyse les hypothèses, les chiffres et les risques avec une appréciation indépendante. Terminez par une position motivée sur le financement lorsqu’il est demandé. Pour un dossier non vérifié, formulez les réserves au lieu de prêter une décision à la banque.
+Avec l’assistance, relisez le paragraphe final et rapprochez chaque mesure de son exercice. Pour un crédit, vérifiez notamment les exercices où la couverture est insuffisante. Cochez la confirmation de comparaison avant d’utiliser la proposition.
 @ Quatre formulations selon ce que démontrent les pièces
 - Favorable. « Les devis, le budget et l’échéancier ont été rapprochés. La capacité de remboursement est documentée pour les périodes analysées. Avis favorable à la demande. »
 - Favorable sous réserves. « Les emplois sont couverts par les ressources prévues. Avis favorable sous réserve de justifier l’apport disponible et de confirmer les délais de règlement. »
@@ -133,11 +134,12 @@ L’« Avis du conseiller » analyse les hypothèses, les chiffres et les risque
 > Vérification finale | Relisez les deux voix, les chiffres de l’avis et les zones réservées aux évaluateurs.
 
 # ia | Travailler avec ou sans assistance IA
-1. Dans les outils de l’éditeur, ouvrez « Mode Expert ». La fenêtre propose notamment Groq et Google Gemini avec des champs de clé selon la configuration. Choisissez le fournisseur et utilisez « Enregistrer la configuration ». Le serveur interne marqué « Bientôt » est indisponible. Gardez les clés hors des dossiers et des captures.
-2. Dans un champ équipé, indiquez le but du texte et fournissez des notes factuelles. Selon le champ, utilisez la proposition, la reformulation ou la traduction. Lisez l’aperçu avant d’accepter tout envoi à un fournisseur.
-3. Comparez la proposition au texte d’origine. Vérifiez les faits, les chiffres, les réserves et la langue. Appliquez uniquement un texte fiable, corrigez-le dans le champ ou fermez la proposition pour conserver votre texte.
+1. Dans les outils de l’éditeur, ouvrez « Mode Expert ». Choisissez un fournisseur et utilisez « Enregistrer la configuration ». Gardez les clés Groq et Gemini hors des dossiers et des captures.
+2. Avec Puter, utilisez « Charger Puter.js », puis « Se connecter à Puter ». Autorisez la fenêtre de connexion si le navigateur la bloque. Une session valide est réutilisée. En cas d’expiration, reconnectez-vous. Rouvrir « Mode Expert » permet de lancer « Tester la connexion » avec le fournisseur enregistré. Le bouton demande une courte réponse fictive et peut utiliser le quota du fournisseur.
+3. Dans un champ, choisissez la proposition, la reformulation ou la traduction. Relisez les faits et la destination, puis autorisez l’envoi. Cette décision est distincte de la connexion à Puter.
+4. Comparez la proposition au texte d’origine et vérifiez les faits, les chiffres, les réserves et la langue. Dans la conclusion et l’avis, confirmez cette comparaison pour utiliser le texte. Fermez la fenêtre pour conserver votre version.
 > Exemple pratique | Note en derja « نخدم أثاث على القياس حسب الطلب » → « Nous fabriquons du mobilier sur mesure à la commande. » Vérifiez surtout qu’aucune offre, expérience ou commande supplémentaire n’a été inventée.
-> Attention | Les textes et calculs peuvent être renseignés manuellement. Si la génération échoue, conservez vos notes, vérifiez les indications de configuration et poursuivez la saisie. L’accès et les conditions des fournisseurs varient.
+> Attention | Le message distingue la connexion, la limite d’utilisation et une réponse reçue mais rejetée. Suivez l’action indiquée et gardez vos notes. La rédaction manuelle reste disponible.
 
 # sauvegarde | Sauvegarder, reprendre et importer
 1. Le brouillon est enregistré dans le stockage de ce navigateur pour ce site. Sur l’accueil, la carte de reprise permet de rouvrir l’état local. En début de création, si un dossier est déjà présent, téléchargez une copie JSON avant tout remplacement.

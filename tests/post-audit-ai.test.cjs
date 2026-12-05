@@ -5,29 +5,40 @@ const { buildSync } = require("esbuild");
 const { outputFiles: [bundle] } = buildSync({
   stdin: {
     loader: "ts", resolveDir: process.cwd(),
-    contents: 'export * from "./src/lib/ai/sectionDraft"; export * from "./src/lib/ai/sectionCatalogue"; export * from "./src/data/demoData"; export * from "./src/data/initialData";',
+    contents: 'export * from "./src/lib/ai/sectionDraft"; export * from "./src/lib/ai/sectionCatalogue"; export * from "./src/lib/ai/types"; export * from "./src/data/demoData"; export * from "./src/data/initialData";',
   },
   bundle: true, platform: "node", format: "cjs", write: false,
 });
 const compiled = { exports: {} };
 new Function("module", "require", bundle.text)(compiled, require);
-const { sectionCatalogue, prepareDraft, readDraft, requestDraft, makePrompt, draftSettings, demoData, initialData } = compiled.exports;
+const { AIError, sectionCatalogue, prepareDraft, readDraft, requestDraft, makePrompt, draftSettings, demoData, initialData } = compiled.exports;
 const proposal = (texte, faitsUtilises = ["brouillon"]) =>
   JSON.stringify({ statut: "proposition", texte, faitsUtilises, question: "" });
 
-test("La reformulation est relancée après une réponse tronquée et accepte un JSON encadré", async () => {
+test("La reformulation est relancée après une troncature signalée et accepte un JSON encadré", async () => {
   const { request } = prepareDraft("projectDescription", "reformuler", "L’atelier fabrique du mobilier.", {});
   const calls = [];
   const texte = "L’atelier est spécialisé dans la fabrication de mobilier.";
   const result = await requestDraft(request, async (prompt, options) => {
     calls.push({ prompt, options });
-    return calls.length === 1 ? '{"statut":"proposition","texte":"' : `<think>Format à respecter.</think>\n\`\`\`json\n${proposal(texte)}\n\`\`\``;
+    if (calls.length === 1) throw new AIError("truncated");
+    return `\uFEFF<think>Format à respecter.</think>\n\`\`\`json\n${proposal(texte)}\n\`\`\``;
   });
   assert.equal(result.texte, texte);
   assert.equal(calls.length, 2);
   assert.equal(calls[0].prompt, calls[1].prompt);
   assert.equal(calls[0].options.responseFormat, "json");
   assert.ok(calls[1].options.maxTokens > calls[0].options.maxTokens);
+});
+
+test("Un JSON invalide bénéficie d’une correction sans augmentation du budget ni reconstruction", async () => {
+  const { request } = prepareDraft("projectDescription", "reformuler", "L’atelier fabrique du mobilier.", {});
+  const budget = [];
+  await assert.rejects(requestDraft(request, async (_prompt, options) => {
+    budget.push(options.maxTokens);
+    return '{"statut":"proposition","texte":"';
+  }), /illisible/);
+  assert.deepEqual(budget, [360, 360]);
 });
 
 test("La proposition refuse les chiffres inventés et limite les relances à un seul nouvel appel", async () => {
@@ -437,7 +448,21 @@ test("Avis : rejette les montants, mesures, unités, exercices et décisions inv
   ]) {
     assert.throws(() => readDraft(proposal(adviceText(analysis, favorable, outlook), allFacts(request)), request), error);
   }
-  assert.throws(() => readDraft(proposal(adviceText("La rentabilité paraît encourageante.", "Compte tenu des projections, l’avis est favorable au financement"), allFacts(request)), request), /explicite et complète/);
+  assert.doesNotThrow(() => readDraft(proposal(adviceText("La rentabilité paraît encourageante.", "Compte tenu des projections, l’avis est favorable au financement"), allFacts(request)), request));
+  assert.throws(() => readDraft(proposal(adviceText("La rentabilité paraît encourageante.", "L’avis est favorable au financement car"), allFacts(request)), request), /explicite et complète/);
+});
+
+test("Formulations naturelles reproduites, en français et en arabe", () => {
+  for (const [champ, lang, text] of [
+    ["conclusion", "fr", "Notre projet répond aux besoins de la clientèle locale.\n\nNotre équipe place au premier plan la qualité des prestations."],
+    ["conclusion", "ar", "نحرص في ورشتنا على تقديم أثاث ملائم لحاجات الحرفاء.\n\nونلتزم بتحسين جودة العمل ومتابعة طلبات الحرفاء."],
+      ["conclusion", "ar", "نحرص في ورشتنا على تقديم أثاث ملائم لحاجات الحرفاء.\n\nونلتزم بمتابعة الأعمال وتحسين جودة الخدمة."],
+    ["editorAdvice", "fr", "L’offre répond à une demande locale.\n\nLa cohérence technique doit être confirmée.\n\nLe financement paraît justifié, sous réserve de confirmer la demande."],
+    ["editorAdvice", "ar", "يتلاءم نشاط الورشة مع خبرة الباعثة.\n\nتحتاج فرضيات المبيعات إلى التثبت.\n\nيوصى بالتمويل شريطة تأكيد الطلب ومراجعة الفرضيات"],
+  ]) {
+    const { request } = prepareDraft(champ, "proposer", "", demoData, lang, lang);
+    assert.equal(readDraft(proposal(text, ["description"]), request).texte, text);
+  }
 });
 
 test("Requête : les faits restent ciblés, dédoublonnés et structurés par identifiant", () => {

@@ -1,4 +1,4 @@
-import { useMessages } from "@/i18n/languageContext";
+import { useLanguage, useMessages } from "@/i18n/languageContext";
 import { useState, useEffect } from "react";
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle, DialogTrigger } from "@/components/ui/dialog";
 import { Button } from "@/components/ui/button";
@@ -10,14 +10,19 @@ import { aiManager } from "@/lib/ai/manager";
 import { toast } from "sonner";
 import { AIProviderId } from "@/lib/ai/types";
 import { GROQ_CHAT_MODELS } from "@/lib/ai/groq";
+import { PuterConnection } from "./PuterConnection";
+import { aiErrorText, aiText } from "@/i18n/aiMessages";
 
 /** « auto » + le catalogue Groq — source unique partagée avec le provider Groq. */
 const GROQ_MODEL_IDS: string[] = ["auto", ...GROQ_CHAT_MODELS.map((m) => m.id)];
 
 export function AISettings() {
   const localized = useMessages();
+    const { language } = useLanguage();
     const [provider, setProvider] = useState<AIProviderId>('local');
     const [isOpen, setIsOpen] = useState(false);
+    const [checking, setChecking] = useState(false);
+    const [testResult, setTestResult] = useState<{ provider: AIProviderId; message: string; failed?: boolean }>();
 
     // API Keys state
     const [groqKey, setGroqKey] = useState("");
@@ -73,11 +78,32 @@ export function AISettings() {
             if (!hasGeminiEnv && typeof geminiProv.setApiKey === 'function') geminiProv.setApiKey(geminiKey.trim());
         }
 
+        aiManager.configurationChanged();
+        setTestResult(undefined);
         await aiManager.setProvider(provider);
 
         toast.success(localized("aiSettings_configuration_aneti_mise_a_jour"));
         setIsOpen(false);
     };
+
+    const matchesSavedConfiguration = provider === aiManager.getProviderId() &&
+        (provider !== "groq" || (hasGroqEnv || groqKey.trim() === (localStorage.getItem("GROQ_API_KEY") || "")) &&
+            groqModel === (GROQ_MODEL_IDS.includes(localStorage.getItem("GROQ_MODEL")) ? localStorage.getItem("GROQ_MODEL") : "auto")) &&
+        (provider !== "gemini" || hasGeminiEnv || geminiKey.trim() === (localStorage.getItem("GEMINI_API_KEY") || ""));
+
+    async function testConnection() {
+        if (checking || !matchesSavedConfiguration) return;
+        setChecking(true);
+        setTestResult(undefined);
+        try {
+            const { model, duration } = await aiManager.testConnection(provider);
+            setTestResult({ provider, message: [aiText(language, "tested"), model, (duration / 1000).toLocaleString(language) + " s"].filter(Boolean).join(" · ") });
+        } catch (error) {
+            setTestResult({ provider, message: aiErrorText(language, error, provider), failed: true });
+        } finally {
+            setChecking(false);
+        }
+    }
 
     return (
         <Dialog open={isOpen} onOpenChange={setIsOpen}>
@@ -108,7 +134,7 @@ export function AISettings() {
                                         {localized("aiSettings_groq_par_defaut")}
                                     </Label>
                                     <p className="text-sm text-muted-foreground">
-                                        {localized("aiSettings_inference_ultra_rapide_via_llama_3_3_groq_comp")}
+                                        {aiText(language, "groqDescription")}
                                     </p>
                                     {provider === 'groq' && (
                                         <div className="mt-2 space-y-3">
@@ -122,13 +148,10 @@ export function AISettings() {
                                                     <option value="auto">{localized("aiSettings_automatique_meilleur_modele_disponible_recomma")}</option>
                                                     {GROQ_CHAT_MODELS.map((m) => (
                                                         <option key={m.id} value={m.id}>
-                                                            {m.id} — {m.label} ({m.requestsPerDay} {localized("aiSettings_req_j")} {Math.round(m.tokensPerMinute / 1000)}{localized("aiSettings_k_tok_min")}
+                                                            {m.label}
                                                         </option>
                                                     ))}
                                                 </select>
-                                                <p className="text-[11px] text-muted-foreground">
-                                                    {localized("aiSettings_offre_gratuite_groq_les_quotas_sont")} <strong>{localized("aiSettings_propres_a_chaque_modele")}</strong>{localized("aiSettings_un_modele_absent_de_votre_cle_est_ignore_autom")}
-                                                </p>
                                             </div>
                                             <div className="space-y-1">
                                                 <div className="flex items-center justify-between">
@@ -183,7 +206,7 @@ export function AISettings() {
                                         {localized("aiSettings_google_gemini")}
                                     </Label>
                                     <p className="text-sm text-muted-foreground">
-                                        {localized("aiSettings_selectionne_automatiquement_le")} <strong>{localized("aiSettings_meilleur_modele_gemini_disponible")}</strong> {localized("aiSettings_avec_votre_cle_api")}
+                                        {aiText(language, "geminiDescription")}
                                     </p>
                                     {provider === 'gemini' && (
                                         <div className="mt-2 space-y-3">
@@ -239,8 +262,9 @@ export function AISettings() {
                                     {localized("aiSettings_standard_puter_js")}
                                 </Label>
                                 <p className="text-sm text-muted-foreground">
-                                    {localized("aiSettings_solution_cloud_standard_equilibree_et_gratuite")}
+                                    {aiText(language, "puterDescription")}
                                 </p>
+                                {provider === "puter" && <PuterConnection />}
                             </div>
                         </div>
 
@@ -260,8 +284,18 @@ export function AISettings() {
 
                     </RadioGroup>
                 </div>
+                <div className="space-y-2 border-t pt-3 text-start text-sm" dir={language === "ar" ? "rtl" : "ltr"} data-ai-connection-test>
+                    <p>{aiText(language, matchesSavedConfiguration ? "testHelp" : "saveFirst")}</p>
+                    <Button type="button" variant="outline" onClick={testConnection}
+                        disabled={checking || !matchesSavedConfiguration} aria-busy={checking}>
+                        {aiText(language, checking ? "testing" : "test")}
+                    </Button>
+                    {matchesSavedConfiguration && testResult?.provider === provider && <p role={testResult.failed ? "alert" : "status"}>
+                        {testResult.message}
+                    </p>}
+                </div>
                 <div className="flex justify-end pt-2">
-                    <Button onClick={handleSave}>{localized("aiSettings_enregistrer_la_configuration")}</Button>
+                    <Button onClick={handleSave} disabled={checking}>{localized("aiSettings_enregistrer_la_configuration")}</Button>
                 </div>
             </DialogContent>
         </Dialog>

@@ -1,178 +1,75 @@
-import { DraftFormatError, type AIProvider, type GenerationOptions } from './types';
-import { FinishReason, GoogleGenerativeAI, GenerativeModel } from "@google/generative-ai";
+import { AIError, generationSignal, normalizeAIError, type AIProvider, type GenerationOptions } from "./types";
 
-// Cache for models per API key (session-level cache)
-const modelsCache: Map<string, { models: string[], timestamp: number }> = new Map();
-const CACHE_TTL = 1000 * 60 * 60; // 1 hour cache
-
-interface GeminiModel {
-    name: string;
-    supportedGenerationMethods?: string[];
-}
-
-interface GeminiModelsResponse {
-    models?: GeminiModel[];
-}
-
-/**
- * Fetches available Gemini models from the API
- * Filters: supports generateContent, contains 'gemini', excludes embedding/aqa
- * Sorts: alphabetically descending (newest first)
- * Caches: per session per API key
- */
-export async function fetchGeminiModels(apiKey: string): Promise<string[]> {
-    // Check cache first
-    const cached = modelsCache.get(apiKey);
-    if (cached && (Date.now() - cached.timestamp) < CACHE_TTL) {
-        return cached.models;
-    }
-
-    try {
-        const response = await fetch(
-            `https://generativelanguage.googleapis.com/v1beta/models?key=${apiKey}`
-        );
-
-        if (!response.ok) {
-            throw new Error(`Failed to fetch models: ${response.status}`);
-        }
-
-        const data: GeminiModelsResponse = await response.json();
-
-        if (!data.models || !Array.isArray(data.models)) {
-            throw new Error("Invalid models response");
-        }
-
-        // Filter models:
-        // 1. Support generateContent
-        // 2. Contain 'gemini' in name
-        // 3. Exclude embedding models
-        // 4. Exclude aqa models
-        const filteredModels = data.models.filter((model: GeminiModel) => {
-            const name = model.name || '';
-            const methods = model.supportedGenerationMethods || [];
-
-            return (
-                methods.includes('generateContent') &&
-                name.toLowerCase().includes('gemini') &&
-                !name.toLowerCase().includes('embedding') &&
-                !name.toLowerCase().includes('aqa')
-            );
-        });
-
-        // Extract model names and sort alphabetically descending (newest first)
-        const modelNames = filteredModels
-            .map(m => m.name.replace('models/', '')) // Remove 'models/' prefix
-            .sort((a, b) => b.localeCompare(a)); // Descending alphabetical order
-
-        // Cache the result
-        modelsCache.set(apiKey, {
-            models: modelNames,
-            timestamp: Date.now()
-        });
-
-        return modelNames;
-    } catch (error) {
-        console.error("Error fetching Gemini models:");
-        // Return fallback models if API call fails
-        return ['gemini-1.5-flash-latest', 'gemini-1.5-flash'];
-    }
-}
-
-/**
- * Get the best available Gemini model (most recent)
- */
-export async function getBestGeminiModel(apiKey: string): Promise<string> {
-    const models = await fetchGeminiModels(apiKey);
-    return models[0] || 'gemini-1.5-flash';
-}
+const base = "https://generativelanguage.googleapis.com/v1beta/models";
+const preferredModels = ["gemini-3.1-flash-lite", "gemini-2.5-flash-lite"];
 
 export class GeminiProvider implements AIProvider {
-    id = 'gemini' as const;
-    name = 'Google Gemini';
-    private apiKey: string = "";
-    private genAI: GoogleGenerativeAI | null = null;
-    private model: GenerativeModel | null = null;
-    private currentModelName: string = "gemini-1.5-flash";
+    id = "gemini" as const;
+    name = "Google Gemini";
+    private apiKey = import.meta.env?.VITE_GEMINI_API_KEY || localStorage.getItem("GEMINI_API_KEY") || "";
+    private catalog?: { key: string; expires: number; model: string };
+    private lastModel?: string;
 
-    constructor() {
-        this.apiKey = import.meta.env.VITE_GEMINI_API_KEY || localStorage.getItem("GEMINI_API_KEY") || "";
-    }
-
-    isReady(): boolean {
-        return !!this.apiKey;
-    }
+    isReady() { return Boolean(this.apiKey); }
+    getDraftModel() { return this.lastModel; }
 
     setApiKey(key: string) {
+        if (key.trim() === this.apiKey) return;
         this.apiKey = key.trim();
+        this.catalog = undefined;
+        this.lastModel = undefined;
         if (this.apiKey) localStorage.setItem("GEMINI_API_KEY", this.apiKey);
         else localStorage.removeItem("GEMINI_API_KEY");
-        this.genAI = null; // Reset instance
-        this.model = null;
     }
 
-    async init(): Promise<void> {
-        if (this.model) return;
-        if (!this.apiKey) {
-            throw new Error("Clé API Gemini manquante. Veuillez la configurer dans les paramètres.");
-        }
-        this.genAI = new GoogleGenerativeAI(this.apiKey);
-
-        // Fetch the best available model dynamically
-        this.currentModelName = await getBestGeminiModel(this.apiKey);
-        this.model = this.genAI.getGenerativeModel({ model: this.currentModelName });
+    async init() {
+        if (!this.apiKey) throw new AIError("key");
     }
 
-    getDraftModel() { return this.model ? this.currentModelName : undefined; }
-
-    getCurrentModel(): string {
-        return this.currentModelName;
-    }
-
-    async generate(prompt: string, options: GenerationOptions = {}): Promise<string> {
-        if (!this.genAI) {
-            await this.init();
-        }
-
+    async generate(prompt: string, options: GenerationOptions = {}) {
+        await this.init();
+        const key = this.apiKey;
+        const signal = generationSignal(options.signal);
+        const headers = { "x-goog-api-key": key, "Content-Type": "application/json" };
         try {
-            const model = this.genAI.getGenerativeModel({
-                model: this.currentModelName,
-                systemInstruction: options.systemInstruction,
-                generationConfig: {
-                    temperature: options.temperature,
-                    maxOutputTokens: options.maxTokens,
-                    ...(options.responseFormat === "json" && { responseMimeType: "application/json" }),
-                },
+            if (!this.catalog || this.catalog.key !== key || this.catalog.expires < Date.now()) {
+                const response = await fetch(base + "?pageSize=1000", { headers, signal });
+                const data = await response.json().catch(() => ({}));
+                if (!response.ok) throw normalizeAIError({ status: response.status, error: data.error }, this.id);
+                const model = preferredModels.find(name => data.models?.some(entry =>
+                    entry.name === "models/" + name && entry.supportedGenerationMethods?.includes("generateContent")));
+                if (!model) throw new AIError("model");
+                this.catalog = { key, expires: Date.now() + 3600000, model };
+            }
+            const model = this.catalog.model;
+            if (key !== this.apiKey) throw new AIError("changed");
+            const reply = await fetch(base + "/" + model + ":generateContent", {
+                method: "POST", headers, signal,
+                body: JSON.stringify({
+                    contents: [{ role: "user", parts: [{ text: prompt }] }],
+                    ...(options.systemInstruction && { systemInstruction: { parts: [{ text: options.systemInstruction }] } }),
+                    generationConfig: {
+                        temperature: options.temperature,
+                        maxOutputTokens: options.maxTokens,
+                        ...(options.responseFormat === "json" && { responseMimeType: "application/json" }),
+                        thinkingConfig: model.startsWith("gemini-3") ? { thinkingLevel: "MINIMAL" } : { thinkingBudget: 0 },
+                    },
+                }),
             });
-            const result = await model.generateContent(prompt);
-            const response = result.response;
-            if (options.responseFormat === "json" && response.candidates?.[0]?.finishReason === FinishReason.MAX_TOKENS) {
-                throw new DraftFormatError();
+            const data = await reply.json().catch(() => ({}));
+            if (!reply.ok) throw normalizeAIError({ status: reply.status, error: data.error }, this.id);
+            const candidate = data.candidates?.[0];
+            if (candidate?.finishReason === "MAX_TOKENS") throw new AIError("truncated");
+            if (data.promptFeedback?.blockReason || /SAFETY|PROHIBITED_CONTENT|RECITATION/.test(candidate?.finishReason ?? "")) {
+                throw new AIError("refusal");
             }
-            const text = response.text();
-
-            if (!text || text.trim() === "") {
-                throw new Error("Gemini a retourné une réponse vide.");
-            }
-
-            return text;
-
+            const content = candidate?.content?.parts?.filter(part => !part.thought && typeof part.text === "string")
+                .map(part => part.text).join("");
+            if (!content?.trim()) throw new AIError("empty");
+            if (key === this.apiKey) this.lastModel = data.modelVersion || model;
+            return content;
         } catch (error) {
-            if (error instanceof DraftFormatError) throw error;
-            console.error("Gemini Generation Error:");
-            const msg = error instanceof Error ? error.message : "Erreur inconnue";
-
-            // Better error messages
-            if (msg.includes("API_KEY") || msg.includes("API key")) {
-                throw new Error("Clé API Gemini invalide ou manquante. Vérifiez la clé.");
-            }
-            if (msg.includes("quota") || msg.includes("RESOURCE_EXHAUSTED")) {
-                throw new Error("Quota Gemini dépassé. Veuillez attendre ou utiliser une autre clé.");
-            }
-            if (msg.includes("SAFETY")) {
-                throw new Error("Contenu bloqué par les filtres de sécurité Gemini. Reformulez votre demande.");
-            }
-
-            throw new Error(`Erreur Gemini: ${msg}`);
+            throw normalizeAIError(signal.aborted ? signal.reason : error, this.id);
         }
     }
 }

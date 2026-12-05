@@ -11,6 +11,9 @@ import { draftSettings, isSection, prepareDraft, requestDraft, sectionUsesDraftN
 import { useFixedText, useLanguage, useMessages } from "@/i18n/languageContext";
 import type { Language } from "@/i18n/language";
 import type { AcceptedTranslation } from "@/i18n/projectText";
+import { aiErrorText, aiText } from "@/i18n/aiMessages";
+import { AIError, normalizeAIError } from "@/lib/ai/types";
+import { PuterConnection } from "./PuterConnection";
 
 interface SectionGeneratorProps {
   id: string; label: string; value: string; onChange: (value: string) => void;
@@ -27,30 +30,67 @@ interface Review {
   provider: ReturnType<typeof aiManager.getProviderId>;
   result?: DraftResult;
   model?: string;
+  configuration: number;
 }
 
 const proposals = new Map<string, DraftResult>();
-const runningRequests = new Map<string, Promise<{ model?: string; result: DraftResult }>>();
+interface ActiveDraft {
+  promise: Promise<{ model?: string; result: DraftResult }>;
+  controller: AbortController;
+  readers: number;
+}
+const runningRequests = new Map<string, ActiveDraft>();
 const writingEnabled = import.meta.env.VITE_BTS_WRITING_ASSISTANT !== "off";
 
 function proposalKey(item: Review, model: string | undefined) {
-  return JSON.stringify([item.provider, model, PROMPT_CATALOGUE_VERSION, draftSettings(item.request), item.request]);
+  return JSON.stringify([item.provider, item.configuration, model, PROMPT_CATALOGUE_VERSION, draftSettings(item.request), item.request]);
 }
 
-async function generateProposal(item: Review, key: string) {
+async function generateProposal(item: Review, signal: AbortSignal) {
+  const start = performance.now();
+  let attempts = 0, characters = 0;
+  let stage = "provider";
   try {
-    const result = await requestDraft(item.request, (prompt, options) => aiManager.generateSection(prompt, {
-      ...options, provider: item.provider, purpose: "section",
-    }));
-    const model = aiManager.getProviderId() === item.provider ? aiManager.getDraftModel() : undefined;
-    if (model) {
+    const result = await requestDraft(item.request, async (prompt, options) => {
+      signal.throwIfAborted();
+      if (aiManager.getConfigurationVersion() !== item.configuration) throw new AIError("changed");
+      stage = "provider";
+      attempts++;
+      characters += prompt.length + (options.systemInstruction?.length ?? 0);
+      const response = await aiManager.generateSection(prompt, { ...options, signal, provider: item.provider, purpose: "section" });
+      stage = "validation";
+      return response;
+    });
+    signal.throwIfAborted();
+    if (aiManager.getConfigurationVersion() !== item.configuration) throw new AIError("changed");
+    const model = aiManager.getDraftModel();
+    if (model && result.statut === "proposition") {
       if (proposals.size >= 24) proposals.delete(proposals.keys().next().value);
       proposals.set(proposalKey(item, model), result);
     }
+    if (import.meta.env.DEV) console.info("[rédaction]", { provider: item.provider, model, stage, attempts, characters,
+      responseType: "text", outcome: result.statut, durationMs: Math.round(performance.now() - start) });
     return { model, result };
-  } finally {
-    runningRequests.delete(key);
+  } catch (error) {
+    const issue = normalizeAIError(error, item.provider);
+    console.info("[rédaction]", { provider: item.provider, model: aiManager.getDraftModel(), stage, attempts, characters,
+      responseType: stage === "validation" ? "text" : "unavailable", code: issue.code, durationMs: Math.round(performance.now() - start) });
+    throw issue;
   }
+}
+
+function ongoingDraft(key: string, item: Review) {
+  const existing = runningRequests.get(key);
+  if (existing) return existing;
+  const controller = new AbortController();
+  const active: ActiveDraft = {
+    controller, readers: 0,
+    promise: generateProposal(item, controller.signal).finally(() => {
+      if (runningRequests.get(key) === active) runningRequests.delete(key);
+    }),
+  };
+  runningRequests.set(key, active);
+  return active;
 }
 
 export function SectionGenerator({ id, label, value = "", onChange, placeholder, description, disabled, businessPlanData, onAcceptTranslation }: SectionGeneratorProps) {
@@ -59,17 +99,23 @@ export function SectionGenerator({ id, label, value = "", onChange, placeholder,
   const fixedText = useFixedText();
   const field = useRef<HTMLTextAreaElement>(null);
   const serial = useRef(0);
+  const waiting = useRef(false);
+  const detach = useRef<(cancel: boolean) => void>();
   const [review, setReview] = useState<Review>();
   const [pending, setPending] = useState(false);
   const [notice, setNotice] = useState("");
   const [error, setError] = useState("");
   const [checkedFacts, setCheckedFacts] = useState(false);
   const requiresWholeText = id === "conclusion" || id === "editorAdvice";
+  const currentReview = useRef<(item: Review) => boolean>(() => false);
+  currentReview.current = isCurrent;
 
-  useEffect(() => () => { serial.current++; }, []);
+  useEffect(() => () => { serial.current++; detach.current?.(true); }, []);
 
   function close() {
     serial.current++;
+    waiting.current = false;
+    detach.current?.(true);
     setReview(undefined);
     setPending(false);
     setError("");
@@ -85,7 +131,7 @@ export function SectionGenerator({ id, label, value = "", onChange, placeholder,
     setNotice(question || "");
     setError("");
     if (request) {
-      const item = { request, start, end, original: value, provider: aiManager.getProviderId() };
+      const item = { request, start, end, original: value, provider: aiManager.getProviderId(), configuration: aiManager.getConfigurationVersion() };
       const model = aiManager.getDraftModel();
       const result = model ? proposals.get(proposalKey(item, model)) : undefined;
       setCheckedFacts(false);
@@ -98,7 +144,8 @@ export function SectionGenerator({ id, label, value = "", onChange, placeholder,
   }
 
   function isCurrent(item: Review) {
-    if (disabled || id !== item.request.champ || value !== item.original || aiManager.getProviderId() !== item.provider) return false;
+    if (disabled || id !== item.request.champ || value !== item.original || aiManager.getProviderId() !== item.provider
+      || item.configuration !== aiManager.getConfigurationVersion()) return false;
     const target = item.request.mode === "traduire" ? item.request.langue : undefined;
     const { request } = prepareDraft(item.request.champ, item.request.mode, value.slice(item.start, item.end), businessPlanData || {}, target, item.request.langueQuestion);
     if (item.result && item.model !== aiManager.getDraftModel()) return false;
@@ -106,10 +153,11 @@ export function SectionGenerator({ id, label, value = "", onChange, placeholder,
   }
 
   async function generate() {
-    if (!review || pending) return;
+    if (!review || waiting.current) return;
     if (!isCurrent(review)) { setError(localized("sectionGenerator_les_donnees_ont_change_fermez_cette_fenetre_et")); return; }
     const item = review;
     const task = ++serial.current;
+    waiting.current = true;
     setPending(true);
     setError("");
     try {
@@ -117,27 +165,39 @@ export function SectionGenerator({ id, label, value = "", onChange, placeholder,
       let currentModel = aiManager.getDraftModel();
       let key = proposalKey(item, currentModel);
       let cached = currentModel && proposals.get(key);
-      let generation = runningRequests.get(key);
-      if (!cached && !generation) {
+      if (!cached && !runningRequests.has(key)) {
         await aiManager.init(undefined, "section", item.provider);
         if (task !== serial.current) return;
+        if (!currentReview.current(item)) throw new AIError("changed");
         currentModel = aiManager.getDraftModel();
         key = proposalKey(item, currentModel);
         cached = currentModel && proposals.get(key);
-        generation = runningRequests.get(key);
-        if (!cached && !generation) {
-          generation = generateProposal(item, key);
-          runningRequests.set(key, generation);
-        }
       }
-      const { model, result } = cached ? { model: currentModel, result: cached } : await generation;
+      const active = cached ? undefined : ongoingDraft(key, item);
+      if (active) {
+        active.readers++;
+        detach.current = cancel => {
+          detach.current = undefined;
+          if (--active.readers === 0 && cancel && runningRequests.get(key) === active) {
+            runningRequests.delete(key);
+            active.controller.abort();
+          }
+        };
+      }
+      const { model, result } = cached ? { model: currentModel, result: cached } : await active.promise;
       if (task !== serial.current) return;
+      if (!currentReview.current(item)) throw new AIError("changed");
       if (result.statut !== "proposition") { setNotice(result.question); close(); return; }
       setReview({ ...item, model, result });
     } catch (e) {
-      if (task === serial.current) setError(language === "ar" ? localized("unavailableWriting")
-        : e instanceof Error ? e.message : localized("sectionGenerator_le_service_de_redaction_est_indisponible"));
-    } finally { if (task === serial.current) setPending(false); }
+      if (task === serial.current) setError(aiErrorText(language, e, item.provider));
+    } finally {
+      if (task === serial.current) {
+        detach.current?.(false);
+        waiting.current = false;
+        setPending(false);
+      }
+    }
   }
 
   function accept() {
@@ -228,6 +288,10 @@ export function SectionGenerator({ id, label, value = "", onChange, placeholder,
               : review.request.mode === "traduire" ? localized("translationConsent") : localized("sectionGenerator_la_reformulation_portera_sur_le_brouillon_affi")} {localized("sectionGenerator_retirez_les_informations_confidentielles_de_vo")}</p>
           </>}
           {error && <p role="alert" className="text-sm text-destructive">{error}</p>}
+          {!review.result && !pending && review.provider === "puter" && <PuterConnection onConnected={() => setError("")} />}
+          {!review.result && review.provider === "local" && requiresWholeText && <p className="text-sm text-muted-foreground">
+            {aiErrorText(language, new AIError("localQuality"))}
+          </p>}
           <DialogFooter className="gap-2">
             <Button type="button" variant="outline" onClick={close}>{review.result ? localized("sectionGenerator_garder_mon_texte") : localized("sectionGenerator_fermer")}</Button>
             {review.result ? <Button type="button" onClick={accept} disabled={Boolean(review.result.pointsAVerifier?.length && !checkedFacts)}><Check className="mr-2 h-4 w-4" />{localized("sectionGenerator_utiliser_ce_texte")}</Button> :

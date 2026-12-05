@@ -34,6 +34,8 @@ node --input-type=module -e "import {createServer} from 'vite'; await (await cre
 
 `BTS_TEST_URL` permet d’utiliser une autre origine locale. La commande `node docs/guides/chrome.cjs captures` remplace les captures et les deux exemples exportés. La commande `node docs/guides/chrome.cjs captures-updated` actualise uniquement les captures des rubriques Crédit, Investissement et Marché. Si le site tournait avec une surveillance de fichiers désactivée pour les ressources du guide, redémarrer le serveur après l’ajout de nouvelles images. Les opérations utilisent des contextes Chrome isolés et bloquent les requêtes externes.
 
+`node docs/guides/chrome.cjs captures-ai` actualise les deux captures de l’assistance rédactionnelle.
+
 ## Mettre à jour un chapitre
 
 1. Retrouver le même identifiant de chapitre dans les deux sources. Conserver cet identifiant pour préserver les liens vers le chapitre.

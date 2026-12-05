@@ -72,6 +72,14 @@ async function captureUpdated(page, language) {
   await shot(page, language, "market", market, [page.locator("#productsDescription").locator("..")], 410);
 }
 
+async function captureAI(page, language) {
+  await page.locator(".bpg-choice").nth(1).click();
+  await page.getByRole("button", { name: language === "ar" ? "وضع الخبير" : "Mode Expert", exact: true }).click();
+  const dialog = page.getByRole("dialog");
+  await dialog.locator("label[for=puter]").click();
+  await shot(page, language, "ai", dialog.locator("[data-puter-connection]"), [], undefined, false);
+}
+
 async function capture(page, language) {
   const copy = labels[language];
   await fs.mkdir(path.join(output, "captures"), { recursive: true });
@@ -187,7 +195,7 @@ async function verify(page, language) {
 }
 
 (async () => {
-  if (!["captures", "captures-updated", "pdf", "verify"].includes(mode)) throw new Error("Commande attendue : captures, captures-updated, pdf ou verify.");
+  if (!["captures", "captures-updated", "captures-ai", "pdf", "verify"].includes(mode)) throw new Error("Commande attendue : captures, captures-updated, captures-ai, pdf ou verify.");
   const browser = await chromium.launch({ executablePath: process.env.BTS_CHROMIUM });
   try {
     for (const language of ["fr", "ar"]) {
@@ -200,6 +208,7 @@ async function verify(page, language) {
       page.on("pageerror", error => errors.push(error.message));
       await page.goto(origin);
       if (mode === "captures-updated") await captureUpdated(page, language);
+      if (mode === "captures-ai") await captureAI(page, language);
       if (mode === "captures") await capture(page, language);
       if (mode === "pdf") await print(page, language);
       if (mode === "verify") await verify(page, language);

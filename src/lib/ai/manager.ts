@@ -1,4 +1,4 @@
-import type { AIProvider, AIProviderId, GenerationOptions } from "./types";
+import { AIError, normalizeAIError, type AIProvider, type AIProviderId, type GenerationOptions } from "./types";
 import { GroqProvider } from "./groq";
 import { PuterProvider } from "./puter";
 import { LocalProvider } from "./local";
@@ -13,6 +13,7 @@ export function revokeAIConsent(provider: AIProviderId, purpose: AIPurpose) { co
 class AIManager {
     readonly providers = { local: new LocalProvider(), groq: new GroqProvider(), puter: new PuterProvider(), gemini: new GeminiProvider() };
     private activeProviderId: keyof typeof this.providers;
+    private configurationVersion = 0;
 
     constructor() {
         const saved = localStorage.getItem("PREFERRED_AI_PROVIDER");
@@ -25,6 +26,8 @@ class AIManager {
 
     getActiveProvider(): AIProvider { return this.providers[this.activeProviderId]; }
     getProviderId() { return this.activeProviderId; }
+    getConfigurationVersion() { return this.configurationVersion; }
+    configurationChanged() { this.configurationVersion++; }
 
     getDraftModel() {
         switch (this.activeProviderId) {
@@ -39,13 +42,14 @@ class AIManager {
         if (!this.supports(id) || id === this.activeProviderId) return;
         const previous = this.getActiveProvider();
         this.activeProviderId = id;
+        this.configurationChanged();
         localStorage.setItem("PREFERRED_AI_PROVIDER", id);
         await previous.release?.();
     }
 
     private permittedProvider(purpose: AIPurpose, expected: AIProviderId) {
-        if (expected !== this.activeProviderId) throw new Error("Le service sélectionné a changé. Vérifiez la destination puis réessayez.");
-        if (!hasAIConsent(expected, purpose)) throw new Error("Autorisez d’abord cet usage du service dans la plateforme.");
+        if (expected !== this.activeProviderId) throw new AIError("changed");
+        if (!hasAIConsent(expected, purpose)) throw new AIError("consent");
         return this.getActiveProvider();
     }
 
@@ -55,7 +59,21 @@ class AIManager {
 
     async generateSection(prompt: string, options: GenerationOptions & { purpose?: AIPurpose; provider?: AIProviderId } = {}) {
         const { purpose = "audit", provider = this.activeProviderId, ...generation } = options;
-        return this.permittedProvider(purpose, provider).generate(prompt, generation);
+        const selected = this.permittedProvider(purpose, provider);
+        try { return await selected.generate(prompt, generation); }
+        catch (error) { throw normalizeAIError(error, provider); }
+    }
+
+    async testConnection(expected: AIProviderId) {
+        if (expected !== this.activeProviderId) throw new AIError("changed");
+        const start = performance.now();
+        try {
+            const text = await this.getActiveProvider().generate("Réponds uniquement par le mot OK.", { maxTokens: 96, temperature: 0 });
+            if (!text.trim()) throw new AIError("empty");
+            return { model: this.getDraftModel(), duration: Math.round(performance.now() - start) };
+        } catch (error) {
+            throw normalizeAIError(error, expected);
+        }
     }
 
     isReady() { return this.getActiveProvider().isReady(); }
