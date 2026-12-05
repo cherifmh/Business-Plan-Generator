@@ -133,7 +133,8 @@ async function print(page, language) {
 }
 
 async function verify(page, language) {
-  await page.goto(origin + "/guide");
+  const response = await page.goto(origin + "/guide");
+  assert.equal(response.status(), 200, "Accès direct à /guide");
   const guide = page.locator(".guide");
   await guide.waitFor();
   assert.equal(await guide.getAttribute("dir"), language === "ar" ? "rtl" : "ltr");

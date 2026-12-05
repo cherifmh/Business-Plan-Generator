@@ -19,6 +19,8 @@ Base vérifiée après `git fetch` sur `main` et `origin/main` à `07f832149930a
 
 **Guides.** Le guide en ligne et les deux PDF de 24 pages documentent la saisie, les 7P et la reprise. Les captures de financement et de marché ont été refaites en français et en arabe. Le sommaire de chaque PDF dispose de 21 liens sur sa page, avec texte sélectionnable et rendu RTL contrôlé. Les téléchargements de la prévisualisation de production correspondent aux fichiers du dépôt.
 
+**Accès direct en production.** La première recette Vercel a confirmé les deux sections et les PDF, puis relevé une réponse 404 à l’ouverture directe de `/guide`. La règle existante pour `/a-propos` a été étendue à cette seule route. La recette du guide contrôle aussi le statut HTTP avant de vérifier la page et les téléchargements.
+
 ## Simplification du financement et de la reprise · 5 décembre 2026
 
 Branche locale `main`, HEAD de départ `e4229bd`. Les fichiers documentaires non suivis présents au départ ont été conservés.

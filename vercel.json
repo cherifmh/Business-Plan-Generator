@@ -1,5 +1,8 @@
 {
-  "rewrites": [{ "source": "/a-propos", "destination": "/index.html" }],
+  "rewrites": [
+    { "source": "/a-propos", "destination": "/index.html" },
+    { "source": "/guide", "destination": "/index.html" }
+  ],
   "headers": [
     {
       "source": "/(.*)",
