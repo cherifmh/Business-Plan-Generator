@@ -459,7 +459,6 @@ export const exportToPDF = async (data: BusinessPlanData, payload?: SavedProject
   addLongText(t("customers"), data.targetAudience);
   addLongText(t("competition"), data.marketStudy);
   addLongText(t("locationRationale"), data.locationDescription);
-  addLongText(t("commercialStrategy"), data.marketingStrategy);
 
   // ── 7P Marketing Mix table — toujours affiché ──
   if (yPosition > 220) { pdf.addPage(); yPosition = 20; }
@@ -489,7 +488,7 @@ export const exportToPDF = async (data: BusinessPlanData, payload?: SavedProject
   yPosition = (pdf as jsPDFWithAutoTable).lastAutoTable.finalY + 10;
   addLongText(t("salesBreakdown"), data.salesBreakdown);
   addLongText(t("purchasesBreakdown"), data.purchasingBreakdown);
-  addLongText(t("suppliers"), data.suppliers);
+  addLongText(t("commercialStrategy"), data.marketingStrategy);
 
   // --- SECTION 8: RENTABILITÉ ---
   keepWithNextRow();
@@ -1035,16 +1034,6 @@ export const exportToDocx = async (data: BusinessPlanData): Promise<void> => {
                 }),
               ]
             })),
-            // Stratégie des anciennes sauvegardes
-            ...( data.marketingStrategy?.trim()
-              ? [new TableRow({
-                  children: [
-                    createTableCell(t("commercialStrategy")),
-                    createTableCell(data.marketingStrategy),
-                  ]
-                })]
-              : []
-            ),
           ]
         }),
 
@@ -1056,8 +1045,10 @@ export const exportToDocx = async (data: BusinessPlanData): Promise<void> => {
         createParagraph({ children: [...wordRuns(t("purchasesCaption"), { bold: true })], spacing: { before: 200 } }),
         ...wordNarrative(data.purchasingBreakdown),
 
-        createParagraph({ children: [...wordRuns(t("suppliersCaption"), { bold: true })], spacing: { before: 200 } }),
-        ...wordNarrative(data.suppliers),
+        ...(data.marketingStrategy?.trim() ? [
+          createParagraph({ children: [...wordRuns(t("commercialStrategy"), { bold: true })], spacing: { before: 200 } }),
+          ...wordNarrative(data.marketingStrategy),
+        ] : []),
 
         createHeading(t("profitabilitySection"), HeadingLevel.HEADING_1),
 

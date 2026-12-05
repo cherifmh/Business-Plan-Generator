@@ -260,7 +260,6 @@ export function BusinessPlanForm({ onExport, isExporting, initialValues, initial
       locationDescription: "",
       salesBreakdown: "",
       purchasingBreakdown: "",
-      suppliers: "",
       profitabilityAnalysis: "",
       strengths: "",
       weaknesses: "",
@@ -492,7 +491,25 @@ export function BusinessPlanForm({ onExport, isExporting, initialValues, initial
     />;
   };
 
-  // List Helpers
+  const renderMarketField = (
+    field: keyof BusinessPlanData,
+    label: Parameters<typeof localized>[0],
+    help: Parameters<typeof localized>[0],
+  ) => renderSection(field, localized(label), "", localized(help));
+
+  const renderMarketHistory = () => <>
+    {!!data.importedMarketReview?.length && <p className="text-sm" role="status">{localized("businessPlanForm_relire_textes_historiques")}</p>}
+    {(data.marketingStrategy?.trim() || data.acceptedTranslations?.marketingStrategy?.length > 0) && <details className="rounded-md border p-3">
+      <summary className="cursor-pointer">{localized("market_history")}</summary>
+      <p className="mt-2 whitespace-pre-wrap">{data.marketingStrategy}</p>
+      {data.acceptedTranslations?.marketingStrategy?.map((entry, index) =>
+        <div key={index} className="mt-2 space-y-1 border-t pt-2 text-sm">
+          <p dir="auto" className="whitespace-pre-wrap">{entry.source}</p>
+          {entry.text !== data.marketingStrategy && <p lang={entry.language} dir="auto" className="whitespace-pre-wrap">{entry.text}</p>}
+        </div>)}
+    </details>}
+  </>;
+
   const equipmentRowKey = (kind: EquipmentKind, index: number) => `${kind}-${index}`;
 
   const patchEquipmentRow = (
@@ -1541,13 +1558,14 @@ export function BusinessPlanForm({ onExport, isExporting, initialValues, initial
                     <div className="space-y-2"><Label>{localized("businessPlanForm_subventions")}</Label><MonetaryInput value={data.grantAmount} onChange={(v) => updateField('grantAmount', v)} /></div>
                     <div className="space-y-2"><Label>{localized("businessPlanForm_dotation")}</Label><MonetaryInput value={data.dotation} onChange={(v) => updateField('dotation', v)} /></div>
                     <div className="space-y-2" data-financing-loan>
-                      <OptionalAmount label={localized("businessPlanForm_credit_bancaire")} value={data.bankLoan} onChange={value => updateField("bankLoan", value)} />
+                      <div className="grid items-end gap-3 xl:grid-cols-3" data-financing-credit>
+                        <OptionalAmount label={localized("financing_loan_amount")} value={data.bankLoan} onChange={value => updateField("bankLoan", value)} />
+                        <OptionalAmount label={localized("financing_duration")} value={data.loanDuration} decimals={0} onChange={value => updateField("loanDuration", value)} />
+                        <OptionalAmount label={localized("financing_annual_rate")} value={data.loanInterestRate} onChange={value => updateField("loanInterestRate", value)} />
+                      </div>
                       {data.bankLoan === undefined && <p className="text-sm text-muted-foreground">{localized("businessPlanForm_credit_a_renseigner")}</p>}
-                      {(data.bankLoan ?? 0) > 0 && <div className="space-y-2" data-financing-credit>
-                        <div className="grid sm:grid-cols-2 gap-3">
-                          <OptionalAmount label={localized("creditWorkspace_duree_mois")} value={data.loanDuration} decimals={0} onChange={value => updateField("loanDuration", value)} />
-                          <OptionalAmount label={localized("creditWorkspace_taux_annuel")} value={data.loanInterestRate} onChange={value => updateField("loanInterestRate", value)} />
-                        </div>
+                      {!(data.bankLoan > 0) && <p className="text-sm text-muted-foreground">{localized("financing_unused_terms")}</p>}
+                      {data.bankLoan > 0 && <div className="space-y-2">
                         {(!(data.loanDuration > 0) || data.loanInterestRate === undefined) &&
                           <p className="text-sm text-muted-foreground">{localized("businessPlanForm_conditions_credit_requises")}</p>}
                         {!simplified && detailedCreditOutsideModel(data.bankLoan) && <p className="text-sm">{localized("creditWorkspace_le_modele_detaille_utilise_ici_concerne_les_de")}</p>}
@@ -1586,36 +1604,29 @@ export function BusinessPlanForm({ onExport, isExporting, initialValues, initial
 
       case 7: // Market & Operations
         return (
-          <div className="space-y-6">
-            <h3 className="font-semibold text-lg border-b pb-2">{localized("businessPlanForm_etude_de_marche_organisation")}</h3>
-            {renderSection("targetAudience", localized("businessPlanForm_clientele_cible"), localized("businessPlanForm_qui_sont_vos_clients"))}
-            {renderSection("marketStudy", localized("businessPlanForm_marche_et_concurrence"), localized("businessPlanForm_analysez_votre_marche_la_demande_la_concurrenc"))}
-            {!!data.importedMarketReview?.length && <p className="text-sm" role="status">{localized("businessPlanForm_relire_textes_historiques")}</p>}
-            <div className="border border-primary/30 rounded-lg overflow-hidden shadow-sm">
-              <div className="bg-primary/90 px-4 py-3">
-                <span className="text-white font-bold text-sm tracking-wide">
-                  {localized("businessPlanForm_strategie_marketing_les_7p_du_marketing_mix")}
-                </span>
-              </div>
-              <div className="divide-y divide-border">
-                {renderSection("productsDescription",         localized("businessPlanForm_p1_produit"),         localized("businessPlanForm_caracteristiques_qualite_gamme_differenciation"))}
-                {renderSection("marketingP2_price",           localized("businessPlanForm_p2_prix"),            localized("businessPlanForm_politique_tarifaire_positionnement_prix_remise"))}
-                {renderSection("marketingP3_place",           localized("businessPlanForm_p3_distribution"),    localized("businessPlanForm_canaux_de_vente_zone_de_chalandise_logistique"))}
-                {renderSection("marketingP4_promotion",       localized("businessPlanForm_p4_communication"),   localized("businessPlanForm_actions_publicitaires_reseaux_sociaux_bouche_a"))}
-                {renderSection("marketingP5_people",          localized("businessPlanForm_p5_personnel"),       localized("businessPlanForm_competences_cles_de_l_equipe_formation_relatio"))}
-                {renderSection("manufacturingProcess",         localized("businessPlanForm_p6_processus"),       localized("businessPlanForm_parcours_client_procedures_de_vente_livraison"))}
-                {renderSection("marketingP7_physicalEvidence", localized("businessPlanForm_p7_preuve_physique"),localized("businessPlanForm_amenagement_du_local_signaletique_supports_vis"))}
-              </div>
-            </div>
-            {data.marketingStrategy?.trim() && <details className="rounded-md border p-3">
-              <summary className="cursor-pointer">{localized("businessPlanForm_strategie_commerciale_historique")}</summary>
-              <p className="mt-2 whitespace-pre-wrap">{data.marketingStrategy}</p>
-            </details>}
-            {renderSection("locationDescription", localized("businessPlanForm_emplacement"), localized("businessPlanForm_pourquoi_cet_emplacement"))}
-
-            {renderSection("salesBreakdown", localized("businessPlanForm_ventilation_des_ventes_et_mode_paiement"), localized("businessPlanForm_comment_vendez_vous_et_quels_sont_les_delais_d"))}
-            {renderSection("purchasingBreakdown", localized("businessPlanForm_ventilation_des_achats_et_mode_de_reglement"), localized("businessPlanForm_comment_achetez_vous_et_quels_sont_vos_delais"))}
-            {renderSection("suppliers", localized("businessPlanForm_fournisseurs_d_equipement_et_de_matiere_premie"), localized("businessPlanForm_qui_sont_vos_principaux_fournisseurs"))}
+          <div className="space-y-6" data-market-workspace>
+            {renderMarketHistory()}
+            <section aria-labelledby="market-analysis-heading" className="space-y-3">
+              <h3 id="market-analysis-heading" className="border-b pb-2 text-lg font-semibold">{localized("market_analysis")}</h3>
+              {renderMarketField("marketStudy", "market_demand", "market_demand_help")}
+              {renderMarketField("targetAudience", "businessPlanForm_clientele_cible", "market_target_help")}
+            </section>
+            <section aria-labelledby="market-mix-heading" className="space-y-3">
+              <h3 id="market-mix-heading" className="border-b pb-2 text-lg font-semibold">{localized("market_mix")}</h3>
+              {renderMarketField("productsDescription", "market_offer", "market_offer_help")}
+              {renderMarketField("marketingP2_price", "market_price", "market_price_help")}
+              {renderMarketField("marketingP3_place", "businessPlanForm_p3_distribution", "market_distribution_help")}
+              {renderMarketField("marketingP4_promotion", "market_promotion", "market_promotion_help")}
+              {renderMarketField("marketingP5_people", "market_people", "market_people_help")}
+              {renderMarketField("manufacturingProcess", "market_process", "market_process_help")}
+              {renderMarketField("marketingP7_physicalEvidence", "market_evidence", "market_evidence_help")}
+            </section>
+            <section aria-labelledby="market-operations-heading" className="space-y-3">
+              <h3 id="market-operations-heading" className="border-b pb-2 text-lg font-semibold">{localized("market_operations")}</h3>
+              {renderMarketField("locationDescription", "market_location", "market_location_help")}
+              {renderMarketField("salesBreakdown", "market_collections", "market_collections_help")}
+              {renderMarketField("purchasingBreakdown", "market_supply", "market_supply_help")}
+            </section>
           </div>
         );
 
@@ -2737,6 +2748,7 @@ export function BusinessPlanForm({ onExport, isExporting, initialValues, initial
           <div className="space-y-6">
             {simplified && <label className="grid gap-1 text-sm">{s("commercial")}<Textarea value={data.marketStudy}
               placeholder={s("commercialHelp")} onChange={event => updateField("marketStudy", event.target.value)} /></label>}
+            {simplified && renderMarketHistory()}
             <div className="grid gap-4 md:grid-cols-2">
               {renderSection("strengths", localized("businessPlanForm_forces"), localized("businessPlanForm_points_forts"))}
               {renderSection("weaknesses", localized("businessPlanForm_faiblesses"), localized("businessPlanForm_points_faibles"))}

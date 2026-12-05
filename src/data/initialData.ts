@@ -93,7 +93,6 @@ import { getDefaultSMIGForYear } from "@/utils/financialCalculations";
   personalContribution: 0,
   grantAmount: 0,
   dotation: 0,
-  bankLoan: 0,
   otherFunding: 0,
 
   investmentTotal: 0,
@@ -109,7 +108,6 @@ import { getDefaultSMIGForYear } from "@/utils/financialCalculations";
   locationDescription: "",
   salesBreakdown: "",
   purchasingBreakdown: "",
-  suppliers: "",
 
   // 8. Rentabilité
   rawMaterials: [],

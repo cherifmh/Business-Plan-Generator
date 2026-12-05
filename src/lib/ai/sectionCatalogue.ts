@@ -23,55 +23,51 @@ export const sectionCatalogue = {
   },
   "productsDescription": {
     "label": "Produits et services",
-    "instruction": "En deux phrases, décris les offres, leurs usages et les avantages différenciants documentés."
+    "instruction": "En deux phrases, explique l’usage de l’offre et le bénéfice différenciant que le client peut en attendre. Utilise les noms déclarés pour identifier les produits, sans dresser un catalogue."
   },
   "manufacturingProcess": {
     "label": "Fabrication ou prestation",
-    "instruction": "Présente la réalisation en trois étapes au plus, dans l’ordre. Couvre le parcours client de la commande au suivi ainsi que les opérations documentées."
+    "instruction": "Présente en trois étapes au plus la réalisation technique de la fabrication ou de la prestation, jusqu’au contrôle qualité. Réserve le passage de commande et la remise au circuit de distribution."
   },
   "targetAudience": {
     "label": "Clientèle cible",
-    "instruction": "En deux phrases, précise qui achète, pour quel besoin et où. Distingue utilisateur et payeur si le dossier le permet."
+    "instruction": "En deux phrases, précise les acheteurs prioritaires et leurs critères d’achat. Distingue utilisateur et payeur si les faits le permettent. L’évaluation de la demande relève de l’analyse du marché."
   },
   "marketStudy": {
     "label": "Marché et concurrence",
-    "instruction": "En trois phrases, distingue constat local étayé, alternative concurrente et positionnement. Relie toute mesure à sa source datée."
+    "instruction": "En trois phrases, relie une observation vérifiable sur la demande, une alternative concurrente et un créneau encore mal couvert. Rattache chaque mesure à sa source datée et conserve le statut d’hypothèse. Réserve les actions de vente et de prospection aux rubriques commerciales."
   },
   "marketingP2_price": {
     "label": "P2 • Prix",
-    "instruction": "Indique brièvement le prix par unité et la logique tarifaire documentée. Source toute comparaison."
+    "instruction": "En une ou deux phrases, explique la logique de tarification documentée, ses conditions et les remises déclarées. Utilise les prix prévisionnels comme référence sans recopier le barème. Si seule la grille chiffrée est disponible, demande quelle règle la motive."
   },
   "marketingP3_place": {
     "label": "P3 • Distribution",
-    "instruction": "En deux phrases au plus, décris le canal de commande et le mode de remise de l’offre."
+    "instruction": "En deux phrases au plus, décris comment passer commande et recevoir l’offre via le canal déclaré. Réserve la production et l’encaissement aux rubriques correspondantes."
   },
   "marketingP4_promotion": {
     "label": "P4 • Communication",
-    "instruction": "En deux phrases, décris l’action de communication et son public. Indique le budget et l’échéance renseignés. Précise son état de préparation."
+    "instruction": "En deux phrases, relie une action de visibilité, de prospection ou de fidélisation à son public et à son objectif. Précise l’état de préparation, le budget et l’échéance uniquement si documentés."
   },
   "marketingP5_people": {
     "label": "P5 • Personnel",
-    "instruction": "Associe brièvement les rôles en contact avec le client à leurs compétences documentées."
+    "instruction": "En deux phrases, attribue les responsabilités d’accueil, de conseil ou de suivi client aux rôles documentés, avec les pratiques de service connues. Réserve les effectifs et salaires au plan de personnel."
   },
   "marketingP7_physicalEvidence": {
     "label": "P7 • Éléments de réassurance",
-    "instruction": "Présente brièvement les preuves visibles ou vérifiables par le client, en précisant si elles existent ou sont prévues."
+    "instruction": "En deux phrases, présente les éléments que le client peut observer ou vérifier pour se rassurer, en distinguant ce qui existe et ce qui est prévu. Réserve les contraintes techniques et les coûts du local à l’exploitation."
   },
   "locationDescription": {
     "label": "Emplacement",
-    "instruction": "En deux phrases, explique comment les caractéristiques du local professionnel servent l’activité."
+    "instruction": "En deux phrases, relie les caractéristiques du site à l’organisation technique ou aux contraintes documentées de l’activité. Réserve la présentation au public aux preuves tangibles."
   },
   "salesBreakdown": {
-    "label": "Ventes et encaissements",
-    "instruction": "Explique brièvement la répartition des ventes et les modalités d’encaissement. Demande le délai si nécessaire."
+    "label": "Encaissements clients",
+    "instruction": "En une ou deux phrases, précise les moyens de paiement, acomptes et échéances confirmés. Réserve les volumes aux prévisions et les circuits à la distribution."
   },
   "purchasingBreakdown": {
-    "label": "Achats et règlements",
-    "instruction": "Décris brièvement les achats principaux et les délais de règlement fournisseurs."
-  },
-  "suppliers": {
-    "label": "Fournisseurs",
-    "instruction": "Associe les fournisseurs ou catégories déclarées à leurs achats. Précise si le fournisseur est envisagé, le devis reçu ou la commande confirmée."
+    "label": "Approvisionnement et règlements fournisseurs",
+    "instruction": "En deux ou trois phrases, relie les achats clés aux fournisseurs ou catégories déclarés. Distingue fournisseur envisagé, devis reçu et commande confirmée, et précise les contraintes d’approvisionnement et les conditions de règlement documentées."
   },
   "strengths": {
     "label": "Forces",

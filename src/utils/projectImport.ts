@@ -5,12 +5,9 @@ import { sanitizeProjectData } from "./projectDataSanitizer";
 import type { SavedProjectFile } from "./pdfAttachments";
 import { readAcceptedTranslations } from "@/i18n/projectText";
 import { sectionCatalogue } from "@/lib/ai/sectionCatalogue";
+import { legacyMarketFields, marketNarrativeFields, mergeMarketText, readLegacyStrategy, type MarketNarrativeField } from "./marketNarratives";
 
-const legacyMarketFields = {
-  marketingP1_product: "productsDescription",
-  marketingP6_process: "manufacturingProcess",
-} as const;
-const translatedFields = new Set([...Object.keys(sectionCatalogue), ...Object.keys(legacyMarketFields)]);
+const translatedFields = new Set([...Object.keys(sectionCatalogue), ...Object.keys(legacyMarketFields), "marketingStrategy"]);
 
 export interface ImportedProject {
   data: BusinessPlanData;
@@ -19,7 +16,7 @@ export interface ImportedProject {
 
 export function prepareStructuredProject(payload: SavedProjectFile) {
   const { data: sanitized, report } = sanitizeProjectData(payload.data, initialData);
-  const { loanAmount, marketingP1_product, marketingP6_process, ...data } = sanitized as BusinessPlanData & {
+  const { loanAmount, marketingP1_product, marketingP6_process, suppliers, ...data } = sanitized as BusinessPlanData & {
     loanAmount?: number;
     marketingP1_product?: string;
     marketingP6_process?: string;
@@ -31,7 +28,9 @@ export function prepareStructuredProject(payload: SavedProjectFile) {
   const translations = readAcceptedTranslations(payload.data.acceptedTranslations, translatedFields);
   for (const [legacy, field] of Object.entries(legacyMarketFields)) {
     if (!translations[legacy]) continue;
-    translations[field] = [...(translations[field] ?? []), ...translations[legacy]];
+    const history = translations[field] ?? [];
+    translations[field] = [...new Map([...history, ...translations[legacy]].map(entry =>
+      [JSON.stringify([entry.language, entry.source, entry.text]), entry])).values()];
     delete translations[legacy];
   }
   if (Object.keys(translations).length) data.acceptedTranslations = translations;
@@ -59,25 +58,37 @@ export function prepareStructuredProject(payload: SavedProjectFile) {
     data.projectionYears = restoredHorizon;
   }
   const oldLoan = supplied.has("loanAmount") ? loanAmount : undefined;
-  if (!supplied.has("bankLoan")) data.bankLoan = oldLoan;
+  if (!supplied.has("bankLoan")) {
+    const invalidBankLoan = data.importedNumberReview?.some(issue => issue.field === "bankLoan");
+    if (!invalidBankLoan) data.bankLoan = oldLoan;
+    else if (oldLoan !== undefined) {
+      data.importedNumberReview = [...data.importedNumberReview, { field: "loanAmount", source: "loanAmount", value: oldLoan, reason: "ambigu" }];
+    }
+  }
   if (data.importedLoanAmounts && (!Number.isFinite(data.importedLoanAmounts.loanAmount)
     || !Number.isFinite(data.importedLoanAmounts.bankLoan))) delete data.importedLoanAmounts;
   if (oldLoan !== undefined && data.bankLoan !== undefined && oldLoan !== data.bankLoan) {
     data.importedLoanAmounts = { loanAmount: oldLoan, bankLoan: data.bankLoan };
   }
-  const mergedFields = new Set<"productsDescription" | "manufacturingProcess">(
-    Array.isArray(data.importedMarketReview) ? data.importedMarketReview.filter(key =>
-      key === "productsDescription" || key === "manufacturingProcess") : [],
+  const mergedFields = new Set<MarketNarrativeField>(
+    Array.isArray(data.importedMarketReview) ? data.importedMarketReview.filter(key => marketNarrativeFields.includes(key)) : [],
   );
+  for (const field of report.mergedMarketFields) mergedFields.add(field);
+  const addMarketText = (field: MarketNarrativeField, value?: string) => {
+    const previous = data[field];
+    const merged = mergeMarketText(previous, value);
+    if (previous?.trim() && merged !== previous) mergedFields.add(field);
+    data[field] = merged;
+  };
   for (const [field, legacy] of [
-    ["productsDescription", marketingP1_product], ["manufacturingProcess", marketingP6_process],
+    ["productsDescription", marketingP1_product], ["manufacturingProcess", marketingP6_process], ["purchasingBreakdown", suppliers],
   ] as const) {
-    if (!legacy?.trim()) continue;
-    if (!data[field]?.trim()) data[field] = legacy;
-    else if (data[field].trim().normalize("NFC") !== legacy.trim().normalize("NFC")) {
-      data[field] += "\n\n" + legacy;
-      mergedFields.add(field);
-    }
+    addMarketText(field, legacy);
+  }
+  if (data.studyModel !== "bts_simplified" && data.marketingStrategy?.trim()) {
+    const activeText = new Set(marketNarrativeFields.map(field => data[field].trim().normalize("NFC")));
+    data.marketingStrategy = activeText.has(data.marketingStrategy.trim().normalize("NFC"))
+      ? "" : readLegacyStrategy(data.marketingStrategy, addMarketText);
   }
   if (mergedFields.size) data.importedMarketReview = [...mergedFields];
   else delete data.importedMarketReview;

@@ -1,5 +1,24 @@
 # Suivi de la mise à jour BTS
 
+## Conditions du crédit et marché · 5 décembre 2026
+
+Base vérifiée après `git fetch` sur `main` et `origin/main` à `07f832149930a12adc206a8ae5a69d7b4046c3b1`, sans écart. Les fichiers locaux non suivis ont été conservés.
+
+**Crédit.** L’affichage de la durée et du taux dépendait d’un montant positif. Les champs canoniques `bankLoan`, `loanDuration` et `loanInterestRate` sont regroupés dans le plan de financement et toujours éditables. Le nouveau dossier distingue montant absent, montant nul et taux nul. Le moteur et les deux modèles utilisent les mêmes conventions d’échéancier, de charges et de couverture.
+
+| Zone | Avant | Après |
+| --- | --- | --- |
+| Analyse du marché | Clientèle, demande et concurrence | Deux zones. D’un côté les constats, la concurrence et le créneau, de l’autre les acheteurs prioritaires et leurs critères. |
+| Stratégie commerciale | Sept axes. Prix qualitatif et prix par unité se recoupaient dans la consigne. Distribution, processus et ventes sollicitaient tous des éléments de parcours. | Sept axes avec des missions distinctes. Le prix unitaire, les produits, le canal de vente, le personnel et les équipements déjà saisis servent de contexte. Les actions commerciales, la réalisation et l’encaissement ont des aides propres. |
+| Organisation de l’exploitation | Emplacement, ventes et paiements, achats et règlements, fournisseurs. | Trois zones. Contraintes techniques, encaissements, et approvisionnement avec fournisseurs et conditions de règlement dans `purchasingBreakdown`. |
+| Total détaillé | 13 zones et 13 consignes actives | 12 zones et 12 consignes. La consigne Fournisseurs rejoint celle de l’approvisionnement. Le succinct conserve ses observations commerciales dans la FFOM. |
+
+**Sauvegardes.** Les montants divergents restent visibles. Les durées historiques sont reprises en mois et les taux explicites à zéro sont conservés. Les conditions incohérentes restent à vérifier. Les anciens champs Produit, Processus et Fournisseurs rejoignent leurs champs actifs. Les passages de stratégie clairement identifiés sont reportés dans l’axe correspondant. Les autres sont consultables sous « Notes commerciales historiques à relire ». La fusion écarte les doublons, conserve les variantes à relire et préserve les traductions. Deux réimportations successives sont testées.
+
+**Validation.** 260 tests passent, dont calculs, migrations, sauvegardes, réponses IA simulées et exports. Chrome a contrôlé les deux langues, les deux modèles, la dette à taux nul, la modification du crédit, les exports PDF de présentation, PDF réimportable, Word, JSON et l’analyse bancaire. Vérification ciblée à 390 et 1 440 px. TypeScript et build de production réussis. Le lint des sources, scripts concernés et tests a trois avertissements existants. Le lint intégral rencontre l’erreur de syntaxe initiale dans le fichier local `.tmp-audit-post/i18n-patch.cjs`.
+
+**Guides.** Le guide en ligne et les deux PDF de 24 pages documentent la saisie, les 7P et la reprise. Les captures de financement et de marché ont été refaites en français et en arabe. Le sommaire de chaque PDF dispose de 21 liens sur sa page, avec texte sélectionnable et rendu RTL contrôlé. Les téléchargements de la prévisualisation de production correspondent aux fichiers du dépôt.
+
 ## Simplification du financement et de la reprise · 5 décembre 2026
 
 Branche locale `main`, HEAD de départ `e4229bd`. Les fichiers documentaires non suivis présents au départ ont été conservés.

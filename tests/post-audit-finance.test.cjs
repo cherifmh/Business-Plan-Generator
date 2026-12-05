@@ -54,6 +54,27 @@ test("E01 : échéance mensuelle et paiements annuels, dont la période partiell
   const partial = calculateOperatingResults({ ...demoData, loanDuration: 13 });
   assert.ok(Math.abs(partial.loanRepayment[0].total / 12 - partial.loanRepayment[1].total) < 0.001);
 });
+
+test("Le financement saisi alimente les charges, la trésorerie et l’analyse bancaire", () => {
+  const base = { ...demoData, bankLoan: 60000, loanDuration: 36, loanInterestRate: 0 };
+  for (const bankLoan of [undefined, 0]) {
+    const empty = calculateOperatingResults({ ...base, bankLoan, loanInterestRate: 6 });
+    assert.equal(empty.loanRepayment.length, 0);
+    assert.equal(empty.years[0].financialCharges, 0);
+  }
+  const zero = calculateOperatingResults(base);
+  const withInterest = { ...base, loanInterestRate: 6 };
+  const active = calculateOperatingResults(withInterest);
+  assert.equal(zero.loanRepayment[0].interest, 0);
+  assert.ok(Math.abs(active.loanRepayment.reduce((sum, row) => sum + row.principal, 0) - base.bankLoan) < 0.01);
+  assert.equal(active.years[0].financialCharges, active.loanRepayment[0].interest);
+  assert.ok(active.years[0].netResult < zero.years[0].netResult);
+  assert.ok(active.years[0].netCashFlow < zero.years[0].netCashFlow);
+  const report = generateBankingAnalysis(withInterest);
+  assert.match(report, /Couverture An 1/);
+  assert.notEqual(report, generateBankingAnalysis(base));
+  assert.notEqual(report, generateBankingAnalysis({ ...withInterest, loanDuration: 48 }));
+});
 test("E02 : seuil nul ou négatif inatteignable et TRI non calculable sans fausse cible", () => {
   for (const rawMaterialsCostPercentage of [100, 110]) {
     const input = { ...demoData, rawMaterialsCostMode: "percentage", rawMaterialsCostPercentage };

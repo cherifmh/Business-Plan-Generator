@@ -1,4 +1,5 @@
 import type { FiscalResult } from "@/utils/tunisianFiscal";
+import type { MarketNarrativeField } from "@/utils/marketNarratives";
 export interface DiplomaItem {
   diplomaName: string;
   institution: string;
@@ -125,7 +126,7 @@ export interface BusinessPlanData {
   workingCapitalPayables?: number;
   workingCapitalConfirmed?: boolean;
   importedLoanAmounts?: { loanAmount: number; bankLoan: number };
-  importedMarketReview?: ("productsDescription" | "manufacturingProcess")[];
+  importedMarketReview?: MarketNarrativeField[];
   importedNumberReview?: { source: string; field: string; value: unknown; reason: "invalide" | "ambigu" | "BFR à qualifier"; reviewed?: boolean }[];
   riskBtsAnswered?: boolean;
   riskBankAnswered?: boolean;
@@ -181,7 +182,7 @@ export interface BusinessPlanData {
   locationDescription: string;
   salesBreakdown: string;
   purchasingBreakdown: string;
-  suppliers: string;
+  suppliers?: string; // Ancienne saisie importée dans purchasingBreakdown.
 
   // 8. Rentabilité (NEW STRUCT)
   // 8.1 Matières premières

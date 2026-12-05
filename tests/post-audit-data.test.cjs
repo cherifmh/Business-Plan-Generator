@@ -101,3 +101,41 @@ test("Reprise : fusion du produit et du processus sans doublon et sans perte", (
   assert.equal(Object.hasOwn(restored, "marketingP6_process"), false);
   assert.deepEqual(prepare({ version: "2.0.0", data: restored }).data, restored);
 });
+
+test("Reprise : fournisseurs, stratégie identifiée et notes historiques bilingues", () => {
+  const restored = prepare({
+    projectTitle: "Atelier fictif",
+    purchasingBreakdown: "Règlement sous 30 jours.",
+    suppliers: "Règlement sous 30 jours.\n\nDeux devis en attente.",
+    marketingP3_place: "Retrait à l’atelier.",
+    marketingP4_promotion: "Prospection avant le lancement.",
+    marketingStrategy: "P3 — Distribution : Retrait à l’atelier.\nالتواصل : التواصل بعد الانطلاق.\n\nHistorique à vérifier : projet de partenariat.",
+    acceptedTranslations: {
+      suppliers: [{ source: "Deux devis en attente.", text: "عرضا أسعار قيد الانتظار.", language: "ar" }],
+    },
+  }).data;
+  assert.equal(restored.purchasingBreakdown, "Règlement sous 30 jours.\n\nDeux devis en attente.");
+  assert.equal(restored.marketingP3_place, "Retrait à l’atelier.");
+  assert.equal(restored.marketingP4_promotion, "Prospection avant le lancement.\n\nالتواصل بعد الانطلاق.");
+  assert.equal(restored.marketingStrategy, "Historique à vérifier : projet de partenariat.");
+  assert.deepEqual(restored.importedMarketReview, ["purchasingBreakdown", "marketingP4_promotion"]);
+  assert.equal(restored.acceptedTranslations.purchasingBreakdown[0].text, "عرضا أسعار قيد الانتظار.");
+  assert.equal(Object.hasOwn(restored, "suppliers"), false);
+  const reopened = prepare({ version: "2.0.0", data: restored }).data;
+  assert.deepEqual(reopened, restored);
+  assert.deepEqual(prepare({ version: "2.0.0", data: reopened }).data, restored);
+});
+
+test("Reprise : durées typées, taux nul et divergences de conditions", () => {
+  const legacy = prepare({ projectTitle: "Atelier fictif", bankLoan: 45000, "Durée du crédit": "2 ans", "Taux d’intérêt": "٠٪" }).data;
+  assert.equal(legacy.loanDuration, 24);
+  assert.equal(legacy.loanInterestRate, 0);
+  const conflict = prepare({ ...legacy, "Durée du crédit": "36 mois" }).data;
+  assert.equal(conflict.loanDuration, 24);
+  assert.deepEqual(conflict.importedNumberReview.map(issue => [issue.field, issue.value]), [["loanDuration", "36 mois"]]);
+  const invalid = prepare({ projectTitle: "Atelier", bankLoan: "à vérifier", loanAmount: 45000 }).data;
+  assert.equal(invalid.bankLoan, undefined);
+  assert.deepEqual(invalid.importedNumberReview.map(issue => issue.value), ["à vérifier", 45000]);
+  assert.deepEqual(prepare({ version: "2.0.0", data: invalid }).data, invalid);
+  assert.equal(prepare({ projectTitle: "Atelier", loanInterestRate: "5 TND" }).data.loanInterestRate, undefined);
+});

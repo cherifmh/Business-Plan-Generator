@@ -2,6 +2,8 @@ import { operatingInputs, riskEntries } from "./simplifiedStudy";
 import { readFiscalInputs } from "./fiscalImport";
 import type { BusinessPlanData, EquipmentItem } from "@/types/businessPlan";
 import { syncEquipmentLegacyPrice } from "./financialCalculations";
+import { legacyMarketFields, marketNarrativeFields, mergeMarketText, type MarketNarrativeField } from "./marketNarratives";
+import { normalizeDecimalDigits } from "@/i18n/language";
 import {
   durationFromRate,
   getAmortizationCategory,
@@ -46,6 +48,7 @@ function normalizeKey(key: string): string {
 
 const safeKey = (key: string) => !["__proto__", "constructor", "prototype"].includes(key);
 const hasOwn = (object: object, key: string) => Object.prototype.hasOwnProperty.call(object, key);
+const marketTextFields = new Set<string>([...marketNarrativeFields, ...Object.keys(legacyMarketFields), "marketingStrategy"]);
 
 const isPlainObject = (value: unknown): value is Record<string, unknown> =>
   typeof value === "object" && value !== null && !Array.isArray(value);
@@ -58,6 +61,21 @@ export function parseHistoricalNumber(value: unknown): number | undefined {
   const number = Number(match[1].replace(/[ \u00a0\u202f\u2007]/g, "").replace(",", ".").replace("−", "-"));
   if (!Number.isFinite(number)) return undefined;
   return /^millimes?$/i.test(match[2] ?? "") ? number / 1000 : number;
+}
+
+function readHistoricalLoanTerm(field: string, value: unknown) {
+  if (typeof value !== "string") return parseHistoricalNumber(value);
+  const text = normalizeDecimalDigits(value).trim();
+  if (field === "loanInterestRate") {
+    const rate = text.replace(/\s*[%٪]$/, "");
+    return /\d$/.test(rate) ? parseHistoricalNumber(rate) : undefined;
+  }
+  const duration = /^(.+?)\s*(mois|ans?|années?|شهر(?:اً|ا)?|سنة|سنوات)$/iu.exec(text);
+  if (!duration) return /\d$/.test(text) ? parseHistoricalNumber(text) : undefined;
+  if (!/\d$/.test(duration[1])) return undefined;
+  const count = parseHistoricalNumber(duration[1]);
+  if (count === undefined) return undefined;
+  return /^(?:mois|شهر)/iu.test(duration[2]) ? count : count * 12;
 }
 
 function toNumber(value: unknown, fallback: number, report?: SanitizeReport, field = "", source = field): number {
@@ -739,6 +757,7 @@ export function sanitizeExternalCharges(
 
 /** Journal des transformations appliquees lors d'un import. */
 export interface SanitizeReport {
+  mergedMarketFields: MarketNarrativeField[];
   numericIssues: NonNullable<BusinessPlanData["importedNumberReview"]>;
   annualSalaries: { row: number; amount: number; hasMonthly: boolean }[];
   supplied: string[];
@@ -773,6 +792,7 @@ export interface SanitizeReport {
 }
 
 const createReport = (): SanitizeReport => ({
+  mergedMarketFields: [],
   numericIssues: [],
   annualSalaries: [],
   supplied: [],
@@ -1123,7 +1143,7 @@ export function sanitizeProjectData(
   const optionalAmounts = ["workingCapitalStock", "workingCapitalReceivables", "workingCapitalPayables", "loanForEquipment", "loanForWorkingCapital"];
   const optionalAmountSet = new Set(optionalAmounts);
   const template: Record<string, unknown> = { ...Object.fromEntries(optionalAmounts.map(key => [key, 0])),
-    loanAmount: 0, loanDuration: 0, loanInterestRate: 0, marketingP1_product: "", marketingP6_process: "", ...schema };
+    loanAmount: 0, bankLoan: 0, loanDuration: 0, loanInterestRate: 0, marketingP1_product: "", marketingP6_process: "", suppliers: "", ...schema };
 
   // Index normalise des cles du schema, pour reconnaitre aussi bien
   // « personnelCostMode » que « personnel_cost_mode ».
@@ -1208,8 +1228,28 @@ export function sanitizeProjectData(
     // signale : sur un dossier bancaire, l'utilisateur doit pouvoir verifier
     // quel texte a ete retenu.
     const previous = origin.get(canonical);
+    const loanTerm = canonical === "loanDuration" || canonical === "loanInterestRate";
     if (previous !== undefined) {
       const keepNew = key === canonical || (previous !== canonical && normalizeKey(key).length > normalizeKey(previous).length);
+      if (typeof value === "string" && typeof data[canonical] === "string" &&
+        marketTextFields.has(canonical)) {
+        const earlier = data[canonical];
+        const merged = keepNew ? mergeMarketText(value, earlier) : mergeMarketText(earlier, value);
+        data[canonical] = merged;
+        if (keepNew) origin.set(canonical, key);
+        const field = legacyMarketFields[canonical as keyof typeof legacyMarketFields] ?? canonical as MarketNarrativeField;
+        if (merged !== earlier && merged !== value && marketNarrativeFields.includes(field)) {
+          report.mergedMarketFields.push(field);
+        }
+        continue;
+      }
+      if (loanTerm) {
+        const next = readHistoricalLoanTerm(canonical, value);
+        if (next !== data[canonical]) {
+          const source = keepNew && next !== undefined ? previous : key;
+          report.numericIssues.push({ field: canonical, source, value: raw[source], reason: "ambigu" });
+        }
+      }
       report.ambiguous.push(
         keepNew
           ? `${canonical} : « ${key} » retenu a la place de « ${previous} »`
@@ -1218,17 +1258,19 @@ export function sanitizeProjectData(
       if (!keepNew) continue;
     }
     if (typeof template[canonical] === "number") {
-      const amount = parseHistoricalNumber(value);
+      const amount = loanTerm ? readHistoricalLoanTerm(canonical, value) : parseHistoricalNumber(value);
       if (amount === undefined ||
         (amount < 0 && (optionalAmountSet.has(canonical) || ["loanAmount", "bankLoan", "workingCapital", "loanDuration", "loanInterestRate"].includes(canonical))) ||
         (canonical === "loanDuration" && !Number.isInteger(amount))) {
-        if (amount === undefined) toNumber(value, NaN, report, canonical, key);
+        if (amount === undefined && !loanTerm) toNumber(value, NaN, report, canonical, key);
         else report.numericIssues.push({ field: canonical, source: key, value, reason: "invalide" });
         continue;
       }
     }
     origin.set(canonical, key);
-    if (optionalAmountSet.has(canonical)) {
+    if (loanTerm) {
+      data[canonical] = readHistoricalLoanTerm(canonical, value);
+    } else if (optionalAmountSet.has(canonical)) {
       const amount = toNumber(value, NaN);
       if (!Number.isFinite(amount) || amount < 0) {
         report.unchecked.push(key);

@@ -187,18 +187,13 @@ const fixtures = {
   },
   salesBreakdown: {
     project: { products: [{ name: "Bureau" }], salesChannel: "Commande directe" }, note: "Les clients règlent la moitié par acompte.",
-    cite: ["brouillon", "products", "channel"], good: "La commande directe d’un bureau donne lieu à un acompte de la moitié du montant.",
+    cite: ["brouillon"], good: "Les clients règlent la moitié par acompte.",
     missing: { turnover: 75000 }, conflict: "Les bureaux sont encaissés sous 30 jours.",
   },
   purchasingBreakdown: {
-    project: { rawMaterials: [{ name: "Panneaux" }], suppliers: "Règlement à 30 jours chez le fournisseur de panneaux." },
-    cite: ["materials", "suppliers"], good: "Les panneaux sont payés à 30 jours.",
+    project: { rawMaterials: [{ name: "Panneaux" }] }, note: "Règlement à 30 jours chez le fournisseur de panneaux.",
+    cite: ["materials", "brouillon"], good: "Les panneaux sont payés à 30 jours.",
     missing: { loanPurpose: "Achat initial" }, conflict: "Les panneaux sont réglés sous 60 jours.",
-  },
-  suppliers: {
-    project: { rawMaterials: [{ name: "Bois" }], purchasingBreakdown: "Un contrat pour le bois est envisagé." },
-    cite: ["materials", "purchases"], good: "Un contrat d’approvisionnement en bois est envisagé.",
-    missing: { suppliers: "Cette rubrique doit être complétée" }, conflict: "Le contrat de fourniture de bois a été signé.",
   },
   strengths: {
     project: { hasProjectAdvantages: true, projectAdvantages: "Emballage réutilisable" },

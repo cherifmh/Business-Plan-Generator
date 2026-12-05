@@ -85,7 +85,7 @@ async function openFile(page, file, replaces) {
             assert.equal(await page.locator("#workingCapitalJustification").count(), 1);
             assert.equal(await page.locator("[data-financing-credit]").count(), 0);
           }
-          if (id === 6) assert.equal(await page.locator("[data-financing-credit] > .grid input").count(), 2);
+          if (id === 6) assert.equal(await page.locator("[data-financing-credit] input:visible").count(), 3);
           if ((width === 390 || width === 1440) && [1, 6, 8, 10].includes(id)) {
             await capture(page, "succinct-" + language + "-" + width + "-" + id);
           }
@@ -148,7 +148,7 @@ async function openFile(page, file, replaces) {
             assert.equal(await page.locator("#workingCapitalJustification").count(), 1);
             assert.equal(await page.locator("[data-financing-credit]").count(), 0);
           }
-          if (id === 6) assert.equal(await page.locator("[data-financing-credit] > .grid input").count(), 2);
+          if (id === 6) assert.equal(await page.locator("[data-financing-credit] input:visible").count(), 3);
         }
       }
       await page.locator(".bpg-back").click();

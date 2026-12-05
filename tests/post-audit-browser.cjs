@@ -85,7 +85,7 @@ const edit = async (page, id, text) => {
     await plan.route("**/*", route => new URL(route.request().url()).origin === origin ? route.continue() : route.abort());
     const page = await plan.newPage();
     await page.goto(origin);
-    await page.getByRole("button", { name: "Explorer un exemple" }).click();
+    await page.locator(".bpg-choice").getByText("Explorer un exemple", { exact: true }).click();
     const step = page.locator(".bpg-step-mobile select");
     await step.selectOption("1");
     const translation = page.locator("summary[aria-label^='Traduction arabe']").first();
@@ -128,12 +128,24 @@ const edit = async (page, id, text) => {
     const report = finance.getByRole("dialog");
     await report.getByText(/Couverture An 1 : 0.13/).first().waitFor(timeout);
     await report.getByRole("button", { name: /Enregistrer l’analyse|Remplacer le rapport enregistré/ }).click();
+    await report.getByRole("button", { name: "Analyse enregistrée", exact: true }).waitFor(timeout);
+    await finance.keyboard.press("Escape");
+    await finance.locator(".bpg-sidebar ol button").nth(5).click();
+    const duration = finance.getByRole("textbox", { name: "Durée du crédit (mois)", exact: true });
+    await duration.fill("36");
+    await duration.press("Tab");
+    await finance.getByRole("button", { name: /Conclusion/ }).first().click();
+    await finance.getByRole("button", { name: "Analyse bancaire", exact: true }).click();
     await report.getByRole("button", { name: "Rapport enregistré", exact: true }).click();
     await report.getByText(/Version enregistrée le/).waitFor(timeout);
     const bankDownload = finance.waitForEvent("download");
     await report.getByRole("button", { name: "Télécharger le rapport PDF", exact: true }).click();
     await (await bankDownload).saveAs(output + "/credit-court-banque.pdf");
     await finance.keyboard.press("Escape");
+    await finance.locator(".bpg-sidebar ol button").nth(5).click();
+    await duration.fill("24");
+    await duration.press("Tab");
+    await finance.getByRole("button", { name: /Conclusion/ }).first().click();
     for (const [button, name] of [["PDF de présentation", "credit-court-plan.pdf"], ["Word", "credit-court-plan.docx"]]) {
       const pending = finance.waitForEvent("download", { timeout: 45000 });
       await finance.getByRole("button", { name: button, exact: true }).click();

@@ -129,7 +129,8 @@ export function generateAnalysis(data: BusinessPlanData) {
   if (profile.sector === "Freelance" && risks.includes("instabilité revenus")) {
     warnings.push("⚠️ Freelance : dépendance au portefeuille client et au temps disponible (fragilité du modèle).");
   }
-  if (attributes.digital && !(data.marketingStrategy || "").trim()) {
+  if (attributes.digital && !data.marketingP4_promotion?.trim() &&
+    !data.marketingStrategy?.trim() && !(data.studyModel === "bts_simplified" && data.marketStudy?.trim())) {
     warnings.push("⚠️ Projet digital sans stratégie marketing : risque d’acquisition client faible.");
   }
 

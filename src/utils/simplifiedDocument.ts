@@ -101,7 +101,11 @@ export function simplifiedDocument(data: BusinessPlanData) {
     { key: "swot", tables: [
       { title: "", head: [t("strengthsInternal"), t("weaknessesInternal")], body: [[data.strengths || "—", data.weaknesses || "—"]], numericColumns: [] },
       { title: "", head: [t("opportunitiesExternal"), t("threatsExternal")], body: [[data.opportunities || "—", data.threats || "—"]], numericColumns: [] },
-    ], after: data.marketStudy ? [row("commercial", data.marketStudy)] : [] },
+    ], after: [
+      ...(data.marketStudy ? [row("commercial", data.marketStudy)] : []),
+      ...(data.marketingStrategy?.trim() && data.marketingStrategy.trim() !== data.marketStudy?.trim()
+        ? [[t("commercialStrategy"), data.marketingStrategy] as [string, string]] : []),
+    ] },
     { key: "conclusion", fields: [
       [t("conclusion"), data.conclusion], [t("advice"), data.editorAdvice],
       [s("bankEvaluator"), "________________________"], [s("bankBranch"), "________________________"],

@@ -26,22 +26,21 @@ const allowed = {
   creditRationale: ["activity", "loan", "term", "rate", "purpose", "equipmentAllocation", "fundAllocation"],
   workingCapitalJustification: ["activity", "description", "fund", "offer", "sales", "purchases", "stock", "receivables", "payables", "cycle"],
   productsDescription: ["description", "products", "target", "advantages"],
-  manufacturingProcess: ["activity", "materials", "equipment", "sales", "distribution"],
+  manufacturingProcess: ["activity", "materials", "equipment"],
   targetAudience: ["audience", "place", "offer"],
   marketStudy: ["place", "target"],
   marketingP2_price: ["prices"],
-  marketingP3_place: ["channel", "place", "location"],
+  marketingP3_place: ["channel", "place"],
   marketingP4_promotion: ["target"],
   marketingP5_people: ["roles"],
-  marketingP7_physicalEvidence: ["location", "premises"],
-  locationDescription: ["place", "premises", "area", "rent", "activity"],
-  salesBreakdown: ["products", "channel"],
-  purchasingBreakdown: ["materials", "suppliers"],
-  suppliers: ["materials", "purchases"],
+  marketingP7_physicalEvidence: ["location"],
+  locationDescription: ["place", "premises", "area", "rent", "activity", "equipment"],
+  salesBreakdown: [],
+  purchasingBreakdown: ["materials", "equipment"],
   strengths: ["advantages", "offer", "roles"],
   weaknesses: ["process", "purchases", "sales"],
   opportunities: ["study", "target"],
-  threats: ["study", "purchases", "suppliers"],
+  threats: ["study", "purchases"],
   premisesNeeds: ["neededPremises"],
   extensionDescription: ["extensionPlans"],
   conclusion: ["description", "activity", "nature", "offer", "products", "target", "audience", "qualifications", "experience", "equipment", "advantages", "strengths", "opportunities", "purpose", "weaknesses", "threats"],
@@ -78,13 +77,11 @@ const sources: Record<FactKey, [string, (p: Project) => string | undefined]> = {
   target: ["Clientèle visée", p => p.targetAudience],
   channel: ["Canaux de vente", p => p.salesChannel],
   process: ["Procédé décrit", p => p.manufacturingProcess],
-  distribution: ["Distribution décrite", p => p.marketingP3_place],
   location: ["Description du local professionnel", p => p.locationDescription],
   area: ["Surface du local professionnel", p => positive(p.projectAreaSize) ? format(p.projectAreaSize) + " m²" : ""],
   rent: ["Loyer du local professionnel", p => p.projectExploitationMode === "location" && positive(p.projectRentCost) ? money(p.projectRentCost) + "/mois" : ""],
-  suppliers: ["Fournisseurs déclarés", p => p.suppliers],
-  purchases: ["Répartition des achats", p => p.purchasingBreakdown],
-  sales: ["Répartition des ventes", p => p.salesBreakdown],
+  purchases: ["Approvisionnement et règlements fournisseurs", p => p.purchasingBreakdown],
+  sales: ["Encaissements clients", p => p.salesBreakdown],
   study: ["Observations de marché", p => p.marketStudy],
   loan: ["Crédit bancaire du plan de financement", p => amount(p.bankLoan)],
   term: ["Durée du crédit", p => positive(p.loanDuration) ? format(p.loanDuration) + " mois" : ""],
@@ -116,7 +113,7 @@ const sources: Record<FactKey, [string, (p: Project) => string | undefined]> = {
 export function isSection(id: string): id is SectionId { return Object.prototype.hasOwnProperty.call(sectionCatalogue, id); }
 
 export function sectionUsesDraftNotes(id: SectionId) {
-  return id === "marketStudy" || id === "marketingP4_promotion";
+  return id === "marketStudy" || id === "marketingP4_promotion" || id === "salesBreakdown" || id === "purchasingBreakdown";
 }
 
 function containsPersonalData(value: string, p: Project) {
@@ -156,6 +153,8 @@ export function prepareDraft(champ: SectionId, mode: Intent, original: string, p
     return ask("À quels achats ou besoins précis le crédit sera-t-il affecté ? Indiquez-les dans votre brouillon ou dans le motif du recours au crédit.", "لأي مشتريات أو احتياجات سيُخصّص القرض؟ بيّن ذلك في المسودة أو في سبب طلب القرض.");
   }
   if (mode === "proposer" && sectionUsesDraftNotes(champ)) {
+    if (champ === "salesBreakdown") return ask("Quels moyens de paiement, acomptes ou délais avez-vous prévus ? Notez les conditions connues dans le brouillon.", "ما وسائل الدفع أو التسبقات أو الآجال المبرمجة؟ دوّن الشروط المعروفة في المسودة.");
+    if (champ === "purchasingBreakdown") return ask("Quels fournisseurs ou quelles conditions d’approvisionnement connaissez-vous ? Notez-les dans le brouillon.", "ما المزوّدون أو شروط التزوّد المعروفة؟ دوّنها في المسودة.");
     return champ === "marketStudy"
       ? ask("Quelle observation, quel entretien ou quel devis daté étaye la demande ? Indiquez-le dans votre brouillon.", "ما الملاحظة أو المقابلة أو عرض الأسعار المؤرخ الذي يدعم الطلب؟ دوّن ذلك في المسودة.")
       : ask("Quelle action de communication prévoyez-vous et pour quel public ? Indiquez-la dans votre brouillon.", "ما نشاط التواصل المبرمج وما الجمهور المستهدف؟ دوّنه في المسودة.");
@@ -238,7 +237,8 @@ export function makePrompt(request: DraftRequest) {
 
 export function draftSettings(request: DraftRequest) {
   const standard = 360;
-  const budgets: Partial<Record<SectionId, number>> = { conclusion: 620, editorAdvice: 920, workingCapitalJustification: 430, strengths: 430, weaknesses: 430, opportunities: 430, threats: 430 };
+  const budgets: Partial<Record<SectionId, number>> = { conclusion: 620, editorAdvice: 920, workingCapitalJustification: 430, strengths: 430, weaknesses: 430, opportunities: 430, threats: 430,
+    marketingP2_price: 240, marketingP3_place: 240, marketingP7_physicalEvidence: 240, salesBreakdown: 220, purchasingBreakdown: 300 };
   const budget = budgets[request.champ] ?? standard;
   const target = request.modele === "bts_simplified" && request.mode !== "traduire" ? Math.min(budget, 650) : budget;
   const draftSize = request.faits.find(fact => fact.id === "brouillon")?.valeur.length ?? 0;

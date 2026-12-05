@@ -21,9 +21,9 @@ async function step(page, id) {
   await buttons.nth(id - (count === 9 && id > 7 ? 2 : 1)).click();
 }
 
-async function shot(page, language, file, selection, marks = [], maxHeight) {
+async function shot(page, language, file, selection, marks = [], maxHeight, annotate = true) {
   await selection.scrollIntoViewIfNeeded();
-  const targets = [selection, ...marks];
+  const targets = annotate ? [selection, ...marks] : [];
   for (const [index, element] of targets.entries()) {
     await element.evaluate((target, number) => {
       const mark = document.createElement("span");
@@ -66,11 +66,10 @@ async function captureUpdated(page, language) {
   const hypotheses = fields.locator(".bpg-credit-detail summary").first();
   await shot(page, language, "credit", fields, [hypotheses]);
   await step(page, 6);
-  const terms = page.locator("[data-financing-credit]");
-  await shot(page, language, "financing", page.locator("[data-financing-loan]"), [terms]);
+  await shot(page, language, "financing", page.locator("[data-financing-loan]"), [], undefined, false);
   await step(page, 7);
-  const market = page.locator("#productsDescription").locator("xpath=ancestor::div[contains(@class,'divide-y')]/..");
-  await shot(page, language, "market", market, [page.locator("#productsDescription").locator("../..")], 450);
+  const market = page.locator('section[aria-labelledby="market-mix-heading"]');
+  await shot(page, language, "market", market, [page.locator("#productsDescription").locator("..")], 410);
 }
 
 async function capture(page, language) {

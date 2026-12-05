@@ -144,7 +144,7 @@ async function scan(browser, url, phase) {
     await page.waitForSelector(".bpg-choices");
     await page.addStyleTag({ content: "html { scroll-behavior: auto !important; }" });
     const record = { home: await page.evaluate(widthsAtRoot), steps: {} };
-    await clickText(page, "button", "Explorer un exemple");
+    await clickText(page, ".bpg-choice", "Explorer un exemple");
     await page.waitForSelector(".bpg-step-heading");
     for (let step = 1; step <= 10; step++) {
       await gotoStep(page, step, width);
