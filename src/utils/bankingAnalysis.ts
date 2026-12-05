@@ -1,3 +1,5 @@
+import { fiscalIssueLabels, fiscalLabels, fiscalRegimeLabels, fiscalText } from "@/i18n/fiscalMessages";
+import { fiscalIncomplete } from "./tunisianFiscal";
 import { bankingTerm, bankingTranslator } from "@/i18n/bankingMessages";
 import { projectLanguage } from "@/i18n/language";
 import type { BusinessPlanData, OperatingResults } from "@/types/businessPlan";
@@ -13,7 +15,7 @@ export function summarizeDebtCoverage(data: BusinessPlanData, results: Operating
     const debtYears = scheduleComplete ? results.loanRepayment.flatMap((row, index) => {
         const year = operatingYears[index];
         if (!year || row.total < 0.0005) return [];
-        const available = year.cashFlow + row.interest;
+        const available = year.cashFlow + (year.taxCashAdjustment ?? 0) + row.interest;
         const coverage = available / row.total;
         return Number.isFinite(coverage) ? [{ year: index + 1, service: row.total, available, coverage }] : [];
     }) : [];
@@ -41,6 +43,11 @@ export function generateBankingAnalysis(data: BusinessPlanData, language = proje
             ? new Intl.NumberFormat("fr-TN", { style: "currency", currency: "TND" }).format(n)
                 .replace(/(?:TND|DT)$/u, currency => language === "ar" ? "د.ت" : currency)
             : t("na");
+    const fiscalCurrency = (value: number) => {
+        const currency = fmtCurrency(value);
+        // Le moteur PDF bidirectionnel doit lire les chiffres du montant comme un seul groupe.
+        return language === "ar" ? currency.replace(/(?<=\d)[ \u00a0\u202f](?=\d)/gu, "") : currency;
+    };
 
     const pct = (n?: number) => (n !== undefined && Number.isFinite(n) ? `${n.toFixed(1)}%` : t("na"));
 
@@ -81,7 +88,8 @@ export function generateBankingAnalysis(data: BusinessPlanData, language = proje
     const debtCoverage = minimum?.coverage ?? null;
     const cruiseCoverage = debtYears.find(period => period.year === s.cruiseYear);
     const pendingAssessment = !scheduleComplete || coverageIncomplete || !y1?.turnover || totalInvestment <= 0
-        || !Number.isFinite(van) || data.importedNumberReview?.some(issue => !issue.reviewed);
+        || !Number.isFinite(van) || operatingYears.some(year => fiscalIncomplete(year.fiscal))
+        || data.importedNumberReview?.some(issue => !issue.reviewed);
     const debtStatus = !scheduleComplete ? t("invalidSchedule")
         : !hasLoan ? t("noLoan")
         : coverageIncomplete ? t("partialSchedule")
@@ -92,6 +100,8 @@ export function generateBankingAnalysis(data: BusinessPlanData, language = proje
 
     const dataErrors: string[] = [];
     const dataWarnings: string[] = [];
+    const fiscalIssues = [...new Set(operatingYears.flatMap(year => year.fiscal?.issues ?? []))];
+    dataWarnings.push(...fiscalIssues.map(issue => fiscalText(language, fiscalIssueLabels[issue])));
 
     const structuredAnalysis = generateAnalysis(data);
 
@@ -322,6 +332,12 @@ export function generateBankingAnalysis(data: BusinessPlanData, language = proje
             const repayment = results.loanRepayment[index];
             return t("yearOverview", index + 1, fmtCurrency(year.turnover), fmtCurrency(year.netResult), fmtCurrency(repayment?.total ?? 0));
         }),
+        ...operatingYears.flatMap(({ fiscal }) => fiscal?.regime ? [[
+            fiscal.year, fiscalText(language, fiscalRegimeLabels[fiscal.regime]),
+            fiscalText(language, fiscalLabels.tax) + " " + fiscalCurrency(fiscal.tax),
+            fiscalText(language, fiscalLabels.css) + " " + fiscalCurrency(fiscal.css),
+            fiscalText(language, fiscalLabels.social) + " " + fiscalCurrency(fiscal.social.amount),
+        ].join(" · ")] : []),
         t("debtOverview", debtStatus),
         ...debtYears.map(period => t("coverageOverview", period.year, period.coverage.toFixed(3), period.coverage < DEBT_COVERAGE_THRESHOLD ? t("insufficientSuffix") : "")),
         ...(dataErrors.length ? dataErrors.map(e => `- ${e}`) : [t("consistent")]),

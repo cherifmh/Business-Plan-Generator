@@ -1,6 +1,8 @@
 import { documentTranslator, type DocumentTranslator } from "@/i18n/documentMessages";
 import { projectLanguage, type Language } from "@/i18n/language";
 import type { BusinessPlanData, OperatingResults } from "@/types/businessPlan";
+import { DEFAULT_CNSS_GROWTH } from "@/data/tunisianFiscalRules";
+import { fiscalIssueLabels, fiscalLabels, fiscalRegimeLabels, fiscalText, fiscalTransitionLabels } from "@/i18n/fiscalMessages";
 import { formatRate, getAmortizationCategory } from "@/data/amortizationCategories";
 import {
   equipmentLineAmounts,
@@ -95,7 +97,7 @@ export function documentChargeTables(
     tables.push(proportional(titles.personnel, "personnelCost", "Charges de personnel", data.personnelCostPercentage));
   } else {
     const personnel = (data.personnel ?? []).filter(item => item.position?.trim() || Number(item.salaryBrut) !== 0 && Number.isFinite(item.salaryBrut));
-    const activeYears = years.map((_, index) => !isPersonnelCostLineIgnored(data, index + 1));
+    const activeYears = years.map((year, index) => !isPersonnelCostLineIgnored(data, index + 1, year.fiscal));
     if (personnel.length || years.some(year => year.personnelCost) || adjustments.some(row => row.label === "Charges de personnel")) {
       tables.push({
         title: titles.personnel,
@@ -249,11 +251,50 @@ export function documentAnnualTables(data: BusinessPlanData, years: OperatingRes
     head: [t("description"), ...period],
     body: [
       [t("tcl"), ...years.map(year => amount(year.tcl))],
-      [t("corporateTax"), ...years.map(year => amount(year.corporateTax))],
+      [years.some(year => year.fiscal) ? fiscalText(language, fiscalLabels.tax) : t("corporateTax"),
+        ...years.map(year => amount(year.corporateTax))],
+      ...(years.some(year => year.fiscal) ? [[fiscalText(language, fiscalLabels.css), ...years.map(year => amount(year.fiscal?.css))]] : []),
     ],
     total: [t("taxTotal"), ...years.map(year => amount(year.totalTaxes))],
   };
   return { turnover, external, tax };
+}
+
+export function documentFiscalTables(data: BusinessPlanData, years: OperatingResults["years"]): DocumentChargeTable[] {
+  const rows = years.flatMap(year => year.fiscal ? [{ ...year.fiscal, paid: year.optionalTaxPaid, balance: year.optionalTaxBalance }] : []);
+  if (!rows.length) return [];
+  const language = projectLanguage(data.documentLanguage);
+  const t = (value: readonly [string, string]) => fiscalText(language, value);
+  const amount = (value?: number) => value === undefined ? "—" : formatAmount(value, language);
+  const note = [t(fiscalLabels.simulation), rows[0].version];
+  if (rows.some(row => row.social.quarters.some(quarter => quarter.status === "USER_PROVIDED_REFERENCE" && quarter.amount))) {
+    note.push(t(fiscalLabels.cnssUserReference));
+  }
+  if (rows.some(row => row.social.quarters.some(quarter => quarter.status === "PROJECTION_ASSUMPTION" && quarter.amount))) {
+    note.push(t(fiscalLabels.cnssProjection).replace("{rate}", String(data.fiscal?.cnssGrowthPercent ?? DEFAULT_CNSS_GROWTH)));
+  }
+  const issues = [...new Set(rows.flatMap(row => row.issues))];
+  const tables: DocumentChargeTable[] = [{
+    title: t(fiscalLabels.projection),
+    note: [...note, ...issues.map(issue => t(fiscalIssueLabels[issue]))].join(" "),
+    head: [t(fiscalLabels.year), t(fiscalLabels.regime), t(fiscalLabels.tax), t(fiscalLabels.css), t(fiscalLabels.social)],
+    numericColumns: [0, 2, 3, 4],
+    body: rows.map(row => [String(row.year), row.regime ? t(fiscalRegimeLabels[row.regime]) : "—",
+      amount(row.tax), amount(row.css), amount(row.social.amount)]),
+  }];
+  const events = rows.filter(row => row.transition || row.payments.length || row.balance);
+  if (events.length) tables.push({
+    title: t(["Transitions et paiements du forfait optionnel", "الانتقالات ودفعات النظام التقديري الاختياري"]),
+    head: [t(fiscalLabels.year), t(fiscalLabels.transition), t(["Échéances", "الآجال"]), t(["Versé", "المدفوع"]), t(["Solde", "الرصيد"])],
+    numericColumns: [0, 3, 4],
+    body: events.map(row => [
+      String(row.year),
+      row.transition ? [t(fiscalTransitionLabels[row.transition.reason]), row.transition.legalEffectiveDate].filter(Boolean).join(" · ") : "—",
+      row.payments.map(payment => payment.date + " · " + amount(payment.amount)).join("\n") || "—",
+      amount(row.paid), amount(row.balance),
+    ]),
+  });
+  return tables;
 }
 
 export function splitDocumentYearTable(table: DocumentChargeTable, language: Language = "fr"): DocumentChargeTable[] {

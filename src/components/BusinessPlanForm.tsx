@@ -1,3 +1,5 @@
+import { FiscalProjection } from "./FiscalProjection";
+import { fiscalText } from "@/i18n/fiscalMessages";
 import { createTranslator } from "@/i18n/messages";
 import { amortizationDecreeLabel, amortizationLabel } from "@/i18n/amortization";
 
@@ -1601,9 +1603,15 @@ export function BusinessPlanForm({ onExport, isExporting, initialValues, initial
         const y1 = operatingYears[0] ?? results.years[0];
         const warnings = checkEconomicRatios(results, data.dismissedWarnings);
         const legalStructureUI = normalizeLegalStructureUI(data.legalStructure);
-        const applyTns = legalStructureUI === "PP" || legalStructureUI === "AUTO_ENTREPRENEUR";
-        const tnsQuarterly = applyTns ? calculateCNSS_TNS(data.cnssTnsClass, data.cnssTnsSmig, data.cnssTnsNbMois) : 0;
-        const tnsMonthly = Number((tnsQuarterly / (data.cnssTnsNbMois || 3)).toFixed(3));
+        const applyTns = data.fiscal ? data.fiscal.socialScheme === "tns"
+          : legalStructureUI === "PP" || legalStructureUI === "AUTO_ENTREPRENEUR";
+        const tnsQuarterly = applyTns && !data.fiscal ? calculateCNSS_TNS(data.cnssTnsClass, data.cnssTnsSmig, data.cnssTnsNbMois) : 0;
+        const tnsAnnual = y1.fiscal?.social.amount ?? tnsQuarterly * (12 / (data.cnssTnsNbMois || 3));
+        const tnsMonthly = tnsAnnual / 12;
+        const cnssEmployer = y1.fiscal ? y1.cnss - y1.fiscal.social.amount : y1.cnss;
+        const t = (text: readonly [string, string]) => fiscalText(language, text);
+        const publishedQuarters = y1.fiscal?.social.quarters.map(quarter => quarter.amount?.toFixed(3) ?? "—");
+
 
         return (
           <div className="bpg-profitability space-y-8 w-full">
@@ -1841,11 +1849,15 @@ export function BusinessPlanForm({ onExport, isExporting, initialValues, initial
                         </Select>
                         {!applyTns && (
                           <p className="text-[10px] text-muted-foreground">
-                            {localized("businessPlanForm_cnss_tns_applicable_uniquement_pour_pp_et_auto")}
+                            {data.fiscal ? t(["Sélectionnez une affiliation TNS dans Fiscalité.", "اختر انخراط العامل غير الأجير ضمن الجباية."]) : localized("businessPlanForm_cnss_tns_applicable_uniquement_pour_pp_et_auto")}
                           </p>
                         )}
                       </div>
-                      <div className="space-y-1">
+                      {data.fiscal ? <div className="space-y-1">
+                        <Label className="text-xs">{t(["Assiette mensuelle dérogatoire (DT)", "قاعدة شهرية استثنائية (د.ت)"])}</Label>
+                        <Input type="number" min="0" step="0.001" dir="ltr" disabled={!applyTns}
+                          value={data.cnssTnsSmig ?? ""} onChange={event => updateField("cnssTnsSmig", event.currentTarget.valueAsNumber > 0 ? event.currentTarget.valueAsNumber : undefined)} />
+                      </div> : <div className="space-y-1">
                         <RatioTooltipLabel label={localized("businessPlanForm_smig_de_reference")} signification={localized("businessPlanForm_valeur_auto_2026_554_793_2027_582_400_2028_611")} className="text-xs font-semibold" />
                         <MonetaryInput
                           className="h-8"
@@ -1853,14 +1865,15 @@ export function BusinessPlanForm({ onExport, isExporting, initialValues, initial
                           onChange={(v) => updateField('cnssTnsSmig', v)}
                           disabled={!applyTns}
                         />
-                      </div>
+                      </div>}
                       <div className="space-y-1">
-                        <Label className="text-[10px] uppercase font-bold">{localized("businessPlanForm_cotisation_mensuelle_estimee")}</Label>
+                        <Label className="text-[10px] uppercase font-bold">{data.fiscal ? t(["Moyenne mensuelle", "المعدل الشهري"]) : localized("businessPlanForm_cotisation_mensuelle_estimee")}</Label>
                         <Input type="text" className="h-8 font-semibold" readOnly value={`${tnsMonthly.toFixed(3)} TND`} />
                       </div>
                       <div className="space-y-1">
-                        <Label className="text-[10px] uppercase font-bold">{localized("businessPlanForm_cotisation_trimestrielle_a_payer")}</Label>
-                        <Input type="text" className="h-8 font-semibold" readOnly value={`${tnsQuarterly.toFixed(3)} TND`} />
+                        <Label className="text-[10px] uppercase font-bold">{data.fiscal ? t(["Cotisations T1 à T4 (DT)", "اشتراكات الثلاثيات 1 إلى 4 (د.ت)"]) : localized("businessPlanForm_cotisation_trimestrielle_a_payer")}</Label>
+                        {data.fiscal ? <p dir="ltr" className="text-xs">{publishedQuarters?.join(" / ") || "—"}</p>
+                          : <Input type="text" className="h-8 font-semibold" readOnly value={`${tnsQuarterly.toFixed(3)} TND`} />}
                       </div>
                     </div>
                   </div>
@@ -1893,11 +1906,15 @@ export function BusinessPlanForm({ onExport, isExporting, initialValues, initial
                         </Select>
                         {!applyTns && (
                           <p className="text-[10px] text-muted-foreground">
-                            {localized("businessPlanForm_cnss_tns_applicable_uniquement_pour_pp_et_auto")}
+                            {data.fiscal ? t(["Sélectionnez une affiliation TNS dans Fiscalité.", "اختر انخراط العامل غير الأجير ضمن الجباية."]) : localized("businessPlanForm_cnss_tns_applicable_uniquement_pour_pp_et_auto")}
                           </p>
                         )}
                       </div>
-                      <div className="space-y-1">
+                      {data.fiscal ? <div className="space-y-1">
+                        <Label className="text-xs">{t(["Assiette mensuelle dérogatoire (DT)", "قاعدة شهرية استثنائية (د.ت)"])}</Label>
+                        <Input type="number" min="0" step="0.001" dir="ltr" disabled={!applyTns}
+                          value={data.cnssTnsSmig ?? ""} onChange={event => updateField("cnssTnsSmig", event.currentTarget.valueAsNumber > 0 ? event.currentTarget.valueAsNumber : undefined)} />
+                      </div> : <div className="space-y-1">
                         <RatioTooltipLabel label={localized("businessPlanForm_smig_de_reference")} signification={localized("businessPlanForm_valeur_auto_2026_554_793_2027_582_400_2028_611")} className="text-xs font-semibold" />
                         <Input
                           type="number"
@@ -1907,14 +1924,15 @@ export function BusinessPlanForm({ onExport, isExporting, initialValues, initial
                           onChange={(e) => updateField('cnssTnsSmig', Number(e.target.value))}
                           disabled={!applyTns}
                         />
-                      </div>
+                      </div>}
                       <div className="space-y-1">
-                        <Label className="text-[10px] uppercase font-bold">{localized("businessPlanForm_cotisation_mensuelle_estimee")}</Label>
+                        <Label className="text-[10px] uppercase font-bold">{data.fiscal ? t(["Moyenne mensuelle", "المعدل الشهري"]) : localized("businessPlanForm_cotisation_mensuelle_estimee")}</Label>
                         <Input type="text" className="h-8 font-semibold" readOnly value={`${tnsMonthly.toFixed(3)} TND`} />
                       </div>
                       <div className="space-y-1">
-                        <Label className="text-[10px] uppercase font-bold">{localized("businessPlanForm_cotisation_trimestrielle_a_payer")}</Label>
-                        <Input type="text" className="h-8 font-semibold" readOnly value={`${tnsQuarterly.toFixed(3)} TND`} />
+                        <Label className="text-[10px] uppercase font-bold">{data.fiscal ? t(["Cotisations T1 à T4 (DT)", "اشتراكات الثلاثيات 1 إلى 4 (د.ت)"]) : localized("businessPlanForm_cotisation_trimestrielle_a_payer")}</Label>
+                        {data.fiscal ? <p dir="ltr" className="text-xs">{publishedQuarters?.join(" / ") || "—"}</p>
+                          : <Input type="text" className="h-8 font-semibold" readOnly value={`${tnsQuarterly.toFixed(3)} TND`} />}
                       </div>
                     </div>
                     <div className="w-full overflow-x-auto rounded-lg border">
@@ -2033,9 +2051,9 @@ export function BusinessPlanForm({ onExport, isExporting, initialValues, initial
 
                 <div className="mt-4 rounded bg-muted p-3 grid sm:grid-cols-2 gap-x-8 gap-y-2">
                   <div className="flex justify-between text-sm"><span>{localized("businessPlanForm_salaires_bruts")}</span><span className="font-medium">{formatCurrency(y1.totalGrossSalary)}</span></div>
-                  <div className="flex justify-between text-sm text-muted-foreground"><span>{localized("businessPlanForm_cnss")}{data.socialChargesRate}%) :</span><span>{formatCurrency(y1.cnss)}</span></div>
-                  {applyTns && (
-                    <div className="flex justify-between text-sm text-muted-foreground"><span>{localized("businessPlanForm_cnss_tns_classe")} {data.cnssTnsClass || 1}) :</span><span>{formatCurrency(tnsQuarterly * (12 / (data.cnssTnsNbMois || 3)))}</span></div>
+                  <div className="flex justify-between text-sm text-muted-foreground"><span>{localized("businessPlanForm_cnss")}{data.socialChargesRate}%) :</span><span>{formatCurrency(cnssEmployer)}</span></div>
+                  {(data.fiscal ? tnsAnnual > 0 : applyTns) && (
+                    <div className="flex justify-between text-sm text-muted-foreground"><span>{data.fiscal ? t(["Cotisation personnelle", "الاشتراك الاجتماعي الشخصي"]) : localized("businessPlanForm_cnss_tns_classe") + " " + (data.cnssTnsClass || 1) + ")"}</span><span>{formatCurrency(tnsAnnual)}</span></div>
                   )}
                   <div className="flex justify-between text-sm text-muted-foreground"><span>{localized("businessPlanForm_tfp_2")}{data.tfpRate}%) :</span><span>{formatCurrency(y1.tfp)}</span></div>
                   <div className="flex justify-between text-sm text-muted-foreground"><span>{localized("businessPlanForm_foprolos_2")}{data.foprolosRate}%) :</span><span>{formatCurrency(y1.foprolos)}</span></div>
@@ -2098,7 +2116,12 @@ export function BusinessPlanForm({ onExport, isExporting, initialValues, initial
                 <CardHeader><CardTitle>{localized("businessPlanForm_5_fiscalite_taxes")}</CardTitle></CardHeader>
                 <CardContent className="space-y-4">
                   <div className="space-y-4">
-                    <div className="space-y-2">
+                    <FiscalProjection data={data} years={operatingYears} legal={legalStructureUI} language={language}
+                      update={value => updateField("fiscal", value)} format={formatCurrency} />
+                    {data.fiscal && (auditReport || data.editorAdvice) && <p className="text-xs text-muted-foreground">
+                      {t(["Relisez les montants figurant dans l’avis du conseiller et les analyses déjà enregistrées après toute modification fiscale.", "راجع المبالغ في رأي المستشار والتحاليل المحفوظة بعد كل تعديل جبائي."])}
+                    </p>}
+                    {!data.fiscal && <div className="space-y-2">
                       <Label className="text-xs font-bold">{localized("businessPlanForm_regime_fiscal")}</Label>
                       <Select value={data.taxRegime} onValueChange={(v: 'forfaitaire' | 'reel') => updateField('taxRegime', v)}>
                         <SelectTrigger className="h-8"><SelectValue /></SelectTrigger>
@@ -2107,7 +2130,7 @@ export function BusinessPlanForm({ onExport, isExporting, initialValues, initial
                           <SelectItem value="reel">{localized("businessPlanForm_regime_reel")}</SelectItem>
                         </SelectContent>
                       </Select>
-                    </div>
+                    </div>}
                     <div className="space-y-2">
                       <div className="flex justify-between text-sm"><span>{localized("businessPlanForm_amortissements_annuels")}</span><span className="font-medium">{formatCurrency(y1.amortization)}</span></div>
                       <p className="text-[10px] text-muted-foreground italic">{localized("businessPlanForm_lies_a_la_section_investissement")}</p>
@@ -2131,14 +2154,14 @@ export function BusinessPlanForm({ onExport, isExporting, initialValues, initial
                       <Label className="text-xs">{localized("businessPlanForm_taxes_fixes_taxes_circulation_etc")}</Label>
                       <MonetaryInput value={data.fixedTaxes} onChange={(v) => updateField('fixedTaxes', v)} />
                     </div>
-                    {data.legalStructure !== 'PP' && (
+                    {(data.fiscal ? y1.fiscal?.regime === 'is' : data.legalStructure !== 'PP') && (
                       <div className="space-y-2">
                         <Label className="text-xs">{localized("businessPlanForm_taux_d_impot_resultat")}</Label>
                         <MonetaryInput value={data.taxRate} onChange={(v) => updateField('taxRate', v)} monetary={false} />
                       </div>
                     )}
                     <div className="mt-2 p-3 bg-primary/5 rounded border border-primary/10">
-                      <div className="flex justify-between text-xs font-semibold"><span>{localized("businessPlanForm_total_fiscalite")}</span><span>{formatCurrency(y1.totalTaxes - y1.corporateTax)}</span></div>
+                      <div className="flex justify-between text-xs font-semibold"><span>{localized("businessPlanForm_total_fiscalite")}</span><span>{formatCurrency(y1.totalTaxes - y1.corporateTax - (y1.fiscal?.css ?? 0))}</span></div>
                       <p className="text-[9px] text-muted-foreground italic">{localized("businessPlanForm_hous_impot_sur_les_societes")}</p>
                     </div>
                   </div>

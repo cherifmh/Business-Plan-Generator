@@ -2,8 +2,8 @@ import { documentTranslator } from "@/i18n/documentMessages";
 import { projectLanguage } from "@/i18n/language";
 import { simplifiedTranslator, type SimplifiedMessage } from "@/i18n/simplifiedMessages";
 import type { BusinessPlanData } from "@/types/businessPlan";
-import { formatAmount, formatCurrency, promoterDocumentFields, type DocumentChargeTable } from "./documentData";
-import { calculateFinancialPlan } from "./financialCalculations";
+import { documentFiscalTables, formatAmount, formatCurrency, promoterDocumentFields, type DocumentChargeTable } from "./documentData";
+import { calculateFinancialPlan, calculateOperatingResults } from "./financialCalculations";
 import { creditDocumentFields, workingCapitalDocumentFields } from "./projectReview";
 import { riskEntries, simplifiedInvestments, simplifiedOperatingAccount } from "./simplifiedStudy";
 
@@ -37,7 +37,8 @@ export function simplifiedDocument(data: BusinessPlanData) {
     return [use ? s(use.label) : "", use ? amount(use.annual) : "", resource ? s(resource.label) : "", resource ? amount(resource.annual) : ""];
   });
   const row = (key: SimplifiedMessage, value?: string): Field => [s(key), value];
-  const operating = simplifiedOperatingAccount(data);
+  const results = calculateOperatingResults(data);
+  const operating = simplifiedOperatingAccount(data, results);
   const degreeColumns = [t("degree"), t("institution"), t("yearColumn")];
   const sections: Section[] = [
     { key: "promoter", fields: [
@@ -95,7 +96,8 @@ export function simplifiedDocument(data: BusinessPlanData) {
     { key: "operating", tables: [{ title: "", head: [s("line"), s("monthly"), s("annual")],
       note: s("periodNote") + " " + s("amountsNote"),
       body: operating.map(entry => [s(entry.label), amount(entry.monthly), amount(entry.annual)]),
-      numericColumns: [1, 2], highlightedRows: operating.flatMap((entry, index) => entry.total ? [index] : []) }] },
+      numericColumns: [1, 2], highlightedRows: operating.flatMap((entry, index) => entry.total ? [index] : []) },
+      ...documentFiscalTables(data, results.years)] },
     { key: "swot", tables: [
       { title: "", head: [t("strengthsInternal"), t("weaknessesInternal")], body: [[data.strengths || "—", data.weaknesses || "—"]], numericColumns: [] },
       { title: "", head: [t("opportunitiesExternal"), t("threatsExternal")], body: [[data.opportunities || "—", data.threats || "—"]], numericColumns: [] },

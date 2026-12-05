@@ -1,3 +1,4 @@
+import { FISCAL_VERSION } from "@/data/tunisianFiscalRules";
 import { emptyStudy } from "@/data/initialData";
 import { createDemoProject } from "@/data/demoData";
 import { useFixedText, useLanguage, useMessages } from "@/i18n/languageContext";
@@ -136,7 +137,9 @@ export default function Index() {
       try { sessionStorage.setItem("bpg_demo_model", model); } catch { /* Préférence de session facultative. */ }
     }
     setImported(project ?? (mode === "new" || mode === "demo" ? {
-      data: mode === "demo" ? createDemoProject(language, model) : { ...emptyStudy(model), documentLanguage: language },
+      data: mode === "demo" ? createDemoProject(language, model) : {
+        ...emptyStudy(model), documentLanguage: language, fiscal: { version: FISCAL_VERSION }, cnssTnsSmig: undefined,
+      },
       auditReport: null,
     } : undefined));
     setDemo(mode === "demo");

@@ -1,4 +1,4 @@
-
+import type { FiscalResult } from "@/utils/tunisianFiscal";
 export interface DiplomaItem {
   diplomaName: string;
   institution: string;
@@ -211,6 +211,7 @@ export interface BusinessPlanData {
 
   // 8.5 Fiscalité
   taxRegime: 'forfaitaire' | 'reel'; // Forfaitaire or Réel
+  fiscal?: FiscalInputs;
   fixedTaxes: number; // Taxes fixes
   taxRate: number; // Taux impôt sur les bénéfices (ex: 20%)
   tfpRate: number; // TFP (1% industry, 2% others)
@@ -412,6 +413,10 @@ export interface InvestmentResults {
 }
 
 export interface YearlyResults {
+  fiscal?: FiscalResult;
+  optionalTaxPaid?: number;
+  optionalTaxBalance?: number;
+  taxCashAdjustment?: number;
   turnover: number;
   otherIncome?: number;
   chargeTurnoverBasis?: number;
@@ -439,4 +444,71 @@ export interface YearlyResults {
   discountCoefficient: number;
   discountedCashFlow: number;
   cumulativeDiscountedCashFlow: number;
+}
+
+export type FiscalRegime = "auto" | "forfaitaire" | "optionnel" | "reel" | "bnc_assiette" | "bnc_reel" | "is";
+export type FiscalEligibilityFacts = {
+  auto?: "eligible" | "ineligible";
+  autoBncException?: boolean;
+  ordinary?: "eligible" | "ineligible";
+  optional?: "eligible" | "ineligible";
+  imports?: boolean;
+  wholesale?: boolean;
+  brokerage?: boolean;
+  taxAuditReal?: boolean;
+  ordinaryExcludedActivity?: boolean;
+  optionalReadmittedActivity?: boolean;
+  realVat?: boolean;
+  multipleEstablishments?: boolean;
+  otherBicReal?: boolean;
+  commissions?: boolean;
+  alcoholProduction?: boolean;
+  transportExcluded?: boolean;
+};
+
+export interface FiscalYearInputs {
+  election?: "reel" | "optionnel" | "bnc_reel";
+  eligibility?: FiscalEligibilityFacts;
+  legalEffectiveDate?: string;
+  filingYear?: number;
+  optionalPaymentYear?: number;
+  receiptsTtc?: number;
+  minimumBase?: number;
+  bncMinimum?: number;
+  fiscalAdjustment?: number;
+  priorDeficit?: number;
+  otherIncome?: number;
+  otherDeductions?: number;
+  autoSocial?: number;
+  otherSocial?: number;
+  companyRate?: number;
+}
+
+export interface FiscalInputs {
+  version: "TN-2026.1";
+  category?: "bic" | "bnc";
+  regime?: FiscalRegime;
+  eligibility?: FiscalEligibilityFacts;
+  optionalElection?: boolean;
+  optionalRural?: boolean;
+  ordinaryTerritory?: boolean;
+  autoStartYear?: number;
+  autoRegistrationDate?: string;
+  autoSocial?: number;
+  autoSocialProfile?: "standard" | "journalismDigital" | "artisanSpecial";
+  autoSocialClass?: number;
+  socialScheme?: "tns" | "none" | "other";
+  cnssEffectiveDate?: string;
+  cnssGrowthPercent?: number;
+  vatMode?: "ht" | "ttc" | "exempt";
+  vatRate?: number;
+  familyHead?: boolean;
+  children?: ("ordinary" | "student" | "disability" | "ineligible")[];
+  parents?: number[];
+  otherIncome?: number;
+  otherDeductions?: number;
+  companyRateConfirmed?: boolean;
+  declarationYear?: number;
+  bncPublicComparable?: boolean;
+  annual?: Record<number, FiscalYearInputs>;
 }

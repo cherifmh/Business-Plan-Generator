@@ -1,4 +1,5 @@
 import { operatingInputs, riskEntries } from "./simplifiedStudy";
+import { readFiscalInputs } from "./fiscalImport";
 import type { BusinessPlanData, EquipmentItem } from "@/types/businessPlan";
 import { syncEquipmentLegacyPrice } from "./financialCalculations";
 import {
@@ -1148,6 +1149,18 @@ export function sanitizeProjectData(
       if (cleaned) data[key] = cleaned;
       continue;
     }
+    if (key === "fiscal") {
+      const cleaned = readFiscalInputs(value);
+      if (cleaned) {
+        data.fiscal = cleaned;
+        origin.set(key, key);
+        report.loaded++;
+      } else {
+        data.fiscal = undefined;
+        report.ambiguous.push("Configuration fiscale invalide ou version inconnue. Référentiel historique retenu. Vérifier les données fiscales du fichier source.");
+      }
+      continue;
+    }
     if (raw.studyModel === "bts_simplified" && [
       "promoterFatherIncome", "promoterMotherIncome", "promoterSpouseIncome",
       "promoterOtherResourcesAmount", "promoterRentAmount", "promoterOtherChargesAmount",
@@ -1226,6 +1239,7 @@ export function sanitizeProjectData(
   }
 
   report.supplied = [...origin.keys()];
+  if (data.fiscal && !origin.has("cnssTnsSmig")) delete data.cnssTnsSmig;
   if (report.numericIssues.length) {
     const earlier = Array.isArray(data.importedNumberReview) ? data.importedNumberReview : [];
     data.importedNumberReview = [...earlier, ...report.numericIssues];
@@ -1236,5 +1250,5 @@ export function sanitizeProjectData(
 export function isKnownProjectKey(key: string, schema: BusinessPlanData): boolean {
   if (!safeKey(key)) return false;
   const normalized = normalizeKey(key);
-  return FIELD_ALIAS_INDEX.has(normalized) || Object.keys(schema).some((field) => normalizeKey(field) === normalized);
+  return normalized === "fiscal" || FIELD_ALIAS_INDEX.has(normalized) || Object.keys(schema).some((field) => normalizeKey(field) === normalized);
 }

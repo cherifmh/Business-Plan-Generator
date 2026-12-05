@@ -5,7 +5,7 @@ import { projectLanguage } from "@/i18n/language";
 import jsPDF from "jspdf";
 import { drawDocumentTable, pdfMargin } from "./documentPdf";
 import { setupUnicodePdf, startsRightToLeft } from "./documentUnicode";
-import { documentAmortizationTables, documentAnnualTables, documentChargeTables, documentEquipmentTable, documentOperatingTables, documentPalette, formatAmount as formatDocumentAmount, formatCurrency as formatDocumentCurrency, promoterDocumentFields, splitDocumentYearTable, type DocumentChargeTable } from "./documentData";
+import { documentAmortizationTables, documentAnnualTables, documentChargeTables, documentEquipmentTable, documentFiscalTables, documentOperatingTables, documentPalette, formatAmount as formatDocumentAmount, formatCurrency as formatDocumentCurrency, promoterDocumentFields, splitDocumentYearTable, type DocumentChargeTable } from "./documentData";
 import { DocumentParagraph as Paragraph, DocumentTable as Table, wordRuns, wordCellMargins, wordTotalShading, wordBidiNumbers } from "./documentWord";
 import { Document, Packer, TextRun, HeadingLevel, Footer, PageNumber, TableRow, TableCell, TableLayoutType, BorderStyle, WidthType, AlignmentType, ShadingType, ImageRun, PageBreak, type ITableOptions } from "docx";
 import { saveAs } from "file-saver";
@@ -509,6 +509,7 @@ export const exportToPDF = async (data: BusinessPlanData, payload?: SavedProject
   for (const table of documentChargeTables(data, operatingYears, reconciliation)) drawFinancialTable(table);
   drawFinancialTable(annual.external, false);
   drawFinancialTable(annual.tax, false);
+  for (const table of documentFiscalTables(data, operatingYears)) drawFinancialTable(table, false);
 
   if (results.detailedAmortization.length) {
     for (const table of documentAmortizationTables(results, operatingYears.length, language)) drawFinancialTable(table, false);
@@ -1067,6 +1068,7 @@ export const exportToDocx = async (data: BusinessPlanData): Promise<void> => {
         ...documentChargeTables(data, operatingYears, reconciliation).flatMap(wordFinancialTable),
         ...wordFinancialTable(annual.external),
         ...wordFinancialTable(annual.tax),
+        ...documentFiscalTables(data, operatingYears).flatMap(wordFinancialTable),
 
         ...documentAmortizationTables(results, operatingYears.length, language).flatMap(wordFinancialTable),
         ...(results.detailedAmortization.length ? [

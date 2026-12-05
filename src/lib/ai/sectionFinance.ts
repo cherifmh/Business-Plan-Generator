@@ -4,6 +4,7 @@ import type { BusinessPlanData } from "@/types/businessPlan";
 import { DEBT_COVERAGE_THRESHOLD, summarizeDebtCoverage } from "@/utils/bankingAnalysis";
 import { calculateFinancialPlan, calculateOperatingResults } from "@/utils/financialCalculations";
 import { simplifiedOperatingAccount } from "@/utils/simplifiedStudy";
+import { fiscalIncomplete } from "@/utils/tunisianFiscal";
 
 export interface Fact { id: string; source: string; valeur: string }
 
@@ -25,12 +26,16 @@ export function financeFacts(project: Partial<BusinessPlanData>, qualitative: bo
   const years = results.years.slice(data.includeYearZero ? 1 : 0);
   const debt = summarizeDebtCoverage(data, results);
   const debtShortfalls = debt.debtYears.filter(period => period.coverage < DEBT_COVERAGE_THRESHOLD);
+  const incompleteFiscalProjection = years.some(year => fiscalIncomplete(year.fiscal));
   const complete = salesEntered && years[0]?.turnover > 0 && finance.uses > 0 && debt.scheduleComplete
     && !debt.coverageIncomplete && (simplified || Number.isFinite(summary.van))
-    && !data.importedNumberReview?.some(issue => !issue.reviewed);
+    && !incompleteFiscalProjection && !data.importedNumberReview?.some(issue => !issue.reviewed);
   const matchingLoans = Math.abs(data.loanAmount - data.bankLoan) < 0.0005;
   const facts: Fact[] = [];
   const add = (id: string, source: string, valeur: string) => facts.push({ id, source, valeur });
+  if (incompleteFiscalProjection) {
+    add("fiscalUnconfirmed", "Hypothèses fiscales et sociales", "Des éléments fiscaux ou sociaux requis restent à confirmer.");
+  }
   if (qualitative) {
     if (loanDeclared && (!debt.scheduleComplete || debt.coverageIncomplete)) {
       add("financingUnconfirmed", "Condition de financement", "Les conditions ou l’échéancier de remboursement restent à confirmer.");

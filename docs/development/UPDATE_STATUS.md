@@ -1,5 +1,17 @@
 # Suivi de la mise à jour BTS
 
+## Référentiel fiscal tunisien TN-2026.1 · 5 décembre 2026
+
+Branche locale `main`, HEAD de départ `9c9f22320d1e1a08b6d9c1f5654696b241f43461`. Les onze chemins documentaires non suivis signalés au départ et leurs contenus ont été préservés. Aucun commit local.
+
+1. **Diagnostic et sources.** Le barème IRPP 2025 et le forfait ordinaire cumulatif étaient déjà présents. Les classes CNSS 4 à 9, l’assiette SMIG et l’uniformité des quatre trimestres s’écartaient du référentiel demandé. Les minimums étaient uniquement fixes. Il manquait le forfait optionnel, les deux variantes BNC, la CSS et l’état fiscal hérité entre exercices.
+2. **Calculs et transitions.** Barèmes et paramètres dans `src/data/tunisianFiscalRules.ts`. Assujettissement, IRPP, IS, CSS, cotisations, minima et transitions dans `src/utils/tunisianFiscal.ts`. Les sorties sont persistantes durant une simulation et recalculées à chaque changement d’hypothèses.
+3. **Intégration.** Les deux parcours consomment les mêmes résultats annuels. Les échéances du forfait optionnel alimentent le flux net, la VAN, le TRI, le délai de récupération et la couverture de la dette. Le résultat net et la CAF restent rattachés à l’exercice de la charge. Le rapprochement distingue charge, versements et solde. La moyenne mensuelle du succinct reste définie comme montant annuel divisé par douze. Pas de trésorerie mensuelle à dates réelles dans cette version.
+4. **Saisie et reprise.** Le référentiel s’active sur les nouvelles études. Les dossiers sans `fiscal.version` gardent leur calcul historique. L’action de configuration permet d’actualiser une simulation existante, avec saisie de sa catégorie et conservation des montants et réglages existants. Une assiette CNSS saisie dans un ancien dossier doit être confirmée ou effacée pour revenir au barème. Le JSON et le PDF réimportable conservent les données sources. Une fiche fiscale invalide à l’import déclenche un message de révision. Les calculs annuels dérivés se reconstruisent, les avis enregistrés restent disponibles pour relecture.
+5. **Contrôles.** 246 tests avant modification, 262 après. TypeScript et build de production réussis. Le lint sans filtre trouve une erreur de syntaxe dans le script local préexistant et non suivi `.tmp-audit-post/i18n-patch.cjs`. Le lint avec les dossiers temporaires exclus réussit avec trois avertissements React préexistants. Les deux modèles ont passé la recette Chrome en français et en arabe à 390 et 1 440 px, avec génération PDF de présentation, PDF réimportable, DOCX, JSON et rapport bancaire. Extraction des valeurs de référence dans douze PDF et quatre DOCX. Voir le [rapport fiscal](FISCAL_TN_2026.md). Les guides dans l’application ont reçu une mise à jour ciblée. Les PDF historiques des guides restent associés à leurs démonstrations.
+
+**Reprise.** Confirmer les cas réglementaires listés dans le rapport. Renseigner la date effective, l’assiette et les exceptions avec les pièces du dossier, puis figer les hypothèses de prévision avant une mise en service. Aucun déploiement.
+
 ## Guides utilisateurs français et arabe · 4 décembre 2026
 
 Branche locale `main`, révision de référence `8e166651db8dc041978ada03a2a0390ae23854ad`. Les fichiers de travail documentaires préexistants ont été conservés.

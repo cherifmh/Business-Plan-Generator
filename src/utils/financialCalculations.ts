@@ -1,3 +1,6 @@
+import { calculateFiscalYear, fiscalSocial, progressiveIRPP, resolveFiscalYear } from "@/utils/tunisianFiscal";
+import type { FiscalRegime } from "@/types/businessPlan";
+import { FISCAL_LIMITS, FISCAL_VERSION } from "@/data/tunisianFiscalRules";
 import { BusinessPlanData, EquipmentItem, EquipmentPriceMode, ExistingEquipmentItem, PersonnelItem, RawMaterialItem, ExternalCharges, YearlyResults, OperatingResults } from "@/types/businessPlan";
 import {
     annualAmortizationAmount,
@@ -164,8 +167,9 @@ export const personnelLineCost = (
  * Dans ce cas, un tableau par poste afficherait des montants qui ne
  * correspondent a rien dans les comptes : l'exportateur doit s'abstenir.
  */
-export const isPersonnelCostLineIgnored = (data: BusinessPlanData, year: number): boolean => {
+export const isPersonnelCostLineIgnored = (data: BusinessPlanData, year: number, fiscal?: YearlyResults["fiscal"]): boolean => {
     if (data.personnelCostMode === 'percentage' && data.personnelCostPercentage != null) return true;
+    if (fiscal) return fiscal.regime === "auto";
     if (normalizeLegalStructure(data.legalStructure) === 'AUTO_ENTREPRENEUR' && year <= 7) return true;
     return false;
 };
@@ -448,40 +452,10 @@ export const calculateDetailedAmortization = (
     return [...newRows, ...existingRows];
 };
 
-const calculateProgressiveTax = (income: number) => {
-    if (income <= 0) return 0;
-
-    let tax = 0;
-    const brackets = [
-        { limit: 5000, rate: 0 },
-        { limit: 10000, rate: 0.15 },
-        { limit: 20000, rate: 0.25 },
-        { limit: 30000, rate: 0.30 },
-        { limit: 40000, rate: 0.33 },
-        { limit: 50000, rate: 0.36 },
-        { limit: 70000, rate: 0.38 },
-        { limit: Infinity, rate: 0.40 }
-    ];
-
-    let remaining = income;
-    let prevLimit = 0;
-
-    for (const b of brackets) {
-        const range = b.limit - prevLimit;
-        const inBracket = Math.min(remaining, range);
-        if (inBracket <= 0) break;
-
-        tax += inBracket * b.rate;
-        remaining -= inBracket;
-        prevLimit = b.limit;
-    }
-    return tax;
-};
-
 export function operatingCostStructure(data: BusinessPlanData, year: YearlyResults) {
     const personnelIsVariable = data.personnelCostMode === "percentage" && data.personnelCostPercentage != null;
-    const variable = year.materialsCost + (personnelIsVariable ? year.personnelCost : 0);
-    const fixed = year.totalExpenses - variable + year.totalTaxes - year.corporateTax;
+    const variable = year.materialsCost + (personnelIsVariable ? Math.max(0, year.personnelCost - (year.fiscal?.social.amount ?? 0)) : 0);
+    const fixed = year.totalExpenses - variable + year.totalTaxes - year.corporateTax - (year.fiscal?.css ?? 0);
     const contribution = year.turnover - variable;
     const breakEven = year.turnover > 0 && contribution > 0 ? fixed * year.turnover / contribution : null;
     return { variable, fixed, contribution, breakEven };
@@ -546,9 +520,26 @@ export const calculateOperatingResults = (data: BusinessPlanData): OperatingResu
         yearsToProject
     );
 
-    let years = [];
+    let years: YearlyResults[] = [];
     for (let i = 0; i < yearsToProject; i++) {
-        years.push(calculateYearlyResults(data, i, loanRepayment[i]?.interest || 0));
+        years.push(calculateYearlyResults(data, i, loanRepayment[i]?.interest || 0, years[i - 1]?.fiscal?.regime));
+    }
+    const optionalPayments = new Map<number, number>();
+    for (const year of years) {
+        for (const payment of year.fiscal?.payments ?? []) {
+            const paymentYear = Number(payment.date.slice(0, 4));
+            optionalPayments.set(paymentYear, (optionalPayments.get(paymentYear) ?? 0) + payment.amount);
+        }
+    }
+    let optionalTaxBalance = 0;
+    for (const year of years) {
+        if (!year.fiscal) continue;
+        const accrued = year.fiscal.regime === "optionnel" ? year.fiscal.tax : 0;
+        const paid = optionalPayments.get(year.fiscal.year) ?? 0;
+        optionalTaxBalance += accrued - paid;
+        year.optionalTaxPaid = paid;
+        year.optionalTaxBalance = optionalTaxBalance;
+        year.taxCashAdjustment = accrued - paid;
     }
 
     // --- APPLY YEAR 0 & CASH FLOW LOGIC ---
@@ -612,7 +603,7 @@ export const calculateOperatingResults = (data: BusinessPlanData): OperatingResu
             const y = years[i];
             y.variationBFR = 0;
             y.initialInvestment = 0;
-            y.netCashFlow = y.cashFlow; // + 0 + 0
+            y.netCashFlow = y.cashFlow + (y.taxCashAdjustment ?? 0);
 
             // Discounting: Year 1 is 1 year away, Year 2 is 2 years away...
             // Wait, if Year 0 is "now", Year 1 is "1 year from now".
@@ -640,14 +631,15 @@ export const calculateOperatingResults = (data: BusinessPlanData): OperatingResu
                 y.initialInvestment = 0;
             }
 
-            y.netCashFlow = y.cashFlow + y.variationBFR + y.initialInvestment;
+            const operatingFlow = y.cashFlow + (y.taxCashAdjustment ?? 0);
+            y.netCashFlow = operatingFlow + y.variationBFR + y.initialInvestment;
 
             // Discounting: Year 1 is 1 year away so power is i+1 (since i starts at 0 for Year 1)
             // Discount coefficient: no discount for Year 0 and first operating year
             const exponent = i + 1;
             y.discountCoefficient = 1 / Math.pow(1 + discountRate, exponent);
             y.discountedCashFlow = data.financialRulesVersion === "2"
-                ? y.cashFlow * y.discountCoefficient + y.initialInvestment + y.variationBFR
+                ? operatingFlow * y.discountCoefficient + y.initialInvestment + y.variationBFR
                 : y.netCashFlow * y.discountCoefficient;
 
             cumulative += y.discountedCashFlow;
@@ -684,7 +676,7 @@ export const calculateOperatingResults = (data: BusinessPlanData): OperatingResu
 
     recovered = false;
     for (let i = 0; i < operatingYears.length; i++) {
-        const flow = operatingYears[i].cashFlow; // Pure operating cash flow
+        const flow = operatingYears[i].cashFlow + (operatingYears[i].taxCashAdjustment ?? 0);
         if (cumulNonDisc + flow >= totalToRecover) {
             const needed = totalToRecover - cumulNonDisc;
             const fraction = flow > 0 ? needed / flow : 0;
@@ -714,7 +706,7 @@ export const calculateOperatingResults = (data: BusinessPlanData): OperatingResu
     //   → If Y0 has losses, the initial outflow is larger (IRR decreases accordingly)
     //   → If Y0 has revenue, the initial outflow is smaller (IRR increases)
     // This ensures IRR is always consistent with the VAN.
-    const operatingFlowsForIRR = (data.includeYearZero ? years.slice(1) : years).map(y => y.cashFlow);
+    const operatingFlowsForIRR = operatingYears.map(y => y.cashFlow + (y.taxCashAdjustment ?? 0));
     const irrFlows = [-totalInvForPayback + year0OperatingCF, ...operatingFlowsForIRR];
     const roi = calculateIRR(irrFlows);
 
@@ -756,6 +748,21 @@ export const calculateOperatingResults = (data: BusinessPlanData): OperatingResu
             })
     };
 };
+
+export function compareFiscalRegimes(data: BusinessPlanData) {
+    const fiscal = data.fiscal;
+    const legal = normalizeLegalStructure(data.legalStructure);
+    if (!fiscal || legal !== "PP" || !fiscal.category || data.projectNature !== "creation" || data.historicalProject) return [];
+    const candidates: FiscalRegime[] = fiscal.category === "bnc"
+        ? ["bnc_reel", "bnc_assiette"] : ["reel", "forfaitaire", "optionnel"];
+    return candidates.flatMap(regime => {
+        const results = calculateOperatingResults({ ...data, fiscal: { ...fiscal, regime, optionalElection: regime === "optionnel" } });
+        const first = results.years[data.includeYearZero ? 1 : 0];
+        if (first.fiscal?.regime !== regime || first.fiscal.issues.includes("unknownTurnover")
+            || (regime === "bnc_assiette" && first.fiscal.fiscalProfit === undefined)) return [];
+        return [{ regime, first, fiscal: first.fiscal }];
+    });
+}
 
 export const checkEconomicRatios = (results: OperatingResults, dismissed: string[] = []) => {
     const warnings: { id: string, message: string, type: 'warning' | 'error' }[] = [];
@@ -814,7 +821,7 @@ const generateCVPData = (yearData: YearlyResults, variableRatioOverride?: number
     const turnover = yearData.turnover;
     if (!(turnover > 0)) return [];
     const variableCosts = variableCostsOverride !== undefined ? variableCostsOverride : yearData.materialsCost;
-    const fixed = yearData.totalExpenses - variableCosts + yearData.totalTaxes - yearData.corporateTax;
+    const fixed = yearData.totalExpenses - variableCosts + yearData.totalTaxes - yearData.corporateTax - (yearData.fiscal?.css ?? 0);
     const variableRatio = variableRatioOverride !== undefined
         ? variableRatioOverride
         : (turnover > 0 ? yearData.materialsCost / turnover : 0);
@@ -833,7 +840,7 @@ const generateCVPData = (yearData: YearlyResults, variableRatioOverride?: number
     return data;
 };
 
-const calculateYearlyResults = (data: BusinessPlanData, yearOffset: number, loanInterest: number = 0): YearlyResults => {
+const calculateYearlyResults = (data: BusinessPlanData, yearOffset: number, loanInterest: number, previousRegime?: FiscalRegime): YearlyResults => {
     const legalStructure = normalizeLegalStructure(data.legalStructure);
     const currentYear = yearOffset + 1;
     const growthFactorVentes = Math.pow(1 + (data.turnoverGrowthRate || 0) / 100, yearOffset);
@@ -855,14 +862,17 @@ const calculateYearlyResults = (data: BusinessPlanData, yearOffset: number, loan
         materialsCost = (data.rawMaterials || []).reduce((sum, item) => sum + rawMaterialLineCost(item, growthFactorCharges), 0);
     }
 
-    // Calculate SMIG for this projection year based on system year
-    // User can override the SMIG value, which will be used for all years
-    // Otherwise, SMIG is determined by the projection year (system year + offset)
     const systemYear = data.referenceYear ?? getCurrentSystemYear();
-    const smigForThisYear = calculateSMIGForProjectionYear(systemYear, yearOffset, data.cnssTnsSmig);
-
-    const tnsQuarterly = calculateCNSS_TNS(data.cnssTnsClass, smigForThisYear, data.cnssTnsNbMois);
-    const tnsAnnual = tnsQuarterly * (12 / (data.cnssTnsNbMois || 3));
+    const fiscal = data.fiscal?.version === FISCAL_VERSION ? data.fiscal : undefined;
+    const manualTurnover = data.manualProjections?.[yearOffset]?.turnover;
+    const knownTurnover = Number.isFinite(manualTurnover) ? manualTurnover
+        : data.products?.length && Number.isFinite(turnover) ? turnover : undefined;
+    const fiscalState = fiscal && resolveFiscalYear(fiscal, legalStructure, systemYear + yearOffset, systemYear, knownTurnover, previousRegime);
+    const social = fiscal && fiscalState && fiscalSocial(fiscal, fiscalState, data.cnssTnsClass, data.cnssTnsSmig);
+    const tnsAnnual = social?.amount ?? (
+        calculateCNSS_TNS(data.cnssTnsClass, calculateSMIGForProjectionYear(systemYear, yearOffset, data.cnssTnsSmig), data.cnssTnsNbMois)
+        * (12 / (data.cnssTnsNbMois || 3))
+    );
 
     // Personnel: Detailed or Percentage
     let yearlyPersonnelCost = 0;
@@ -895,7 +905,7 @@ const calculateYearlyResults = (data: BusinessPlanData, yearOffset: number, loan
 
     // Contrainte metier: Auto-entrepreneur ne peut pas avoir de personnel salarie
     // sur les 7 premieres annees (hors proprietaire/TNS).
-    if (legalStructure === 'AUTO_ENTREPRENEUR' && currentYear <= 7) {
+    if (fiscalState ? fiscalState.regime === "auto" : legalStructure === "AUTO_ENTREPRENEUR" && currentYear <= 7) {
         yearlyPersonnelCost = 0;
         yearlyGrossSalary = 0;
         yearlyCNSS = 0;
@@ -904,7 +914,7 @@ const calculateYearlyResults = (data: BusinessPlanData, yearOffset: number, loan
     }
 
     // Ajout CNSS TNS uniquement pour PP et Auto-entrepreneur
-    if (legalStructure === 'PP' || legalStructure === 'AUTO_ENTREPRENEUR') {
+    if (fiscal ? social?.amount : legalStructure === "PP" || legalStructure === "AUTO_ENTREPRENEUR") {
         yearlyCNSS += tnsAnnual;
         yearlyPersonnelCost += tnsAnnual;
     }
@@ -940,7 +950,8 @@ const calculateYearlyResults = (data: BusinessPlanData, yearOffset: number, loan
         if (overrides.financialCharges !== undefined) financialCharges = overrides.financialCharges;
     }
 
-    const tcl = turnover * (data.tclRate / 100);
+    const tclIncluded = fiscalState && ["auto", "forfaitaire", "optionnel"].some(regime => regime === fiscalState.regime);
+    const tcl = tclIncluded ? 0 : turnover * (data.tclRate / 100);
     const extras = data.studyModel === "bts_simplified" && yearOffset === 0 ? data.simplified?.annual : undefined;
     const otherIncome = extras?.otherIncome ?? 0;
     const additionalSupplies = (extras?.maintenanceSupplies ?? 0) + (extras?.officeSupplies ?? 0) + (extras?.smallTools ?? 0);
@@ -950,57 +961,11 @@ const calculateYearlyResults = (data: BusinessPlanData, yearOffset: number, loan
     const totalExpenses = materialsCost + yearlyPersonnelCost + externalChargesTotal + amortization + financialCharges + additionalSupplies;
     const preTaxIncome = turnover + otherIncome - totalExpenses;
 
-    // Fiscalité
-    let corporateTax = 0;
-
-    // Règle spécifique "Auto entrepreneur":
-    // - Année 1: 0
-    // - Années 2 à 7: 200
-    // - Dès l'année 8: appliquer le régime PP (IRPP progressif + minimum PP)
-    if (legalStructure === 'AUTO_ENTREPRENEUR') {
-        if (currentYear === 1) {
-            corporateTax = 0;
-        } else if (currentYear <= 7) {
-            corporateTax = 200;
-        } else {
-            if (preTaxIncome > 0) {
-                corporateTax = calculateProgressiveTax(preTaxIncome);
-            }
-            corporateTax = Math.max(corporateTax, 300);
-        }
-    } else if (data.taxRegime === 'forfaitaire') {
-        const baseTurnover = 10000;
-        const baseTax = 400;
-        if (turnover <= baseTurnover) {
-            corporateTax = baseTax;
-        } else {
-            corporateTax = baseTax + (turnover - baseTurnover) * 0.03;
-        }
-    } else {
-        // Régime Réel
-        if (preTaxIncome > 0) {
-            if (legalStructure === 'PP') {
-                // IRPP Logic
-                corporateTax = calculateProgressiveTax(preTaxIncome);
-            } else {
-                corporateTax = preTaxIncome * (data.taxRate / 100);
-            }
-        }
-
-        let minTax = 0;
-        if (legalStructure === 'PP') {
-            // specific min tax for PP if any, usually 0 or modest
-            minTax = 0; // Assuming 0 for now unless specified otherwise in TN law context, kept previous logic if needed: 
-            // Note: User prompt didn't specify min tax for PP, but standard business practice often suggests a minimum. 
-            // Logic from previous code had 300.
-            minTax = 300;
-        } else if (['SUARL', 'SARL', 'SA'].includes(legalStructure)) {
-            minTax = 500;
-        }
-        corporateTax = Math.max(corporateTax, minTax);
-    }
-
-    const totalTaxes = corporateTax + itemizedTaxes + (data.fixedTaxes || 0);
+    const fiscalResult = fiscal && fiscalState && social
+        ? calculateFiscalYear(fiscal, fiscalState, knownTurnover, preTaxIncome, social, data.taxRate)
+        : undefined;
+    const corporateTax = fiscalResult?.tax ?? calculateLegacyTax(data, legalStructure, currentYear, turnover, preTaxIncome);
+    const totalTaxes = corporateTax + (fiscalResult?.css ?? 0) + itemizedTaxes + (data.fixedTaxes || 0);
     const netResult = preTaxIncome - totalTaxes;
 
     const cashFlow = netResult + amortization;
@@ -1008,6 +973,7 @@ const calculateYearlyResults = (data: BusinessPlanData, yearOffset: number, loan
 
     return {
         turnover,
+        ...(fiscalResult ? { fiscal: fiscalResult } : {}),
         chargeTurnoverBasis,
         ...(extras?.otherIncome !== undefined ? { otherIncome } : {}),
         materialsCost,
@@ -1036,6 +1002,19 @@ const calculateYearlyResults = (data: BusinessPlanData, yearOffset: number, loan
         cumulativeDiscountedCashFlow: discountedCashFlow
     };
 };
+
+function calculateLegacyTax(data: BusinessPlanData, legalStructure: string, currentYear: number, turnover: number, preTaxIncome: number) {
+    if (legalStructure === "AUTO_ENTREPRENEUR") {
+        if (currentYear === 1) return 0;
+        if (currentYear <= 7) return 200;
+        return Math.max(progressiveIRPP(preTaxIncome), 300);
+    }
+    if (data.taxRegime === "forfaitaire") return FISCAL_LIMITS.flatBase
+        + Math.max(0, turnover - FISCAL_LIMITS.flatFirstBand) * FISCAL_LIMITS.flatRate;
+    if (legalStructure === "PP") return Math.max(progressiveIRPP(preTaxIncome), 300);
+    const grossTax = preTaxIncome > 0 ? preTaxIncome * (data.taxRate / 100) : 0;
+    return Math.max(grossTax, ["SUARL", "SARL", "SA"].includes(legalStructure) ? 500 : 0);
+}
 
 function calculateIRR(cashFlows: number[], guess: number = 0.1): number {
     const maxIterations = 1000;
