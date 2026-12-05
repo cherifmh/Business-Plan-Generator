@@ -462,10 +462,10 @@ export function operatingCostStructure(data: BusinessPlanData, year: YearlyResul
 }
 
 export function loanInputsComplete(data: BusinessPlanData) {
-    const credit = data.bankLoan || data.loanAmount;
-    return data.bankLoan === data.loanAmount && credit >= 0
-        && !data.importedNumberReview?.some(issue => !issue.reviewed && ["loanAmount", "bankLoan", "loanDuration", "loanInterestRate"].includes(issue.field))
-        && (credit === 0 || (Number.isInteger(data.loanDuration) && data.loanDuration > 0 && Number.isFinite(data.loanInterestRate) && data.loanInterestRate >= 0));
+    const credit = data.bankLoan;
+    return credit !== undefined && Number.isFinite(credit) && credit >= 0
+        && !data.importedNumberReview?.some(issue => !issue.reviewed && (issue.field === "bankLoan" || (credit > 0 && ["loanDuration", "loanInterestRate"].includes(issue.field))))
+        && (credit === 0 || (Number.isInteger(data.loanDuration) && (data.loanDuration ?? 0) > 0 && Number.isFinite(data.loanInterestRate) && (data.loanInterestRate ?? -1) >= 0));
 }
 
 export function breakEvenText(summary: OperatingResults["summary"], format: (value: number) => string) {
@@ -513,12 +513,9 @@ export function manualCostReconciliation(data: BusinessPlanData, results: Operat
 export const calculateOperatingResults = (data: BusinessPlanData): OperatingResults => {
     const yearsToProject = Math.round(Math.min(10, Math.max(1, data.projectionYears || 7)));
 
-    const loanRepayment = calculateLoanRepayment(
-        (data.bankLoan || data.loanAmount || 0),
-        data.financialRulesVersion === "2" ? data.loanDuration : data.loanDuration || 84,
-        data.loanInterestRate ?? 0,
-        yearsToProject
-    );
+    const loanRepayment = (data.bankLoan ?? 0) > 0 && loanInputsComplete(data)
+        ? calculateLoanRepayment(data.bankLoan ?? 0, data.loanDuration ?? 0, data.loanInterestRate ?? 0, yearsToProject)
+        : [];
 
     let years: YearlyResults[] = [];
     for (let i = 0; i < yearsToProject; i++) {

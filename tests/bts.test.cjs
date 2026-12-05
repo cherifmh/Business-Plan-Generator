@@ -21,8 +21,8 @@ const {
   sectionCatalogue, prepareDraft, readDraft, makePrompt,
 } = api;
 
-function restore(input, credit = "", salaries = {}) {
-  return resolveStructuredProject(prepareStructuredProject(parseProjectPayload(JSON.stringify(input))), credit, salaries);
+function restore(input, salaries = {}) {
+  return resolveStructuredProject(prepareStructuredProject(parseProjectPayload(JSON.stringify(input))), salaries);
 }
 const old = {
   projectTitle: "Ancien atelier", loanAmount: 45000, bankLoan: 42000, cruiseYear: 4,
@@ -30,16 +30,17 @@ const old = {
   legacyReference: "Référence conservée",
 };
 
-test("JSON historique : résoudre explicitement la divergence puis modifier et rouvrir deux fois", () => {
+test("JSON historique : reprendre le montant du financement puis modifier et rouvrir deux fois", () => {
   for (const wrapper of [data => data, data => ({ _meta: { version: "1.0" }, ...data }), data => ({ version: "1.0.0", data, auditReport: "<b>Historique</b>" })]) {
-    assert.throws(() => restore(wrapper(old)), /montant/);
-    const imported = restore(wrapper(old), "bankLoan");
+    const imported = restore(wrapper(old));
+    assert.equal(imported.data.bankLoan, 42000);
+    assert.equal(Object.hasOwn(imported.data, "loanAmount"), false);
     assert.deepEqual(imported.data.importedLoanAmounts, { loanAmount: 45000, bankLoan: 42000 });
     assert.equal(imported.data.financialRulesVersion, "1");
     assert.equal(imported.data.cruiseYearMode, "manual");
     assert.equal(imported.data.workingCapitalConfirmed, false);
     assert.equal(imported.data.workingCapitalJustification, "");
-    const updated = { ...imported.data, bankLoan: 49000.001, loanAmount: 49000.001, loanPurpose: "Machine revue" };
+    const updated = { ...imported.data, bankLoan: 49000.001, loanPurpose: "Machine revue" };
     const reopened = restore(createProjectBackup(updated, imported.auditReport));
     assert.deepEqual(reopened.data, updated);
     assert.deepEqual(restore(createProjectBackup(reopened.data, reopened.auditReport)), reopened);
@@ -50,8 +51,8 @@ test("PDF historique avec pièce jointe : réexport et relecture du contenu int�
   const doc = await PDFDocument.create();
   doc.addPage();
   const historicPdf = await embedJsonInPdf(await doc.save(), { version: "1.0.0", data: old, auditReport: "<h1>Historique</h1>" });
-  const first = resolveStructuredProject(prepareStructuredProject(parseProjectPayload(await extractJsonFromPdf(historicPdf))), "loanAmount", {});
-  const edited = { ...first.data, loanAmount: 51000, bankLoan: 51000, loanPurpose: "Nouveau texte" };
+  const first = resolveStructuredProject(prepareStructuredProject(parseProjectPayload(await extractJsonFromPdf(historicPdf))), {});
+  const edited = { ...first.data, bankLoan: 51000, loanPurpose: "Nouveau texte" };
   const backup = createProjectBackup(edited, first.auditReport);
   const next = await embedJsonInPdf(await doc.save(), backup);
   assert.deepEqual(JSON.parse(await extractJsonFromPdf(next)), backup);
@@ -115,7 +116,7 @@ for (const field of Object.keys(sectionCatalogue)) {
 test("Salaire annuel importé : hériter du salaire lorsque l’année ne précise que l’effectif", () => {
   const result = restore({ projectTitle: "Salaires", legalStructure: "SARL", personnel: [
     { position: "Poste", annualSalary: 12000, monthsWorked: 12, count: 1, yearlyData: [{ year: 1, count: 1 }, { year: 2, count: 1, salaryBrut: 0 }] },
-  ] }, "", { 0: "individual" });
+  ] }, { 0: "individual" });
   const projection = calculateOperatingResults(result.data);
   assert.equal(projection.years[0].totalGrossSalary, 12000);
   assert.equal(projection.years[1].totalGrossSalary, 0);
@@ -152,4 +153,18 @@ test("Analyse bancaire : projection complète, score indicatif et données d’i
   }
   assert.doesNotMatch(result, /IDENTITE-TEST|12345678/);
   assert.match(api.generateBankingAnalysis(initialData), /Score de banquabilité : En attente de données/);
+});
+
+test("Crédit canonique : taux nul, conditions manquantes et suppression temporaire", () => {
+  const study = { ...demoData, bankLoan: 60000, loanDuration: 84, loanInterestRate: 0 };
+  const noInterest = calculateOperatingResults(study);
+  assert.equal(noInterest.years[0].financialCharges, 0);
+  assert.ok(noInterest.loanRepayment[0].principal > 0);
+  assert.ok(calculateOperatingResults({ ...study, loanInterestRate: 8 }).years[0].financialCharges > 0);
+  assert.ok(calculateOperatingResults({ ...study, loanDuration: 60 }).loanRepayment[0].principal > noInterest.loanRepayment[0].principal);
+  for (const amendment of [{ bankLoan: 0 }, { bankLoan: undefined }, { loanInterestRate: undefined }, { loanDuration: undefined }]) {
+    const result = calculateOperatingResults({ ...study, ...amendment });
+    assert.deepEqual(result.loanRepayment, []);
+    assert.equal(result.years[0].financialCharges, 0);
+  }
 });

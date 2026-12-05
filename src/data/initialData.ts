@@ -63,9 +63,6 @@ import { getDefaultSMIGForYear } from "@/utils/financialCalculations";
   projectRentCost: 0,
 
   // 4. Crédit
-  loanAmount: 0,
-  loanDuration: 84,
-  loanInterestRate: 10,
   loanPurpose: "",
   loanJustification: "",
   creditRationale: "",
@@ -184,12 +181,10 @@ import { getDefaultSMIGForYear } from "@/utils/financialCalculations";
   promoterOtherChargesAmount: 0,
   promoterGuarantee: "",
   amenagements: 0,
-  marketingP1_product: "",
   marketingP2_price: "",
   marketingP3_place: "",
   marketingP4_promotion: "",
   marketingP5_people: "",
-  marketingP6_process: "",
   marketingP7_physicalEvidence: "",
   rawMaterialsCostMode: "detailed",
   rawMaterialsCostPercentage: 0,

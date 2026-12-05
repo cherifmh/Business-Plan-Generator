@@ -37,7 +37,7 @@ function readDraft(): DraftOverview | null {
       const savedAt = new Date(record.exportedAt);
       const title = typeof data.projectTitle === "string" ? data.projectTitle : "";
       const cost = data.investmentCost || calculateFinancialPlan(data).uses;
-      return { title, step, cost, model: studyModel(data.studyModel), loan: data.loanAmount || data.bankLoan,
+      return { title, step, cost, model: studyModel(data.studyModel), loan: data.bankLoan,
         savedAt: Number.isNaN(savedAt.getTime()) ? undefined : savedAt.toISOString() };
     } catch {
       return { title: "", step: 1, damaged: true };

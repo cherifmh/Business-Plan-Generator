@@ -15,7 +15,7 @@ export function readProjectDraft() {
       data: project, auditReport: record.auditReport, version: record.version, exportedAt: record.exportedAt,
     });
     if (!review.report.supplied.length) throw new Error();
-    if (review.creditConflict || review.report.annualSalaries.length) {
+    if (review.report.annualSalaries.length) {
       const envelope = { ...record, auditReport: review.auditReport };
       return { data: initialData, audit: null, pending: new File([JSON.stringify(envelope)], "Brouillon historique.json", { type: "application/json" }) };
     }

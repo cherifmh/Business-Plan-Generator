@@ -6,7 +6,11 @@ import type { SavedProjectFile } from "./pdfAttachments";
 import { readAcceptedTranslations } from "@/i18n/projectText";
 import { sectionCatalogue } from "@/lib/ai/sectionCatalogue";
 
-const translatedFields = new Set(Object.keys(sectionCatalogue));
+const legacyMarketFields = {
+  marketingP1_product: "productsDescription",
+  marketingP6_process: "manufacturingProcess",
+} as const;
+const translatedFields = new Set([...Object.keys(sectionCatalogue), ...Object.keys(legacyMarketFields)]);
 
 export interface ImportedProject {
   data: BusinessPlanData;
@@ -14,13 +18,24 @@ export interface ImportedProject {
 }
 
 export function prepareStructuredProject(payload: SavedProjectFile) {
-  const { data, report } = sanitizeProjectData(payload.data, initialData);
+  const { data: sanitized, report } = sanitizeProjectData(payload.data, initialData);
+  const { loanAmount, marketingP1_product, marketingP6_process, ...data } = sanitized as BusinessPlanData & {
+    loanAmount?: number;
+    marketingP1_product?: string;
+    marketingP6_process?: string;
+  };
   if (payload.data.documentLanguage === "ar" || payload.data.documentLanguage === "fr") {
     data.documentLanguage = payload.data.documentLanguage;
   }
   data.studyModel = studyModel(data.studyModel);
   const translations = readAcceptedTranslations(payload.data.acceptedTranslations, translatedFields);
+  for (const [legacy, field] of Object.entries(legacyMarketFields)) {
+    if (!translations[legacy]) continue;
+    translations[field] = [...(translations[field] ?? []), ...translations[legacy]];
+    delete translations[legacy];
+  }
   if (Object.keys(translations).length) data.acceptedTranslations = translations;
+  else delete data.acceptedTranslations;
   const supplied = new Set(report.supplied);
   const historic = data as BusinessPlanData & {
     financialRulesVersion?: string; cruiseYearMode?: string; referenceYear?: number;
@@ -43,16 +58,32 @@ export function prepareStructuredProject(payload: SavedProjectFile) {
     report.defaults.push(`Durée de projection : ${data.projectionYears} remplacée par ${restoredHorizon} ans (plage de calcul : 1 à 10 ans).`);
     data.projectionYears = restoredHorizon;
   }
-  const hasLoan = supplied.has("loanAmount");
-  const hasBank = supplied.has("bankLoan");
-  const creditConflict = hasLoan && hasBank && data.loanAmount !== data.bankLoan;
-  if (!creditConflict) {
-    const amount = hasBank ? data.bankLoan : data.loanAmount;
-    data.loanAmount = amount;
-    data.bankLoan = amount;
+  const oldLoan = supplied.has("loanAmount") ? loanAmount : undefined;
+  if (!supplied.has("bankLoan")) data.bankLoan = oldLoan;
+  if (data.importedLoanAmounts && (!Number.isFinite(data.importedLoanAmounts.loanAmount)
+    || !Number.isFinite(data.importedLoanAmounts.bankLoan))) delete data.importedLoanAmounts;
+  if (oldLoan !== undefined && data.bankLoan !== undefined && oldLoan !== data.bankLoan) {
+    data.importedLoanAmounts = { loanAmount: oldLoan, bankLoan: data.bankLoan };
   }
+  const mergedFields = new Set<"productsDescription" | "manufacturingProcess">(
+    Array.isArray(data.importedMarketReview) ? data.importedMarketReview.filter(key =>
+      key === "productsDescription" || key === "manufacturingProcess") : [],
+  );
+  for (const [field, legacy] of [
+    ["productsDescription", marketingP1_product], ["manufacturingProcess", marketingP6_process],
+  ] as const) {
+    if (!legacy?.trim()) continue;
+    if (!data[field]?.trim()) data[field] = legacy;
+    else if (data[field].trim().normalize("NFC") !== legacy.trim().normalize("NFC")) {
+      data[field] += "\n\n" + legacy;
+      mergedFields.add(field);
+    }
+  }
+  if (mergedFields.size) data.importedMarketReview = [...mergedFields];
+  else delete data.importedMarketReview;
   const savedYear = /^([12]\d{3})-/.exec(payload.exportedAt)?.[1];
-  return { data, report, creditConflict, savedYear, auditReport: payload.auditReport };
+  if (!supplied.has("referenceYear") && savedYear) data.referenceYear = Number(savedYear);
+  return { data, report, auditReport: payload.auditReport };
 }
 
 export type PreparedProject = ReturnType<typeof prepareStructuredProject>;
@@ -60,16 +91,9 @@ export type SalaryChoice = "monthly" | "individual" | "team" | "defer";
 
 export function resolveStructuredProject(
   review: PreparedProject,
-  credit: "loanAmount" | "bankLoan" | "",
   salaries: Record<number, SalaryChoice>,
-  referenceYear?: number,
 ): ImportedProject {
   const data = { ...review.data };
-  if (review.creditConflict) {
-    if (!credit) throw new Error("Choisissez le montant du crédit à utiliser.");
-    Object.assign(data, { importedLoanAmounts: { loanAmount: data.loanAmount, bankLoan: data.bankLoan } });
-    data.bankLoan = data.loanAmount = data[credit];
-  }
   if (review.report.annualSalaries.length) {
     data.personnel = [...data.personnel];
     for (const salary of review.report.annualSalaries) {
@@ -86,6 +110,5 @@ export function resolveStructuredProject(
       data.personnel[salary.row] = { ...row, salaryBrut: salary.amount / divisor };
     }
   }
-  if (referenceYear) Object.assign(data, { referenceYear });
   return { data, auditReport: review.auditReport };
 }

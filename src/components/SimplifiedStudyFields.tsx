@@ -14,7 +14,7 @@ export function StudyThreshold({ data }: { data: BusinessPlanData }) {
   const { language } = useLanguage();
   const t = simplifiedTranslator(language);
   const uses = calculateFinancialPlan(data).uses;
-  const warning = simplifiedThresholdWarnings(data.investmentCost || uses, data.loanAmount);
+  const warning = simplifiedThresholdWarnings(data.investmentCost || uses, data.bankLoan ?? 0);
   const mismatch = isSimplified(data) && data.investmentCost > 0 && uses > 0 && equipmentInputsComplete(data.equipments)
     && Math.round(data.investmentCost * 1000) !== Math.round(uses * 1000);
   const outside = isSimplified(data) && warning.costOutside;

@@ -1122,7 +1122,8 @@ export function sanitizeProjectData(
 
   const optionalAmounts = ["workingCapitalStock", "workingCapitalReceivables", "workingCapitalPayables", "loanForEquipment", "loanForWorkingCapital"];
   const optionalAmountSet = new Set(optionalAmounts);
-  const template: Record<string, unknown> = { ...Object.fromEntries(optionalAmounts.map(key => [key, 0])), ...schema };
+  const template: Record<string, unknown> = { ...Object.fromEntries(optionalAmounts.map(key => [key, 0])),
+    loanAmount: 0, loanDuration: 0, loanInterestRate: 0, marketingP1_product: "", marketingP6_process: "", ...schema };
 
   // Index normalise des cles du schema, pour reconnaitre aussi bien
   // « personnelCostMode » que « personnel_cost_mode ».
@@ -1218,7 +1219,9 @@ export function sanitizeProjectData(
     }
     if (typeof template[canonical] === "number") {
       const amount = parseHistoricalNumber(value);
-      if (amount === undefined || (amount < 0 && (optionalAmountSet.has(canonical) || ["loanAmount", "bankLoan", "workingCapital"].includes(canonical)))) {
+      if (amount === undefined ||
+        (amount < 0 && (optionalAmountSet.has(canonical) || ["loanAmount", "bankLoan", "workingCapital", "loanDuration", "loanInterestRate"].includes(canonical))) ||
+        (canonical === "loanDuration" && !Number.isInteger(amount))) {
         if (amount === undefined) toNumber(value, NaN, report, canonical, key);
         else report.numericIssues.push({ field: canonical, source: key, value, reason: "invalide" });
         continue;

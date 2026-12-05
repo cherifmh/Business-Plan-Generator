@@ -88,6 +88,9 @@
   .guide-edition :is(h2, h3) { break-after: avoid; }
   .guide-edition :is(figure, .guide-note, li) { break-inside: avoid; }
   .guide-edition .guide-note { background: #f1f5f4; }
+  .guide-edition #investissement { font-size: 9.65pt; line-height: 1.38; }
+  .guide-edition #investissement figure { margin-block: .42em; }
+  .guide-edition #credit figure + figure img { max-block-size: 39mm; }
   .guide-edition #previsions { font-size: 9.65pt; line-height: 1.38; }
   .guide-edition #previsions :is(p, .guide-note, figure) { margin-block: .42em; }
   .guide-edition table :is(th, td) { border-color: #a7b6b4; }

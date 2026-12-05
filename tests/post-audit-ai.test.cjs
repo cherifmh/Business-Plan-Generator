@@ -51,10 +51,16 @@ const fixtures = {
     good: "Crédit demandé : 60 000 TND. Équipements : 48 000 TND et fonds de roulement : 12 000 TND. L’apport de 15 000 TND couvre le solde des machines.",
     missing: { loanAmount: 60000 }, conflict: "Équipements : 12 000 TND. Fonds de roulement : 48 000 TND.",
   },
+  creditRationale: {
+    project: { ...credit, loanDuration: 84, loanInterestRate: 8, loanPurpose: "Acheter des machines" },
+    cite: ["loan", "term", "rate", "purpose"],
+    good: "Le crédit de 60 000 TND sur 84 mois à 8 % permet d’acheter des machines.",
+    missing: { bankLoan: 0 }, conflict: "Le crédit de 70 000 TND finance des machines.",
+  },
   workingCapitalJustification: {
     project: workingCapital, cite: ["fund", "stock", "receivables", "payables", "cycle"],
     good: "Stock : 8 000 TND. Créances clients : 6 000 TND. Dettes fournisseurs : 2 000 TND. Le besoin calculé et le fonds de roulement correspondent à 12 000 TND.",
-    missing: { ...workingCapital, workingCapitalConfirmed: false }, conflict: "Le stock représente 6 000 TND et les créances clients 8 000 TND.",
+    missing: {}, conflict: "Le stock représente 6 000 TND et les créances clients 8 000 TND.",
   },
   productsDescription: {
     project: { products: [{ name: "Porte-carte en cuir" }], customerType: ["B2C"] },
@@ -76,11 +82,6 @@ const fixtures = {
     cite: ["brouillon"], good: "La demande de pièces a été évoquée lors d’un entretien du 3 juin.",
     missing: { targetAudience: "Artisans", projectLocation: "Ariana" }, conflict: "Un contrat a été signé le 3 juin pour livrer des pièces.",
   },
-  marketingP1_product: {
-    project: { productsDescription: "Chaise empilable", hasProjectAdvantages: true, projectAdvantages: "Rangement compact" },
-    cite: ["offer", "advantages"], good: "La chaise empilable réduit l’espace de rangement.",
-    missing: { hasProjectAdvantages: false, projectAdvantages: "Brevets à déposer" }, conflict: "La chaise empilable a été certifiée par un laboratoire.",
-  },
   marketingP2_price: {
     project: { products: [{ name: "Crochet", priceUnit: 12.125 }, { name: "Poignée", priceUnit: 4 }] },
     cite: ["prices"], good: "Le crochet coûte 12,125 TND par unité, la poignée 4 TND/unité.",
@@ -100,11 +101,6 @@ const fixtures = {
     project: { personnel: [{ position: "Technicien de maintenance" }] },
     cite: ["roles"], good: "Le poste prévu concerne la maintenance.",
     missing: { personnel: [{ position: "" }] }, conflict: "Trois techniciens seront recrutés.",
-  },
-  marketingP6_process: {
-    project: { salesBreakdown: "Le règlement se fait au retrait", marketingP3_place: "Les commandes sont retirées à l’atelier" },
-    cite: ["sales", "distribution"], good: "Le client récupère sa commande à l’atelier et règle au retrait.",
-    missing: { products: [{ name: "Porte-manteau" }] }, conflict: "Les commandes sont systématiquement traitées dans les 24 heures.",
   },
   marketingP7_physicalEvidence: {
     project: { locationDescription: "Un espace d’exposition est prévu", projectExploitationMode: "location" },
@@ -234,10 +230,10 @@ test("I02 : les notes longues et confidentielles restent sous le contrôle du pr
   }
 });
 
-test("I01 : un zéro de crédit divergent reste un conflit avant l’envoi", () => {
+test("I01 : un crédit bancaire nul ne donne pas lieu à une justification", () => {
   const { request, question } = prepareDraft("loanPurpose", "proposer", "", { ...credit, bankLoan: 0 });
   assert.equal(request, undefined);
-  assert.match(question, /diffèrent/);
+  assert.match(question, /montant positif/);
 });
 
 const atelier = {
@@ -328,16 +324,16 @@ test("Avis : une VAN positive n’efface pas le déficit de couverture au démar
   }
 });
 
-test("Avis : dossier incomplet, chiffres contradictoires ou échéancier hors horizon", () => {
-  for (const project of [{ ...atelier, loanDuration: 0 }, { ...atelier, bankLoan: 42000 }, { ...atelier, projectionYears: 1 }]) {
+test("Avis : dossier incomplet, montant canonique ou échéancier hors horizon", () => {
+  for (const project of [{ ...atelier, loanDuration: 0 }, { ...atelier, loanInterestRate: undefined }, { ...atelier, projectionYears: 1 }]) {
     const request = requestFor("editorAdvice", project);
     assert.ok(finance(request, "incompleteProjection"));
     const text = adviceText("Les données du remboursement restent à confirmer pour apprécier la capacité à honorer les engagements.", reserved);
     assert.equal(readDraft(proposal(text, allFacts(request)), request).statut, "proposition");
     assert.throws(() => readDraft(proposal(adviceText("Les données restent à confirmer.", favorable), allFacts(request)), request), /incomplètes/);
   }
-  assert.match(finance(requestFor("editorAdvice", { ...atelier, bankLoan: 42000 }), "fundingConflict"), /contradictoires/);
-  assert.equal(finance(requestFor("editorAdvice", { ...atelier, bankLoan: 42000 }), "requestedLoan"), undefined);
+  assert.match(finance(requestFor("editorAdvice", { ...atelier, bankLoan: 42000 }), "requestedLoan"), /42 000/);
+  assert.equal(finance(requestFor("editorAdvice", { ...atelier, bankLoan: 42000 }), "fundingConflict"), undefined);
 });
 
 test("Avis : le financement autonome et les données nulles ou négatives restent distincts", () => {
@@ -388,4 +384,15 @@ test("Requête : les faits restent ciblés, dédoublonnés et structurés par id
   assert.equal(requestFor("editorAdvice", initialData), undefined);
   assert.ok(draftSettings(requestFor("marketingP2_price")).maxTokens < draftSettings(conclusion).maxTokens);
   assert.ok(draftSettings(conclusion).maxTokens < draftSettings(advice).maxTokens);
+});
+
+test("Fonds de roulement : seules les hypothèses explicites, y compris zéro, sont transmises", () => {
+  const base = { projectDescription: "Atelier de tissage", workingCapital: 3000, workingCapitalConfirmed: true };
+  const getFacts = extra => prepareDraft("workingCapitalJustification", "proposer", "", { ...base, ...extra }).request.faits;
+  assert.deepEqual(getFacts({}), getFacts({ workingCapitalStock: null, workingCapitalReceivables: "", workingCapitalPayables: undefined }));
+  assert.equal(getFacts({}).some(fact => ["stock", "receivables", "payables", "cycle"].includes(fact.id)), false);
+  const partial = getFacts({ workingCapitalStock: 0 });
+  assert.deepEqual(partial.filter(fact => ["stock", "receivables", "payables", "cycle"].includes(fact.id)).map(fact => [fact.id, fact.valeur]), [["stock", "0 TND"]]);
+  const full = getFacts({ workingCapitalStock: 1000, workingCapitalReceivables: 2000, workingCapitalPayables: 0 });
+  assert.ok(full.some(fact => fact.id === "cycle" && fact.valeur === "3 000 TND"));
 });

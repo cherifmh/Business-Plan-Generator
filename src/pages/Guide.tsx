@@ -7,16 +7,16 @@ import ar from "@/guides/ar.txt?raw";
 import "./guide.css";
 
 const base = import.meta.env.BASE_URL;
-const version = "8e16665";
-const edition = "2026-12-04";
+const version = "2.0.0";
+const edition = "2026-12-05";
 const copy = {
   fr: {
     title: "Guide utilisateur de Business Plan Generator",
     subtitle: "De l’idée de projet à un plan d’affaires complet",
     introduction: "Créez votre dossier, justifiez vos hypothèses, relisez les résultats et préparez vos livrables.",
     contents: "Sommaire", search: "Rechercher dans le guide", empty: "Aucun chapitre ne correspond à la recherche.",
-    download: "Télécharger le guide PDF en français", revision: "Révision de référence", figure: "Figure",
-    date: "Édition du 4 décembre 2026",
+    download: "Télécharger le guide PDF en français", revision: "Version documentée", figure: "Figure",
+    date: "Édition du 5 décembre 2026",
     readingTitle: "Travailler avec ce manuel",
     reading: "Gardez le guide ouvert pendant la saisie. Commencez par préparer les pièces, puis ouvrez une démonstration pour repérer les commandes. Expliquez les hypothèses de votre propre dossier avant de commenter les résultats.",
     journey: ["Préparer les pièces", "Construire le dossier", "Relire les chiffres", "Sauvegarder et exporter"],
@@ -28,8 +28,8 @@ const copy = {
     subtitle: "من فكرة المشروع إلى إعداد مخطط أعمال متكامل",
     introduction: "أعدّ ملف مشروعك وبرّر الفرضيات وراجع النتائج وجهّز الوثائق النهائية.",
     contents: "الفهرس", search: "ابحث في الدليل", empty: "لا يوجد فصل يطابق البحث.",
-    download: "تحميل دليل المستخدم باللغة العربية", revision: "المراجعة المرجعية", figure: "الشكل",
-    date: "إصدار 4 ديسمبر 2026",
+    download: "تحميل دليل المستخدم باللغة العربية", revision: "النسخة الموثّقة", figure: "الشكل",
+    date: "إصدار 5 ديسمبر 2026",
     readingTitle: "كيفية الاستفادة من الدليل",
     reading: "أبقِ الدليل مفتوحاً أثناء الإدخال. جهّز المؤيدات ثم افتح مثالاً للتعرّف إلى الأزرار. فسّر فرضيات مشروعك قبل التعليق على النتائج.",
     journey: ["تجهيز المؤيدات", "إعداد الملف", "مراجعة الأرقام", "الحفظ والتصدير"],
@@ -50,8 +50,10 @@ const figures = {
   accueil: { file: "home", fr: "① Choix des modèles. ② Accès à l’exemple succinct.", ar: "① اختيار النموذج. ② فتح مثال الدراسة المختصرة." },
   espace: { file: "mobile", fr: "① Liste des rubriques sur smartphone.", ar: "① قائمة الأقسام على الهاتف." },
   qualifications: { file: "qualifications", fr: "① Informations sur les diplômes professionnels.", ar: "① بيانات الشهادات المهنية." },
-  credit: { file: "credit", fr: "① Conditions du crédit. ② Affectations à détailler.", ar: "① شروط القرض. ② تفاصيل تخصيص القرض." },
+  credit: { file: "credit", fr: "① Justification du fonds de roulement. ② Hypothèses facultatives.", ar: "① تبرير رأس المال المتداول. ② الفرضيات الاختيارية." },
+  financement: { file: "financing", fr: "① Crédit bancaire dans Investissement. ② Durée et taux.", ar: "① القرض البنكي في قسم الاستثمار. ② المدّة ونسبة الفائدة." },
   investissement: { file: "investment", fr: "① Ligne d’équipement de l’exemple succinct. ② Prix unitaire saisi en TTC.", ar: "① سطر التجهيز في المثال المختصر. ② سعر الوحدة المدخل شاملاً للأداءات." },
+  marche: { file: "market", fr: "① Grille des 7P. ② Saisie unique du produit.", ar: "① عناصر المزيج التسويقي السبعة. ② خانة واحدة للمنتج." },
   bancaire: { file: "bank", fr: "① Résumé de l’analyse bancaire d’Atlas.", ar: "① ملخص التحليل البنكي لورشة أطلس." },
   exports: { file: "exports", fr: "① Commandes de téléchargement dans la dernière rubrique.", ar: "① خيارات التنزيل في القسم الأخير." },
   glossaire: { file: "operating", fr: "① Début du tableau du premier exercice dans le modèle succinct.", ar: "① بداية جدول السنة الأولى في الدراسة المختصرة." },
@@ -161,15 +163,18 @@ export default function Guide() {
         {visible.length === 0 && <p role="status">{t.empty}</p>}
         {visible.map(chapter => {
           const number = sections.indexOf(chapter) + 1;
-          const figure = figures[chapter.id as keyof typeof figures];
-          const figureNumber = Object.keys(figures).indexOf(chapter.id) + 1;
+          const figureKeys = chapter.id === "credit" ? ["credit", "financement"] : [chapter.id];
           return <section className="guide-chapter" id={chapter.id} key={chapter.id} tabIndex={-1}>
             <h2>{number}. {chapter.title}</h2>
             <ChapterBody lines={chapter.lines} />
-            {figure && <figure>
-              <img src={`${base}guides/captures/${language}-${figure.file}.jpg`} alt={figure[language]} />
-              <figcaption>{t.figure} {figureNumber} · {figure[language]}</figcaption>
-            </figure>}
+            {figureKeys.map(key => {
+              const figure = figures[key as keyof typeof figures];
+              const figureNumber = Object.keys(figures).indexOf(key) + 1;
+              return figure && <figure key={key}>
+                <img src={`${base}guides/captures/${language}-${figure.file}.jpg`} alt={figure[language]} />
+                <figcaption>{t.figure} {figureNumber} · {figure[language]}</figcaption>
+              </figure>;
+            })}
             {!print && chapter.id === "exports" && <p><a href={`${base}guides/examples/${language}-mosaique.pdf`}>
               {language === "ar" ? "مثال وثيقة عرض مصدّرة لورشة فسيفساء (PDF)" : "Exemple exporté de présentation d’Atelier Mosaïque (PDF)"}
             </a></p>}

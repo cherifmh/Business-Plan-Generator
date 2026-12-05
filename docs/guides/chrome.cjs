@@ -59,6 +59,20 @@ async function shot(page, language, file, selection, marks = [], maxHeight) {
   }
 }
 
+async function captureUpdated(page, language) {
+  await page.locator(".bpg-choice").nth(1).click();
+  await step(page, 4);
+  const fields = page.locator("[data-working-capital-rationale]");
+  const hypotheses = fields.locator(".bpg-credit-detail summary").first();
+  await shot(page, language, "credit", fields, [hypotheses]);
+  await step(page, 6);
+  const terms = page.locator("[data-financing-credit]");
+  await shot(page, language, "financing", page.locator("[data-financing-loan]"), [terms]);
+  await step(page, 7);
+  const market = page.locator("#productsDescription").locator("xpath=ancestor::div[contains(@class,'divide-y')]/..");
+  await shot(page, language, "market", market, [page.locator("#productsDescription").locator("../..")], 450);
+}
+
 async function capture(page, language) {
   const copy = labels[language];
   await fs.mkdir(path.join(output, "captures"), { recursive: true });
@@ -71,8 +85,8 @@ async function capture(page, language) {
   assert.ok(diploma >= 0);
   await shot(page, language, "qualifications", page.locator("input").nth(diploma).locator("../.."));
   await step(page, 4);
-  const credit = page.locator(".bpg-credit-group");
-  await shot(page, language, "credit", credit, [credit.locator("summary")]);
+  const fields = page.locator("[data-working-capital-rationale]");
+  await shot(page, language, "credit", fields, [fields.locator(".bpg-credit-detail summary").first()]);
   await step(page, 10);
   await page.getByRole("button", { name: copy.bank, exact: true }).click();
   const bank = page.getByRole("dialog");
@@ -173,7 +187,7 @@ async function verify(page, language) {
 }
 
 (async () => {
-  if (!["captures", "pdf", "verify"].includes(mode)) throw new Error("Commande attendue : captures, pdf ou verify.");
+  if (!["captures", "captures-updated", "pdf", "verify"].includes(mode)) throw new Error("Commande attendue : captures, captures-updated, pdf ou verify.");
   const browser = await chromium.launch({ executablePath: process.env.BTS_CHROMIUM });
   try {
     for (const language of ["fr", "ar"]) {
@@ -185,6 +199,7 @@ async function verify(page, language) {
       const errors = [];
       page.on("pageerror", error => errors.push(error.message));
       await page.goto(origin);
+      if (mode === "captures-updated") await captureUpdated(page, language);
       if (mode === "captures") await capture(page, language);
       if (mode === "pdf") await print(page, language);
       if (mode === "verify") await verify(page, language);

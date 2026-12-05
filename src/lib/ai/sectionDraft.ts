@@ -21,18 +21,17 @@ export interface DraftResult {
 
 const allowed = {
   projectDescription: ["activity", "nature", "products", "premises", "audience", "place"],
-  loanPurpose: ["loan", "reason", "equipmentAllocation", "fundAllocation"],
-  workingCapitalJustification: ["fund", "stock", "receivables", "payables", "cycle"],
-  productsDescription: ["products", "audience"],
-  manufacturingProcess: ["activity", "materials", "equipment"],
+  loanPurpose: ["loan", "term", "rate", "reason", "equipmentAllocation", "fundAllocation"],
+  creditRationale: ["activity", "loan", "term", "rate", "purpose", "equipmentAllocation", "fundAllocation"],
+  workingCapitalJustification: ["activity", "description", "fund", "offer", "sales", "purchases", "stock", "receivables", "payables", "cycle"],
+  productsDescription: ["description", "products", "target", "advantages"],
+  manufacturingProcess: ["activity", "materials", "equipment", "sales", "distribution"],
   targetAudience: ["audience", "place", "offer"],
   marketStudy: ["place", "target"],
-  marketingP1_product: ["offer", "products", "target", "advantages"],
   marketingP2_price: ["prices"],
   marketingP3_place: ["channel", "place", "location"],
   marketingP4_promotion: ["target"],
   marketingP5_people: ["roles"],
-  marketingP6_process: ["sales", "distribution", "process"],
   marketingP7_physicalEvidence: ["location", "premises"],
   locationDescription: ["place", "premises", "area", "rent", "activity"],
   salesBreakdown: ["products", "channel"],
@@ -86,12 +85,15 @@ const sources: Record<FactKey, [string, (p: Project) => string | undefined]> = {
   purchases: ["Répartition des achats", p => p.purchasingBreakdown],
   sales: ["Répartition des ventes", p => p.salesBreakdown],
   study: ["Observations de marché", p => p.marketStudy],
-  loan: ["Montant demandé dans la rubrique Crédit", p => amount(p.loanAmount)],
+  loan: ["Crédit bancaire du plan de financement", p => amount(p.bankLoan)],
+  term: ["Durée du crédit", p => positive(p.loanDuration) ? format(p.loanDuration) + " mois" : ""],
+  rate: ["Taux annuel du crédit", p => known(p.loanInterestRate) && p.loanInterestRate >= 0 ? format(p.loanInterestRate) + " %" : ""],
   equipmentAllocation: ["Part déclarée du crédit pour les équipements", p => component(p.loanForEquipment)],
   fundAllocation: ["Part déclarée du crédit pour le fonds de roulement", p => component(p.loanForWorkingCapital)],
   reason: ["Motif déclaré du recours au crédit", p => p.creditRationale],
-  purpose: ["Objet du crédit saisi", p => positive(p.loanAmount) || positive(p.bankLoan) ? p.loanPurpose : ""],
-  fund: ["Fonds de roulement confirmé au financement", p => p.workingCapitalConfirmed ? component(p.workingCapital) : ""],
+  purpose: ["Objet du crédit saisi", p => positive(p.bankLoan) ? p.loanPurpose : ""],
+  fund: ["Fonds de roulement dans le plan de financement", p => p.workingCapitalConfirmed ? component(p.workingCapital)
+    : positive(p.workingCapital) ? money(p.workingCapital) + " (à confirmer)" : ""],
   stock: ["Hypothèse de stock", p => component(p.workingCapitalStock)],
   receivables: ["Hypothèse de créances clients", p => component(p.workingCapitalReceivables)],
   payables: ["Hypothèse de dettes fournisseurs", p => component(p.workingCapitalPayables)],
@@ -146,20 +148,8 @@ export function prepareDraft(champ: SectionId, mode: Intent, original: string, p
   if (mode === "reformuler" && !original.trim()) return ask("Quel texte souhaitez-vous reformuler ?", "ما النص الذي تريد إعادة صياغته؟");
   if (mode === "reformuler" && original.length > 14000) return ask("Ce brouillon est trop long pour cette demande. Réduisez le passage à reformuler ou poursuivez la rédaction manuelle.", "المسودة طويلة. اختصر المقطع أو واصل الصياغة يدوياً.");
   if (mode === "reformuler" && containsPersonalData(original, p)) return ask("Votre brouillon contient des coordonnées ou des informations d’identité. Retirez-les du passage à transmettre, ou poursuivez la rédaction manuelle.", "تتضمن المسودة بيانات اتصال أو هوية. احذفها من المقطع الذي سترسله أو واصل الصياغة يدوياً.");
-  if (champ === "loanPurpose" && known(p.loanAmount) && known(p.bankLoan) && Math.abs(p.loanAmount - p.bankLoan) >= 0.0005) {
-    return ask("Le crédit demandé et le crédit bancaire du plan de financement diffèrent. Quel montant faut-il retenir ? Vérifiez les deux rubriques.", "مبلغ القرض المطلوب مختلف عن القرض البنكي في مخطط التمويل. راجع القسمين وحدّد المبلغ المعتمد.");
-  }
-  if (champ === "workingCapitalJustification") {
-    if (!p.workingCapitalConfirmed || !known(p.workingCapital)) return ask("Quel montant de fonds de roulement retenez-vous dans le plan de financement ? Confirmez-le avant de demander une rédaction.", "ما مبلغ رأس المال المتداول المعتمد في مخطط التمويل؟ أكّد المبلغ قبل طلب الصياغة.");
-    const need = cycle(p);
-    if (known(need) && Math.abs(need - p.workingCapital) >= 0.0005 && mode === "proposer") {
-      return ask("Le besoin d’exploitation calculé est de " + money(need) + " et le financement prévu de " + money(p.workingCapital) + ". Qu’est-ce qui explique cet écart ? Ajoutez votre explication dans le brouillon.",
-        `احتياج الاستغلال المحسوب ${money(need).replace("TND", "د.ت")} والتمويل المقرر ${money(p.workingCapital).replace("TND", "د.ت")}. ما سبب الفارق؟ أضف التوضيح في المسودة.`);
-    }
-    if (mode === "proposer" && ![p.workingCapitalStock, p.workingCapitalReceivables, p.workingCapitalPayables].some(known)) {
-      return ask("Quels achats ou délais d’encaissement expliquent les " + money(p.workingCapital) + " prévus ? Indiquez-les dans votre brouillon.",
-        `ما المشتريات أو آجال الاستخلاص التي تبرر المبلغ المقرر وقدره ${money(p.workingCapital).replace("TND", "د.ت")}؟ دوّنها في المسودة.`);
-    }
+  if ((champ === "loanPurpose" || champ === "creditRationale") && !positive(p.bankLoan)) {
+    return ask("Quel crédit bancaire figure dans le plan de financement ? La rédaction assistée nécessite un montant positif.", "ما مبلغ القرض البنكي في مخطط التمويل؟ تتطلب المساعدة في الصياغة مبلغاً موجباً.");
   }
   if (champ === "loanPurpose" && mode === "proposer" && !p.creditRationale?.trim() && !positive(p.loanForEquipment) && !positive(p.loanForWorkingCapital)) {
     return ask("À quels achats ou besoins précis le crédit sera-t-il affecté ? Indiquez-les dans votre brouillon ou dans le motif du recours au crédit.", "لأي مشتريات أو احتياجات سيُخصّص القرض؟ بيّن ذلك في المسودة أو في سبب طلب القرض.");
@@ -183,7 +173,7 @@ export function prepareDraft(champ: SectionId, mode: Intent, original: string, p
     if (prioritySection && !hasProjectFacts && (key === "activity" || key === "nature" || key === "audience")) continue;
     const [source, read] = sources[key];
     const valeur = read(p)?.trim();
-    if (valeur && !containsPersonalData(valeur, p) && (!prioritySection || !facts.some(fact => fact.valeur === valeur))) {
+    if (valeur && !containsPersonalData(valeur, p) && !facts.some(fact => fact.valeur === valeur && (prioritySection || !["stock", "receivables", "payables", "cycle", "fund", "term", "rate"].includes(key)))) {
       facts.push({ id: key, source, valeur });
     }
   }
@@ -196,7 +186,7 @@ export function prepareDraft(champ: SectionId, mode: Intent, original: string, p
   facts.push(...financial);
   if (mode === "reformuler") {
     const duplicate = facts.findIndex(fact => fact.valeur === original.trim());
-    if (prioritySection && duplicate >= 0 && !financial.includes(facts[duplicate])) facts.splice(duplicate, 1);
+    if (duplicate >= 0 && !financial.includes(facts[duplicate])) facts.splice(duplicate, 1);
     facts.push({ id: "brouillon", source: "Brouillon intégral de la rubrique", valeur: original });
   }
   if (!facts.length) return ask("Quels faits souhaitez-vous présenter dans cette rubrique ? Ajoutez quelques notes pour les reformuler.", "ما المعطيات التي تريد عرضها في هذا القسم؟ أضف بعض الملاحظات لإعادة صياغتها.");

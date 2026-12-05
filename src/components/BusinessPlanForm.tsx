@@ -14,6 +14,7 @@ import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { stepsForModel, readProjectStep, saveProjectStep } from "@/data/projectSteps";
 import { CreditWorkspace } from "./CreditWorkspace";
+import { OptionalAmount } from "@/components/ui/optional-amount";
 import { BusinessPlanData, ExportFormat, DiplomaItem, ExperienceItem, EquipmentItem, ExistingEquipmentItem, PersonnelItem, RawMaterialItem, ProductItem, ExternalCharges, YearlyResults } from "@/types/businessPlan";
 import { createDemoProject } from "@/data/demoData";
 import { initialData } from "@/data/initialData";
@@ -318,13 +319,13 @@ export function BusinessPlanForm({ onExport, isExporting, initialValues, initial
         document.getElementById("imported-number-review")?.focus();
         return;
       }
-      if (!simplified && detailedCreditOutsideModel(data.loanAmount) && !data.historicalProject) {
+      if (!simplified && detailedCreditOutsideModel(data.bankLoan ?? 0) && !data.historicalProject) {
         toast.error(localized("businessPlanForm_ce_modele_de_presentation_concerne_les_credits"));
         return;
       }
-      if ((!simplified || data.loanAmount > 0) && !data.creditRationale?.trim()) {
+      if ((data.bankLoan ?? 0) > 0 && !data.creditRationale?.trim()) {
         toast.error(localized("businessPlanForm_confirmez_le_motif_du_recours_au_credit_dans_c"));
-        document.getElementById("creditRationale")?.focus();
+        setCurrentStep(4);
         return;
       }
     }
@@ -365,9 +366,6 @@ export function BusinessPlanForm({ onExport, isExporting, initialValues, initial
     value: BusinessPlanData[K]
   ) => {
     setData(prev => {
-      if ((field === "loanAmount" || field === "bankLoan") && typeof value === "number") {
-        return { ...prev, bankLoan: value, loanAmount: value };
-      }
       if (field === "workingCapital") return { ...prev, [field]: value, workingCapitalConfirmed: false };
       if (field === "cruiseYear") return { ...prev, [field]: value, cruiseYearMode: "manual" };
       return { ...prev, [field]: value };
@@ -1119,7 +1117,8 @@ export function BusinessPlanForm({ onExport, isExporting, initialValues, initial
         return (
           <CreditWorkspace data={data} updateField={updateField}
             purpose={renderSection("loanPurpose", localized("businessPlanForm_objet_du_credit"), localized("businessPlanForm_indiquez_les_depenses_que_le_pret_doit_finance"), localized("businessPlanForm_quelles_depenses_seront_financees_par_ce_pret"))}
-            justification={simplified ? renderSection("creditRationale", s("creditRationale"), s("creditRationale")) : renderSection("workingCapitalJustification", localized("businessPlanForm_justification_du_fonds_de_roulement"), localized("businessPlanForm_decrivez_les_achats_a_avancer_et_les_delais_de"), localized("businessPlanForm_pourquoi_votre_activite_a_t_elle_besoin_de_ce"))}
+            justification={renderSection("creditRationale", localized("businessPlanForm_justification_du_credit"), localized("businessPlanForm_pourquoi_votre_projet_a_t_il_besoin_de_ce_pret"))}
+            workingCapitalJustification={renderSection("workingCapitalJustification", localized("businessPlanForm_justification_du_fonds_de_roulement"), localized("businessPlanForm_decrivez_les_achats_a_avancer_et_les_delais_de"), localized("businessPlanForm_pourquoi_votre_activite_a_t_elle_besoin_de_ce"))}
           />
         );
 
@@ -1541,7 +1540,33 @@ export function BusinessPlanForm({ onExport, isExporting, initialValues, initial
                     <div className="space-y-2"><Label>{localized("businessPlanForm_apport_personnel")}</Label><MonetaryInput value={data.personalContribution} onChange={(v) => updateField('personalContribution', v)} /></div>
                     <div className="space-y-2"><Label>{localized("businessPlanForm_subventions")}</Label><MonetaryInput value={data.grantAmount} onChange={(v) => updateField('grantAmount', v)} /></div>
                     <div className="space-y-2"><Label>{localized("businessPlanForm_dotation")}</Label><MonetaryInput value={data.dotation} onChange={(v) => updateField('dotation', v)} /></div>
-                    <div className="space-y-2"><Label>{localized("businessPlanForm_credit_bancaire")}</Label><MonetaryInput value={data.bankLoan} onChange={(v) => updateField('bankLoan', v)} /></div>
+                    <div className="space-y-2" data-financing-loan>
+                      <OptionalAmount label={localized("businessPlanForm_credit_bancaire")} value={data.bankLoan} onChange={value => updateField("bankLoan", value)} />
+                      {data.bankLoan === undefined && <p className="text-sm text-muted-foreground">{localized("businessPlanForm_credit_a_renseigner")}</p>}
+                      {(data.bankLoan ?? 0) > 0 && <div className="space-y-2" data-financing-credit>
+                        <div className="grid sm:grid-cols-2 gap-3">
+                          <OptionalAmount label={localized("creditWorkspace_duree_mois")} value={data.loanDuration} decimals={0} onChange={value => updateField("loanDuration", value)} />
+                          <OptionalAmount label={localized("creditWorkspace_taux_annuel")} value={data.loanInterestRate} onChange={value => updateField("loanInterestRate", value)} />
+                        </div>
+                        {(!(data.loanDuration > 0) || data.loanInterestRate === undefined) &&
+                          <p className="text-sm text-muted-foreground">{localized("businessPlanForm_conditions_credit_requises")}</p>}
+                        {!simplified && detailedCreditOutsideModel(data.bankLoan) && <p className="text-sm">{localized("creditWorkspace_le_modele_detaille_utilise_ici_concerne_les_de")}</p>}
+                        <details>
+                          <summary className="cursor-pointer">{localized("creditWorkspace_affectation_du_credit_si_connue")}</summary>
+                          <div className="grid sm:grid-cols-2 gap-3 mt-2">
+                            <OptionalAmount label={localized("creditWorkspace_part_pour_les_equipements_tnd")} value={data.loanForEquipment} onChange={value => updateField("loanForEquipment", value)} />
+                            <OptionalAmount label={localized("creditWorkspace_part_pour_le_fonds_de_roulement_tnd")} value={data.loanForWorkingCapital} onChange={value => updateField("loanForWorkingCapital", value)} />
+                          </div>
+                          <p className="mt-2 text-sm">{localized("creditWorkspace_ces_parts_decrivent_l_utilisation_du_pret_elle")}</p>
+                        </details>
+                      </div>}
+                    </div>
+                    {data.importedLoanAmounts && <p role="status" className="text-sm">
+                      {localized("businessPlanForm_montants_credit_historiques", {
+                        v1: formatCurrency(data.importedLoanAmounts.bankLoan),
+                        v2: formatCurrency(data.importedLoanAmounts.loanAmount),
+                      })}
+                    </p>}
                     <div className="space-y-2"><Label>{localized("businessPlanForm_autres_financements")}</Label><MonetaryInput value={data.otherFunding} onChange={(v) => updateField('otherFunding', v)} /></div>
                     <div className="flex justify-between items-center font-bold pt-2 border-t text-lg"><span>{localized("businessPlanForm_total_ressources")}</span><span>{formatCurrency(financialPlan.resources)}</span></div>
                   </div>
@@ -1552,7 +1577,6 @@ export function BusinessPlanForm({ onExport, isExporting, initialValues, initial
               </CardContent>
             </Card>
             {simplified && <>
-              {renderSection("workingCapitalJustification", localized("businessPlanForm_justification_du_fonds_de_roulement"), localized("businessPlanForm_decrivez_les_achats_a_avancer_et_les_delais_de"))}
               {renderSection("premisesNeeds", s("premisesNeeds"), s("premisesNeeds"))}
               {data.projectNature === "extension" && renderSection("extensionDescription", s("extensionDescription"), s("extensionDescription"))}
             </>}
@@ -1564,11 +1588,9 @@ export function BusinessPlanForm({ onExport, isExporting, initialValues, initial
         return (
           <div className="space-y-6">
             <h3 className="font-semibold text-lg border-b pb-2">{localized("businessPlanForm_etude_de_marche_organisation")}</h3>
-            {renderSection("productsDescription", localized("businessPlanForm_description_des_produits_services"), localized("businessPlanForm_quels_sont_vos_produits_ou_services"))}
-            {renderSection("manufacturingProcess", localized("businessPlanForm_description_du_procede_de_fabrication"), localized("businessPlanForm_comment_fabriquez_vous_vos_produits"))}
             {renderSection("targetAudience", localized("businessPlanForm_clientele_cible"), localized("businessPlanForm_qui_sont_vos_clients"))}
             {renderSection("marketStudy", localized("businessPlanForm_marche_et_concurrence"), localized("businessPlanForm_analysez_votre_marche_la_demande_la_concurrenc"))}
-            {/* ── 7P Marketing Mix Card ────────────────────────────── */}
+            {!!data.importedMarketReview?.length && <p className="text-sm" role="status">{localized("businessPlanForm_relire_textes_historiques")}</p>}
             <div className="border border-primary/30 rounded-lg overflow-hidden shadow-sm">
               <div className="bg-primary/90 px-4 py-3">
                 <span className="text-white font-bold text-sm tracking-wide">
@@ -1576,15 +1598,19 @@ export function BusinessPlanForm({ onExport, isExporting, initialValues, initial
                 </span>
               </div>
               <div className="divide-y divide-border">
-                {renderSection("marketingP1_product",         localized("businessPlanForm_p1_produit"),         localized("businessPlanForm_caracteristiques_qualite_gamme_differenciation"))}
+                {renderSection("productsDescription",         localized("businessPlanForm_p1_produit"),         localized("businessPlanForm_caracteristiques_qualite_gamme_differenciation"))}
                 {renderSection("marketingP2_price",           localized("businessPlanForm_p2_prix"),            localized("businessPlanForm_politique_tarifaire_positionnement_prix_remise"))}
                 {renderSection("marketingP3_place",           localized("businessPlanForm_p3_distribution"),    localized("businessPlanForm_canaux_de_vente_zone_de_chalandise_logistique"))}
                 {renderSection("marketingP4_promotion",       localized("businessPlanForm_p4_communication"),   localized("businessPlanForm_actions_publicitaires_reseaux_sociaux_bouche_a"))}
                 {renderSection("marketingP5_people",          localized("businessPlanForm_p5_personnel"),       localized("businessPlanForm_competences_cles_de_l_equipe_formation_relatio"))}
-                {renderSection("marketingP6_process",         localized("businessPlanForm_p6_processus"),       localized("businessPlanForm_parcours_client_procedures_de_vente_livraison"))}
+                {renderSection("manufacturingProcess",         localized("businessPlanForm_p6_processus"),       localized("businessPlanForm_parcours_client_procedures_de_vente_livraison"))}
                 {renderSection("marketingP7_physicalEvidence", localized("businessPlanForm_p7_preuve_physique"),localized("businessPlanForm_amenagement_du_local_signaletique_supports_vis"))}
               </div>
             </div>
+            {data.marketingStrategy?.trim() && <details className="rounded-md border p-3">
+              <summary className="cursor-pointer">{localized("businessPlanForm_strategie_commerciale_historique")}</summary>
+              <p className="mt-2 whitespace-pre-wrap">{data.marketingStrategy}</p>
+            </details>}
             {renderSection("locationDescription", localized("businessPlanForm_emplacement"), localized("businessPlanForm_pourquoi_cet_emplacement"))}
 
             {renderSection("salesBreakdown", localized("businessPlanForm_ventilation_des_ventes_et_mode_paiement"), localized("businessPlanForm_comment_vendez_vous_et_quels_sont_les_delais_d"))}
@@ -1646,10 +1672,6 @@ export function BusinessPlanForm({ onExport, isExporting, initialValues, initial
               <div className="space-y-1">
                 <Label className="text-xs font-bold text-primary">{localized("businessPlanForm_taux_d_actualisation")}</Label>
                 <MonetaryInput className="h-8" value={data.discountRate} onChange={(v) => updateField('discountRate', v)} monetary={false} />
-              </div>
-              <div className="space-y-1">
-                <Label className="text-xs font-bold text-primary">{localized("businessPlanForm_taux_d_interet_credit")}</Label>
-                <MonetaryInput className="h-8" value={data.loanInterestRate} onChange={(v) => updateField('loanInterestRate', v)} monetary={false} />
               </div>
               <div className="space-y-1">
                 <Label className="text-xs font-bold text-primary">{localized("businessPlanForm_duree_projection_ans")}</Label>
@@ -2217,7 +2239,7 @@ export function BusinessPlanForm({ onExport, isExporting, initialValues, initial
 
 
             {/* TABLEAU DES CHARGES FINANCIÈRES */}
-            <Card>
+            {results.loanRepayment.length > 0 && <Card>
               <CardHeader><CardTitle>{localized("businessPlanForm_7_tableau_des_charges_financieres_credit")}</CardTitle></CardHeader>
               <CardContent>
                 <div className="min-w-0">
@@ -2245,7 +2267,7 @@ export function BusinessPlanForm({ onExport, isExporting, initialValues, initial
                   </Table>
                 </div>
               </CardContent>
-            </Card>
+            </Card>}
 
             {/* TABLEAU D'EXPLOITATION PRÉVISIONNEL */}
             <Card className="border-2 border-primary">
@@ -2727,7 +2749,6 @@ export function BusinessPlanForm({ onExport, isExporting, initialValues, initial
       case 10: // Conclusion
         return (
           <div className="space-y-6">
-            {!simplified && renderSection("creditRationale", localized("businessPlanForm_motif_du_recours_au_credit"), localized("businessPlanForm_pourquoi_votre_projet_a_t_il_besoin_de_ce_pret"), localized("businessPlanForm_confirmez_ici_le_motif_general_qui_figurera_da"))}
             {renderSection("conclusion", localized("businessPlanForm_conclusion_generale"), localized("businessPlanForm_synthese_globale_du_projet"), localized("businessPlanForm_une_synthese_professionnelle_des_points_cles_d"))}
             {renderSection("editorAdvice", localized("businessPlanForm_avis_du_conseiller"), localized("businessPlanForm_recommandations_et_avis_technique"), localized("businessPlanForm_l_avis_critique_et_les_recommandations_strateg"))}
 

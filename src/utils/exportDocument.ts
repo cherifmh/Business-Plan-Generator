@@ -372,8 +372,8 @@ export const exportToPDF = async (data: BusinessPlanData, payload?: SavedProject
   addLongText(t("authorizations"), data.projectAuthorizations);
 
   addHeader(t("creditSection"));
-  creditDocumentFields(data, language).forEach(([label, value], index) => {
-    if (index === 3 || label === t("creditRationale")) addLongText(label, value);
+  creditDocumentFields(data, language).forEach(([label, value]) => {
+    if (label === t("loanPurpose") || label === t("creditRationale")) addLongText(label, value);
     else addField(label, value);
   });
 
@@ -440,7 +440,7 @@ export const exportToPDF = async (data: BusinessPlanData, payload?: SavedProject
       [t("investmentGross"), formatAmount(invRes.totalTTC), t("personalContribution"), formatAmount(data.personalContribution)],
       [t("startupCost"), formatAmount(data.startupCosts), t("grants"), formatAmount(data.grantAmount)],
       [t("fittingCost"), formatAmount(data.amenagements || 0), t("allocation"), formatAmount(data.dotation)],
-      [t("workingCapital"), workingCapitalDisplay(data, formatAmount, language), t("bankLoan"), formatAmount(data.bankLoan)],
+      [t("workingCapital"), workingCapitalDisplay(data, formatAmount, language), t("bankLoan"), data.bankLoan === undefined ? t("toComplete") : formatAmount(data.bankLoan)],
       ['', '', t("otherFunding"), formatAmount(data.otherFunding)],
       [t("totalNeeds"), formatAmount(finPlan.uses), t("totalResources"), formatAmount(finPlan.resources)]
     ],
@@ -459,6 +459,7 @@ export const exportToPDF = async (data: BusinessPlanData, payload?: SavedProject
   addLongText(t("customers"), data.targetAudience);
   addLongText(t("competition"), data.marketStudy);
   addLongText(t("locationRationale"), data.locationDescription);
+  addLongText(t("commercialStrategy"), data.marketingStrategy);
 
   // ── 7P Marketing Mix table — toujours affiché ──
   if (yPosition > 220) { pdf.addPage(); yPosition = 20; }
@@ -468,19 +469,17 @@ export const exportToPDF = async (data: BusinessPlanData, payload?: SavedProject
   textAtMargin(t("marketingHeading"), yPosition);
   yPosition += 6;
   pdf.setTextColor(0, 0, 0);
-  const p7Rows: [string, string][] = [
-    [t("product"),          data.marketingP1_product         || t("notProvided")],
+  const marketingRows: [string, string][] = [
     [t("price"),             data.marketingP2_price            || t("notProvided")],
     [t("distribution"),     data.marketingP3_place            || t("notProvided")],
     [t("promotion"),    data.marketingP4_promotion        || t("notProvided")],
     [t("people"),        data.marketingP5_people           || t("notProvided")],
-    [t("processMarketing"),        data.marketingP6_process          || t("notProvided")],
     [t("physicalEvidence"),  data.marketingP7_physicalEvidence || t("notProvided")],
   ];
   drawTable({
     startY: yPosition,
     head: [[t("marketingAxis"), t("content")]],
-    body: p7Rows,
+    body: marketingRows,
     theme: "striped",
     headStyles: { fillColor: "#" + documentPalette.primary, fontSize: 9 },
     columnStyles: { 0: { fontStyle: "bold", cellWidth: 42 }, 1: { cellWidth: "auto" } },
@@ -970,7 +969,7 @@ export const exportToDocx = async (data: BusinessPlanData): Promise<void> => {
               [t("investmentGross"), formatAmount(invRes.totalTTC), t("personalContribution"), formatAmount(data.personalContribution)],
               [t("startupCost"), formatAmount(data.startupCosts), t("grants"), formatAmount(data.grantAmount)],
               [t("fittingCost"), formatAmount(data.amenagements || 0), t("allocation"), formatAmount(data.dotation)],
-              [t("workingCapital"), workingCapitalDisplay(data, formatAmount, language), t("bankLoan"), formatAmount(data.bankLoan)],
+              [t("workingCapital"), workingCapitalDisplay(data, formatAmount, language), t("bankLoan"), data.bankLoan === undefined ? t("toComplete") : formatAmount(data.bankLoan)],
               ["", "", t("otherFunding"), formatAmount(data.otherFunding)],
               [t("totalNeeds"), formatAmount(finPlan.uses), t("totalResources"), formatAmount(finPlan.resources)],
             ].map(row => new TableRow({
@@ -1017,12 +1016,12 @@ export const exportToDocx = async (data: BusinessPlanData): Promise<void> => {
               ]
             }),
             ...[
-              [t("product"),         data.marketingP1_product],
+
               [t("price"),            data.marketingP2_price],
               [t("distribution"),    data.marketingP3_place],
               [t("promotion"),   data.marketingP4_promotion],
               [t("people"),       data.marketingP5_people],
-              [t("processMarketing"),       data.marketingP6_process],
+
               [t("physicalEvidence"), data.marketingP7_physicalEvidence],
             ].map(([label, val]) => new TableRow({
               children: [
@@ -1036,10 +1035,8 @@ export const exportToDocx = async (data: BusinessPlanData): Promise<void> => {
                 }),
               ]
             })),
-            // Fallback row if no 7P filled
-            ...( ![data.marketingP1_product, data.marketingP2_price, data.marketingP3_place,
-                   data.marketingP4_promotion, data.marketingP5_people, data.marketingP6_process,
-                   data.marketingP7_physicalEvidence].some(v => v && v.trim()) && data.marketingStrategy
+            // Stratégie des anciennes sauvegardes
+            ...( data.marketingStrategy?.trim()
               ? [new TableRow({
                   children: [
                     createTableCell(t("commercialStrategy")),

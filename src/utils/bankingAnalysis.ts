@@ -10,7 +10,7 @@ export const DEBT_COVERAGE_THRESHOLD = 1.2;
 
 export function summarizeDebtCoverage(data: BusinessPlanData, results: OperatingResults) {
     const operatingYears = results.years.slice(data.includeYearZero ? 1 : 0);
-    const hasLoan = (data.bankLoan || data.loanAmount) > 0;
+    const hasLoan = (data.bankLoan ?? 0) > 0;
     const scheduleComplete = loanInputsComplete(data) && (!hasLoan || results.loanRepayment.some(row => row.total >= 0.0005));
     const debtYears = scheduleComplete ? results.loanRepayment.flatMap((row, index) => {
         const year = operatingYears[index];

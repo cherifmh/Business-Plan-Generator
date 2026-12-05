@@ -18,7 +18,7 @@ type Review =
   | { kind: "structured"; project: PreparedProject; version: string; pdf: boolean }
   | { kind: "pdf"; pages: PdfPage[]; candidates: PdfCandidates; warning?: string };
 
-const baseFields = ["projectTitle", "promoterName", "loanAmount", "workingCapital"];
+const baseFields = ["projectTitle", "promoterName", "bankLoan", "workingCapital"];
 const currency = new Intl.NumberFormat("fr-TN", { maximumFractionDigits: 3 });
 const selectClass = "block w-full rounded-md border bg-background px-3 py-2 text-sm";
 
@@ -37,9 +37,7 @@ export default function ProjectImportDialog({ file, onClose, onConfirm, currentP
   const [error, setError] = useState("");
   const [url, setUrl] = useState("");
   const [entries, setEntries] = useState<Record<string, PdfEntry>>({});
-  const [credit, setCredit] = useState<"loanAmount" | "bankLoan" | "">("");
   const [salaries, setSalaries] = useState<Record<number, SalaryChoice>>({});
-  const [useFileYear, setUseFileYear] = useState(false);
   const [saving, setSaving] = useState(false);
   const [savedDraft] = useState(() => {
     if (currentProject) return null;
@@ -50,7 +48,7 @@ export default function ProjectImportDialog({ file, onClose, onConfirm, currentP
   useEffect(() => {
     const controller = new AbortController();
     let objectUrl = "";
-    setReview(undefined); setError(""); setUrl(""); setCredit(""); setSalaries({}); setUseFileYear(false); setPdfModel("");
+    setReview(undefined); setError(""); setUrl(""); setSalaries({}); setPdfModel("");
     const read = async () => {
       const buffer = await file.arrayBuffer();
       const bytes = new Uint8Array(buffer);
@@ -112,8 +110,7 @@ export default function ProjectImportDialog({ file, onClose, onConfirm, currentP
     setError(""); setSaving(true);
     try {
       if (review.kind === "structured") {
-        const year = useFileYear ? Number(review.project.savedYear) : undefined;
-        onConfirm(resolveStructuredProject(review.project, credit, salaries, year));
+        onConfirm(resolveStructuredProject(review.project, salaries));
         return;
       }
       if (!pdfModel) return;
@@ -128,7 +125,6 @@ export default function ProjectImportDialog({ file, onClose, onConfirm, currentP
           throw new Error("Page source invalide pour « " + field.label + " ».");
         }
         Object.assign(data, { [field.key]: value });
-        if (field.key === "loanAmount") data.bankLoan = Number(value);
         const edited = !review.candidates[field.key]?.some((match) => match.page === entry.page && match.value === entry.value);
         source.fields[field.key] = { page: entry.page, edited };
       }
@@ -145,7 +141,7 @@ export default function ProjectImportDialog({ file, onClose, onConfirm, currentP
     setEntries((old) => ({ ...old, [key]: { ...old[key], ...change } }));
   };
   const structured = review?.kind === "structured" ? review.project : undefined;
-  const unresolved = structured && ((structured.creditConflict && !credit) || structured.report.annualSalaries.some((salary) => !salaries[salary.row]));
+  const unresolved = structured && structured.report.annualSalaries.some((salary) => !salaries[salary.row]);
   const warnings = structured ? [...structured.report.defaults, ...structured.report.reclassified, ...structured.report.ambiguous] : [];
 
   return <Dialog open onOpenChange={(open) => { if (!open && !saving) onClose(); }}>
@@ -162,13 +158,7 @@ export default function ProjectImportDialog({ file, onClose, onConfirm, currentP
           <p>{review.pdf ? localized("projectImportDialog_pdf_avec_donnees_integrees") : localized("projectImportDialog_sauvegarde_json")} {localized("projectImportDialog_version")} {review.version}</p>
           <p>{review.project.report.supplied.length} {localized("projectImportDialog_champs_reconnus")}{review.project.report.renamed.length ? " · " + review.project.report.renamed.length + " anciens libellés convertis" : ""}.</p>
         </div>
-        {structured.creditConflict && <label className="space-y-1 text-sm font-medium">{localized("projectImportDialog_quel_montant_de_credit_faut_il_retenir")}
-          <select className={selectClass} value={credit} onChange={(e) => setCredit(e.target.value as typeof credit)}>
-            <option value="">{localized("projectImportDialog_choisir_un_montant")}</option>
-            <option value="loanAmount">{localized("projectImportDialog_demande_de_credit")} {currency.format(structured.data.loanAmount)} TND</option>
-            <option value="bankLoan">{localized("projectImportDialog_plan_de_financement")} {currency.format(structured.data.bankLoan)} TND</option>
-          </select>
-        </label>}
+
         {structured.report.annualSalaries.map(({ row, amount, hasMonthly }) => <label key={row} className="space-y-1 text-sm font-medium">
           {localized("projectImportDialog_salaire_annuel_de")} {structured.data.personnel[row].position || "la ligne " + (row + 1)} · {currency.format(amount)} TND
           <select className={selectClass} value={salaries[row] || ""} onChange={(e) => setSalaries({ ...salaries, [row]: e.target.value as SalaryChoice })}>
@@ -178,10 +168,7 @@ export default function ProjectImportDialog({ file, onClose, onConfirm, currentP
             <option value="defer">{localized("projectImportDialog_saisir_le_salaire_mensuel_plus_tard_0_provisoi")}</option>
           </select>
         </label>)}
-        {structured.savedYear && !structured.report.supplied.includes("referenceYear") && <label className="flex items-center gap-2 text-sm">
-          <input type="checkbox" checked={useFileYear} onChange={(e) => setUseFileYear(e.target.checked)} />
-          {localized("projectImportDialog_utiliser")} {structured.savedYear}{localized("projectImportDialog_annee_de_l_export_comme_annee_de_reference_des")}
-        </label>}
+
         {warnings.length > 0 && <details className="text-sm"><summary className="cursor-pointer font-medium">{warnings.length} {localized("projectImportDialog_ajustements_a_verifier")}</summary><ul className="mt-2 list-disc pl-5">{warnings.map((warning, i) => <li key={i}>{fixedText(warning)}</li>)}</ul></details>}
         {structured.data.importedNumberReview?.some(issue => !issue.reviewed) && <p role="status" className="text-sm">
           {localized("projectImportDialog_certains_montants_historiques_restent_a_qualif")}

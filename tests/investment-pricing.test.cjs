@@ -26,7 +26,7 @@ const near = (actual, expected) => {
   assert.equal(typeof actual, "number");
   assert.ok(Math.abs(actual - expected) < 1e-9, `Montant attendu ${expected}, obtenu ${actual}`);
 };
-const restore = (text) => resolveStructuredProject(prepareStructuredProject(parseProjectPayload(text)), "", {});
+const restore = (text) => resolveStructuredProject(prepareStructuredProject(parseProjectPayload(text)), {});
 
 test("lignes saisies en HTVA ou TTC aux taux de 0, 7, 13 et 19 %", () => {
   for (const [mode, price, rate, quantity, expectedHT, expectedTTC] of [

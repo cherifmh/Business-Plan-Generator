@@ -16,7 +16,7 @@ export const pdfFields: PdfField[] = [
   { key: "promoterPhone", label: "Téléphone", terms: ["Téléphone"] },
   { key: "promoterEmail", label: "E-mail", terms: ["Email", "E-mail"] },
   { key: "investmentCost", label: "Coût global du projet", terms: ["Coût d'investissement", "Coût global du projet", "TOTAL DES BESOINS"], kind: "amount" },
-  { key: "loanAmount", label: "Crédit demandé", terms: ["Montant du crédit sollicité", "Crédit bancaire BTS/BCT", "Montant du crédit", "Crédit bancaire", "Crédit demandé", "Montant sollicité"], kind: "amount" },
+  { key: "bankLoan", label: "Crédit bancaire", terms: ["Montant du crédit sollicité", "Crédit bancaire BTS/BCT", "Montant du crédit", "Crédit bancaire", "Crédit demandé", "Montant sollicité"], kind: "amount" },
   { key: "workingCapital", label: "Fonds de roulement", terms: ["Fonds de roulement retenu", "Fonds de roulement", "Besoin en fonds de roulement"], kind: "amount" },
   { key: "personalContribution", label: "Apport personnel", terms: ["Apport personnel", "Autofinancement"], kind: "amount" },
   { key: "grantAmount", label: "Subventions", terms: ["Subventions", "Subvention"], kind: "amount" },

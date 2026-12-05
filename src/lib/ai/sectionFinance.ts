@@ -18,7 +18,7 @@ export function financeFacts(project: Partial<BusinessPlanData>, qualitative: bo
   const finance = calculateFinancialPlan(data);
   const salesEntered = project.products?.some(product => product.priceUnit > 0 && product.quantityAnnual > 0)
     || Object.entries(project.manualProjections ?? {}).some(([index, row]) => Number(index) >= 0 && row?.turnover !== undefined);
-  const loanDeclared = [data.loanAmount, data.bankLoan].some(amount => amount > 0);
+  const loanDeclared = (data.bankLoan ?? 0) > 0;
   if (!salesEntered && !finance.uses && !finance.resources && !loanDeclared && !data.importedNumberReview?.some(issue => !issue.reviewed)) return [];
 
   const results = calculateOperatingResults(data);
@@ -30,7 +30,6 @@ export function financeFacts(project: Partial<BusinessPlanData>, qualitative: bo
   const complete = salesEntered && years[0]?.turnover > 0 && finance.uses > 0 && debt.scheduleComplete
     && !debt.coverageIncomplete && (simplified || Number.isFinite(summary.van))
     && !incompleteFiscalProjection && !data.importedNumberReview?.some(issue => !issue.reviewed);
-  const matchingLoans = Math.abs(data.loanAmount - data.bankLoan) < 0.0005;
   const facts: Fact[] = [];
   const add = (id: string, source: string, valeur: string) => facts.push({ id, source, valeur });
   if (incompleteFiscalProjection) {
@@ -56,11 +55,9 @@ export function financeFacts(project: Partial<BusinessPlanData>, qualitative: bo
     amount("personalEquity", "Apport personnel", data.personalContribution, "Montage initial");
     amount("fundingGap", "Écart du plan de financement (ressources moins besoins)", finance.gap, "Montage initial");
   }
-  if (loanDeclared && matchingLoans) {
-    amount("requestedLoan", "Crédit demandé", data.loanAmount, "Montage initial");
-  } else if (!matchingLoans) {
-    add("fundingConflict", "Crédit demandé", "Montants contradictoires entre demande et plan de financement. À confirmer.");
-  } else {
+  if (loanDeclared) {
+    amount("requestedLoan", "Crédit bancaire du plan de financement", data.bankLoan, "Montage initial");
+  } else if (data.bankLoan === 0) {
     add("noLoan", "Crédit demandé", "Aucun crédit déclaré.");
   }
   if (!complete) {
@@ -96,7 +93,7 @@ export function financeFacts(project: Partial<BusinessPlanData>, qualitative: bo
     const irr = debt.scheduleComplete && Number.isFinite(summary.roi) ? format(summary.roi) + " %" : notComputable;
     add("irr", "TRI prévisionnel", horizon + " · " + irr);
   }
-  if (!loanDeclared && matchingLoans) return facts;
+  if (!loanDeclared) return facts;
   if (!debt.minimum) {
     add("debtUnknown", "Couverture prévisionnelle du service de la dette", notComputable + " · Échéancier à vérifier.");
     return facts;

@@ -1,5 +1,35 @@
 # Suivi de la mise à jour BTS
 
+## Simplification du financement et de la reprise · 5 décembre 2026
+
+Branche locale `main`, HEAD de départ `e4229bd`. Les fichiers documentaires non suivis présents au départ ont été conservés.
+
+| Ancienne donnée | Source active | Reprise et contrôle |
+| --- | --- | --- |
+| Demande de crédit et crédit bancaire | `bankLoan` dans le plan de financement | Le plan de financement est prioritaire, y compris à zéro. En l’absence du poste bancaire, la demande historique est reprise. Les écarts sont archivés et affichés sous le crédit à vérifier. |
+| Durée et taux dans Crédit, taux également dans les prévisions | `loanDuration` en mois et `loanInterestRate` en pourcentage, avec le crédit bancaire | Les unités sont conservées. Un taux à 0 % est valide. Une condition manquante laisse l’échéancier indisponible. |
+| Année à sélectionner dans la confirmation | `referenceYear` | L’année du dossier est prioritaire, puis la date de sauvegarde si elle est exploitable. |
+| Montant, justification et hypothèses du fonds de roulement | Montant au financement, justification et hypothèses facultatives dans Crédit | Les textes et valeurs sont conservés. L’estimation n’est retenue que par action de l’utilisateur. Les appels IA sont manuels et reçoivent les seules hypothèses disponibles, y compris zéro. |
+| Produit / description de l’offre, processus / procédé | `productsDescription`, `manufacturingProcess`, intégrés aux 7P | Deux saisies supprimées dans le détaillé. Les doublons textuels sont écartés. Les textes distincts sont réunis et signalés pour relecture, avec conservation des historiques de traduction. Prix, distribution, communication, personnel, preuves tangibles, clientèle, concurrence, implantation et règlements restent disponibles. |
+
+Les sept dimensions commerciales restent adossées aux mêmes informations métier.
+
+| Dimension | Saisie dans Marché et exploitation | Données réutilisées ou complémentaires |
+| --- | --- | --- |
+| Produit | `productsDescription` | Intègre l’ancien P1. La présentation, les noms des offres et les avantages du projet servent de contexte. |
+| Prix | `marketingP2_price` | Politique tarifaire et remises. Les prix unitaires chiffrés sont repris des prévisions. |
+| Distribution | `marketingP3_place` | Circuits et livraison. Le canal général du projet et l’implantation restent disponibles. |
+| Communication | `marketingP4_promotion` | Actions et public visé. L’ancienne stratégie générale est conservée pour lecture. |
+| Personnel | `marketingP5_people` | Relation client et qualité du service, avec les postes existants comme contexte. |
+| Processus | `manufacturingProcess` | Intègre l’ancien P6. Les modalités d’encaissement et de règlement restent dans les rubriques dédiées. |
+| Preuves tangibles | `marketingP7_physicalEvidence` | Preuves de qualité, présentation et signalétique. Le descriptif du local et les investissements restent distincts. |
+
+- **Contrôles financiers.** À données équivalentes, comparaison avec HEAD des prévisions, plans de financement et couvertures de dette sur deux scénarios. Le détaillé avec 60 000 DT conserve 5 719,438 DT d’intérêts en année 1. Le scénario succinct avec 6 000 DT à 0 % conserve 0 DT d’intérêts. Les calculs fiscaux et sociaux sont inchangés.
+- **Compatibilité et tests.** 259 tests réussis, vérification TypeScript et build de production réussis. Recettes Chrome du détaillé et du succinct en français et en arabe, fichiers Word, PDF de présentation et réimportable, JSON, analyse bancaire, récupération PDF et reprise d’un dossier divergent. Les fournisseurs IA n’ont pas été appelés.
+- **Documentation.** Les chapitres Crédit et centrale des risques, Investissements et financement, Marché et Reprise utilisent les mêmes sources bilingues en ligne et dans les deux PDF. Les captures du fonds de roulement, du crédit bancaire et des 7P ont été refaites dans les deux langues. Deux PDF A4 balisés de 24 pages ont été rendus et inspectés, avec 22 destinations internes valides dans chacun. Les téléchargements locaux correspondent aux fichiers régénérés. `AGENTS.md` rappelle la procédure de maintenance incrémentale.
+- **Relecture.** Les écarts historiques sont à relire dans Investissement et les textes réunis dans Marché. Une ancienne valeur bancaire nulle sans indicateur de provenance reste visible en cas de divergence, afin que l’utilisateur puisse vérifier son caractère intentionnel.
+- **Lint.** Les sources, les tests et le script du guide passent avec trois avertissements React existants. Le lint intégral renvoie l’erreur de syntaxe déjà enregistrée pour le fichier temporaire non suivi `.tmp-audit-post/i18n-patch.cjs`.
+
 ## Référentiel fiscal tunisien TN-2026.1 · 5 décembre 2026
 
 Branche locale `main`, HEAD de départ `9c9f22320d1e1a08b6d9c1f5654696b241f43461`. Les onze chemins documentaires non suivis signalés au départ et leurs contenus ont été préservés. Aucun commit local.

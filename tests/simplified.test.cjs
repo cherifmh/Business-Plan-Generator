@@ -22,7 +22,7 @@ const {
   simplifiedInvestments, simplifiedOperatingAccount, simplifiedThresholdWarnings, stepsForModel,
 } = bundled.exports;
 const model = "bts_simplified";
-const restore = input => resolveStructuredProject(prepareStructuredProject(parseProjectPayload(input)), "", {});
+const restore = input => resolveStructuredProject(prepareStructuredProject(parseProjectPayload(input)), {});
 const rows = data => Object.fromEntries(simplifiedOperatingAccount(data).filter(row => row.label !== "unallocated").map(row => [row.label, row]));
 const round = value => Math.round(value * 1000) / 1000;
 

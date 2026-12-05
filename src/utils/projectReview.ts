@@ -20,7 +20,7 @@ export function workingCapitalEstimate(data: BusinessPlanData) {
 
 export function reviewProject(data: BusinessPlanData) {
   const plan = calculateFinancialPlan(data);
-  const loan = data.bankLoan || data.loanAmount;
+  const loan = data.bankLoan ?? 0;
   const simplified = isSimplified(data);
   const estimate = workingCapitalEstimate(data);
   const issues: { step: number; text: string }[] = [];
@@ -28,12 +28,12 @@ export function reviewProject(data: BusinessPlanData) {
   if (!data.promoterName.trim()) add(1, "Renseigner le nom du promoteur.");
   if (!data.projectTitle.trim() || !data.projectDescription.trim()) add(3, "Préciser le titre et l’activité du projet.");
   if (!simplified && detailedCreditOutsideModel(loan)) add(4, "Vérifier le montant du crédit pour le modèle BTS supérieur à 30 000 TND.");
-  if (loan > 0 && data.loanDuration <= 0) add(4, "Renseigner une durée de crédit positive.");
-  if (data.bankLoan !== data.loanAmount) add(4, "Rapprocher le montant demandé et le crédit du plan de financement.");
+  if (loan > 0 && !(data.loanDuration > 0)) add(6, "Renseigner une durée de crédit positive.");
+  if (loan > 0 && data.loanInterestRate === undefined) add(6, "Renseigner le taux annuel du crédit.");
   if ((data.loanForEquipment ?? 0) + (data.loanForWorkingCapital ?? 0) > loan + 0.0005) add(4, "Le total des affectations dépasse le crédit demandé.");
   if ((data.loanForWorkingCapital ?? 0) > data.workingCapital + 0.0005) add(4, "La part du crédit affectée au fonds dépasse le montant retenu.");
-  if ((!simplified || loan > 0) && !data.loanPurpose.trim()) add(4, "Décrire l’utilisation du crédit.");
-  if ((!simplified || loan > 0) && !data.creditRationale?.trim()) add(simplified ? 4 : 10, "Valider le motif du recours au crédit pour la rubrique 4.");
+  if ((loan > 0) && !data.loanPurpose.trim()) add(4, "Décrire l’utilisation du crédit.");
+  if ((loan > 0) && !data.creditRationale?.trim()) add(4, "Valider le motif du recours au crédit pour la rubrique 4.");
   if (!data.workingCapitalConfirmed) add(4, data.workingCapital
     ? "Confirmer le montant de fonds de roulement proposé."
     : "Renseigner le fonds de roulement ou confirmer un montant nul.");
@@ -53,9 +53,11 @@ export function creditDocumentFields(data: BusinessPlanData, language: Language 
   const t = documentTranslator(language);
   const currency = (value: number) => localizedTnd(value, language);
   return [
-    [t("amountRequested"), currency(data.loanAmount)],
-    [t("loanDuration"), data.loanDuration + t("months")],
-    [t("annualRate"), data.loanInterestRate + " %"],
+    [t("amountRequested"), data.bankLoan === undefined ? t("toComplete") : currency(data.bankLoan)],
+    ...((data.bankLoan ?? 0) > 0 ? [
+      [t("loanDuration"), data.loanDuration === undefined ? t("toComplete") : data.loanDuration + t("months")],
+      [t("annualRate"), data.loanInterestRate === undefined ? t("toComplete") : data.loanInterestRate + " %"],
+    ] as [string, string][] : []),
     [t("loanPurpose"), data.loanPurpose || t("toComplete")],
     ...(data.loanForEquipment == null ? [] : [[t("loanForEquipment"), currency(data.loanForEquipment)] as [string, string]]),
     ...(data.loanForWorkingCapital == null ? [] : [[t("loanForWorkingCapital"), currency(data.loanForWorkingCapital)] as [string, string]]),

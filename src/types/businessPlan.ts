@@ -111,9 +111,8 @@ export interface BusinessPlanData {
   projectRentCost?: number; // Si location, coût mensuel
 
   // 4. Le crédit
-  loanAmount: number;
-  loanDuration: number;
-  loanInterestRate: number; // Taux d'intérêt annuel (ex: 10%)
+  loanDuration?: number;
+  loanInterestRate?: number; // Taux d'intérêt annuel (ex: 10%)
   loanPurpose: string; // Objet du crédit
   loanJustification: string; // Justification de crédit
 
@@ -125,6 +124,8 @@ export interface BusinessPlanData {
   workingCapitalReceivables?: number;
   workingCapitalPayables?: number;
   workingCapitalConfirmed?: boolean;
+  importedLoanAmounts?: { loanAmount: number; bankLoan: number };
+  importedMarketReview?: ("productsDescription" | "manufacturingProcess")[];
   importedNumberReview?: { source: string; field: string; value: unknown; reason: "invalide" | "ambigu" | "BFR à qualifier"; reviewed?: boolean }[];
   riskBtsAnswered?: boolean;
   riskBankAnswered?: boolean;
@@ -157,7 +158,7 @@ export interface BusinessPlanData {
   personalContribution: number;
   grantAmount: number; // Subventions
   dotation: number; // Dotation
-  bankLoan: number; // Crédits bancaires
+  bankLoan?: number; // Crédits bancaires
   otherFunding: number; // Autres financements
 
   investmentTotal: number; // Computed
@@ -169,12 +170,10 @@ export interface BusinessPlanData {
   marketingStrategy: string; // Legacy — kept for backward compat / PDF fallback
 
   // 7P Marketing Mix (structured)
-  marketingP1_product?: string;          // 1. Produit (offre, caractéristiques, différenciation)
   marketingP2_price?: string;            // 2. Prix (politique tarifaire, positionnement)
   marketingP3_place?: string;            // 3. Distribution (canaux, emplacement, couverture)
   marketingP4_promotion?: string;        // 4. Communication (pub, réseaux, bouche-à-oreille)
   marketingP5_people?: string;           // 5. Personnel (compétences, relation client)
-  marketingP6_process?: string;          // 6. Processus (parcours client, procédures)
   marketingP7_physicalEvidence?: string; // 7. Preuve Physique (espace, supports, image)
   manufacturingProcess: string;
   productsDescription: string;

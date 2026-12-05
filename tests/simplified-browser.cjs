@@ -78,9 +78,14 @@ async function openFile(page, file, replaces) {
       }
       for (const width of widths) {
         await page.setViewportSize({ width, height: 980 });
-        for (const id of [1, 5, 6, 8, 10]) {
+        for (const id of [1, 4, 5, 6, 8, 10]) {
           await go(page, id);
           await verifyWidth(page, width);
+          if (id === 4) {
+            assert.equal(await page.locator("#workingCapitalJustification").count(), 1);
+            assert.equal(await page.locator("[data-financing-credit]").count(), 0);
+          }
+          if (id === 6) assert.equal(await page.locator("[data-financing-credit] > .grid input").count(), 2);
           if ((width === 390 || width === 1440) && [1, 6, 8, 10].includes(id)) {
             await capture(page, "succinct-" + language + "-" + width + "-" + id);
           }
@@ -139,6 +144,11 @@ async function openFile(page, file, replaces) {
         for (const id of [1, 6, 8, 10]) {
           await go(page, id);
           await verifyWidth(page, width);
+          if (id === 4) {
+            assert.equal(await page.locator("#workingCapitalJustification").count(), 1);
+            assert.equal(await page.locator("[data-financing-credit]").count(), 0);
+          }
+          if (id === 6) assert.equal(await page.locator("[data-financing-credit] > .grid input").count(), 2);
         }
       }
       await page.locator(".bpg-back").click();

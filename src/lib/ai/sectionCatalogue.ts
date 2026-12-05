@@ -13,17 +13,21 @@ export const sectionCatalogue = {
     "label": "Objet du crédit",
     "instruction": "En deux phrases, indique le crédit et ses seules affectations confirmées, puis son motif s’il est documenté. Distingue prêt, coût global et apport."
   },
+  "creditRationale": {
+    "label": "Justification du crédit",
+    "instruction": "Explique brièvement pourquoi le projet sollicite le crédit bancaire du plan de financement et à quels besoins documentés il répond. Ne propose ni montant, ni durée, ni taux de remplacement."
+  },
   "workingCapitalJustification": {
     "label": "Justification du fonds de roulement",
-    "instruction": "En deux ou trois phrases, explique les dépenses avancées et délais documentés. Distingue le besoin calculé du montant confirmé au financement. Signale séparément un écart inexpliqué."
+    "instruction": "En deux ou trois phrases, explique le rôle du fonds de roulement dans la continuité de l’exploitation. Exploite uniquement les hypothèses explicites et leurs unités. Si les informations sont insuffisantes, reste qualitatif sans inventer de stock, de quantité, de délai, de mois de couverture ni de montant. Distingue le fonds retenu, le besoin calculé et la trésorerie. Signale séparément un écart inexpliqué."
   },
   "productsDescription": {
     "label": "Produits et services",
-    "instruction": "En deux phrases, décris les offres nommées telles que le client les achète et précise leurs usages."
+    "instruction": "En deux phrases, décris les offres, leurs usages et les avantages différenciants documentés."
   },
   "manufacturingProcess": {
     "label": "Fabrication ou prestation",
-    "instruction": "Présente la réalisation en trois étapes au plus, dans l’ordre. Pour un service, couvre les opérations de la commande à la livraison."
+    "instruction": "Présente la réalisation en trois étapes au plus, dans l’ordre. Couvre le parcours client de la commande au suivi ainsi que les opérations documentées."
   },
   "targetAudience": {
     "label": "Clientèle cible",
@@ -32,10 +36,6 @@ export const sectionCatalogue = {
   "marketStudy": {
     "label": "Marché et concurrence",
     "instruction": "En trois phrases, distingue constat local étayé, alternative concurrente et positionnement. Relie toute mesure à sa source datée."
-  },
-  "marketingP1_product": {
-    "label": "P1 • Produit",
-    "instruction": "En une ou deux phrases, relie un avantage différenciant documenté au besoin client."
   },
   "marketingP2_price": {
     "label": "P2 • Prix",
@@ -52,10 +52,6 @@ export const sectionCatalogue = {
   "marketingP5_people": {
     "label": "P5 • Personnel",
     "instruction": "Associe brièvement les rôles en contact avec le client à leurs compétences documentées."
-  },
-  "marketingP6_process": {
-    "label": "P6 • Parcours du client",
-    "instruction": "En deux phrases, décris les échanges et l’accompagnement vécus par le client de la commande au suivi."
   },
   "marketingP7_physicalEvidence": {
     "label": "P7 • Éléments de réassurance",
