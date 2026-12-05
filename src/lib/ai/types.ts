@@ -5,11 +5,7 @@ export interface AIProvider {
     init: (progressCallback?: (data: Record<string, unknown>) => void) => Promise<void>;
     generate: (
         prompt: string,
-        options?: {
-            maxTokens?: number;
-            temperature?: number;
-            systemInstruction?: string;
-        }
+        options?: GenerationOptions
     ) => Promise<string>;
     release?: () => Promise<void>;
 }
@@ -20,5 +16,12 @@ export interface GenerationOptions {
     maxTokens?: number;
     temperature?: number;
     systemInstruction?: string;
+    responseFormat?: "json";
+}
+
+export class DraftFormatError extends Error {
+    constructor(message = "La réponse du service est illisible. Vous pouvez réessayer.") {
+        super(message);
+    }
 }
 

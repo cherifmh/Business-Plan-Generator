@@ -1,5 +1,5 @@
-import { AIProvider } from './types';
-import { GoogleGenerativeAI, GenerativeModel } from "@google/generative-ai";
+import { DraftFormatError, type AIProvider, type GenerationOptions } from './types';
+import { FinishReason, GoogleGenerativeAI, GenerativeModel } from "@google/generative-ai";
 
 // Cache for models per API key (session-level cache)
 const modelsCache: Map<string, { models: string[], timestamp: number }> = new Map();
@@ -128,7 +128,7 @@ export class GeminiProvider implements AIProvider {
         return this.currentModelName;
     }
 
-    async generate(prompt: string, options: { maxTokens?: number, temperature?: number, systemInstruction?: string } = {}): Promise<string> {
+    async generate(prompt: string, options: GenerationOptions = {}): Promise<string> {
         if (!this.genAI) {
             await this.init();
         }
@@ -137,10 +137,17 @@ export class GeminiProvider implements AIProvider {
             const model = this.genAI.getGenerativeModel({
                 model: this.currentModelName,
                 systemInstruction: options.systemInstruction,
-                generationConfig: { temperature: options.temperature, maxOutputTokens: options.maxTokens },
+                generationConfig: {
+                    temperature: options.temperature,
+                    maxOutputTokens: options.maxTokens,
+                    ...(options.responseFormat === "json" && { responseMimeType: "application/json" }),
+                },
             });
             const result = await model.generateContent(prompt);
             const response = result.response;
+            if (options.responseFormat === "json" && response.candidates?.[0]?.finishReason === FinishReason.MAX_TOKENS) {
+                throw new DraftFormatError();
+            }
             const text = response.text();
 
             if (!text || text.trim() === "") {
@@ -150,6 +157,7 @@ export class GeminiProvider implements AIProvider {
             return text;
 
         } catch (error) {
+            if (error instanceof DraftFormatError) throw error;
             console.error("Gemini Generation Error:");
             const msg = error instanceof Error ? error.message : "Erreur inconnue";
 

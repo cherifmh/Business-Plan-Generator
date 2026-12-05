@@ -7,7 +7,7 @@ import { Textarea } from "@/components/ui/textarea";
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import type { BusinessPlanData } from "@/types/businessPlan";
 import { aiManager, grantAIConsent, hasAIConsent } from "@/lib/ai/manager";
-import { draftSettings, isSection, makePrompt, prepareDraft, readDraft, sectionUsesDraftNotes, type DraftRequest, type DraftResult, type Intent } from "@/lib/ai/sectionDraft";
+import { draftSettings, isSection, prepareDraft, requestDraft, sectionUsesDraftNotes, type DraftRequest, type DraftResult, type Intent } from "@/lib/ai/sectionDraft";
 import { useFixedText, useLanguage, useMessages } from "@/i18n/languageContext";
 import type { Language } from "@/i18n/language";
 import type { AcceptedTranslation } from "@/i18n/projectText";
@@ -39,11 +39,9 @@ function proposalKey(item: Review, model: string | undefined) {
 
 async function generateProposal(item: Review, key: string) {
   try {
-    const { prompt, systemInstruction } = makePrompt(item.request);
-    const raw = await aiManager.generateSection(prompt, {
-      provider: item.provider, purpose: "section", ...draftSettings(item.request), systemInstruction,
-    });
-    const result = readDraft(raw, item.request);
+    const result = await requestDraft(item.request, (prompt, options) => aiManager.generateSection(prompt, {
+      ...options, provider: item.provider, purpose: "section",
+    }));
     const model = aiManager.getProviderId() === item.provider ? aiManager.getDraftModel() : undefined;
     if (model) {
       if (proposals.size >= 24) proposals.delete(proposals.keys().next().value);

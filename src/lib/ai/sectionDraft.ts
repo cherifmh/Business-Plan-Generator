@@ -2,6 +2,7 @@ import { studyModel } from "@/data/projectModel";
 import type { BusinessPlanData, StudyModel } from "@/types/businessPlan";
 import { commonInstruction, sectionCatalogue, type SectionId } from "./sectionCatalogue";
 import { financeFacts, format, money, type Fact } from "./sectionFinance";
+import { DraftFormatError, type GenerationOptions } from "./types";
 
 type Project = Partial<BusinessPlanData>;
 import { normalizeDecimalDigits, projectLanguage, type Language } from "../../i18n/language";
@@ -238,6 +239,22 @@ export function draftSettings(request: DraftRequest) {
   const draftSize = request.faits.find(fact => fact.id === "brouillon")?.valeur.length ?? 0;
   const maxTokens = request.champ === "conclusion" && request.mode !== "traduire" ? target : Math.min(4200, Math.max(target, Math.ceil(draftSize / 2) + 160));
   return { temperature: 0.15, maxTokens };
+}
+
+export async function requestDraft(request: DraftRequest, generate: (prompt: string, options: GenerationOptions) => Promise<string>) {
+  const { prompt, systemInstruction } = makePrompt(request);
+  const options = { ...draftSettings(request), systemInstruction, responseFormat: "json" } as const;
+  try {
+    return readDraft(await generate(prompt, options), request);
+  } catch (error) {
+    if (!(error instanceof DraftFormatError)) throw error;
+  }
+  const raw = await generate(prompt, {
+    ...options,
+    maxTokens: Math.min(4200, Math.max(options.maxTokens * 2, 2048)),
+    systemInstruction: `${systemInstruction}\nRenvoie uniquement l’objet JSON complet, avec les quatre clés demandées, sans préambule ni bloc Markdown.`,
+  });
+  return readDraft(raw, request);
 }
 
 // Le signe, les millimes, l’unité et la période appartiennent à la référence.
@@ -548,13 +565,22 @@ function assertFinancialRoles(text: string, cited: Fact[], field: SectionId) {
 }
 
 export function readDraft(raw: string, request: DraftRequest): DraftResult {
+  const answer = raw.trim().replace(/^<think>[\s\S]*?<\/think>\s*/iu, "");
+  const fenced = answer.match(/^\x60{3}(?:json)?\s*([\s\S]*?)\s*\x60{3}$/iu);
   let result: DraftResult;
-  try { result = JSON.parse(raw.trim().replace(/^\x60{3}(?:json)?\s*|\s*\x60{3}$/gi, "")); } catch { throw new Error("La réponse du service est illisible. Vous pouvez réessayer."); }
+  try {
+    result = JSON.parse(fenced?.[1] ?? answer);
+  } catch {
+    throw new DraftFormatError();
+  }
   const facts = new Map(request.faits.map(f => [f.id, f]));
+  const invalidFormat = "La réponse comporte des références ou un format invérifiables. Demandez une nouvelle proposition.";
   if (!result || !["proposition", "a_completer", "conflit"].includes(result.statut) ||
-    typeof result.texte !== "string" || typeof result.question !== "string" || !Array.isArray(result.faitsUtilises) ||
-    !result.faitsUtilises.every(id => typeof id === "string" && facts.has(id)) || (result.question.match(/[?؟]/g) || []).length > 1) {
-    throw new Error("La réponse comporte des références ou un format invérifiables. Demandez une nouvelle proposition.");
+    typeof result.texte !== "string" || typeof result.question !== "string" || !Array.isArray(result.faitsUtilises)) {
+    throw new DraftFormatError(invalidFormat);
+  }
+  if (!result.faitsUtilises.every(id => typeof id === "string" && facts.has(id)) || (result.question.match(/[?؟]/g) || []).length > 1) {
+    throw new Error(invalidFormat);
   }
   const cited = result.faitsUtilises.map(id => facts.get(id).valeur);
   if (result.statut === "proposition" && (!result.texte.trim() || /[?؟]/u.test(result.texte) || !cited.length ||

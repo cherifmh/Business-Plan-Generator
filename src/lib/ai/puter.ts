@@ -1,7 +1,7 @@
-import type { AIProvider, GenerationOptions } from "./types";
+import { DraftFormatError, type AIProvider, type GenerationOptions } from "./types";
 
 type ChatMessage = { role: "system" | "user"; content: string };
-type ChatResponse = string | { message?: { content?: string }; content?: string; model?: string };
+type ChatResponse = string | { message?: { content?: string }; content?: string; model?: string; finish_reason?: string };
 type Puter = { ai: { chat: (messages: ChatMessage[], options: { temperature?: number; max_tokens?: number; normalize: boolean }) => Promise<ChatResponse> } };
 const sdk = () => (window as Window & { puter?: Puter }).puter;
 
@@ -43,6 +43,9 @@ export class PuterProvider implements AIProvider {
         if (options.systemInstruction) messages.push({ role: "system", content: options.systemInstruction });
         messages.push({ role: "user", content: prompt });
         const result = await sdk().ai.chat(messages, { temperature: options.temperature, max_tokens: options.maxTokens, normalize: true });
+        if (options.responseFormat === "json" && typeof result === "object" && result?.finish_reason === "length") {
+            throw new DraftFormatError();
+        }
         this.model = typeof result === "object" ? result.model : undefined;
         const content = typeof result === "string" ? result : result?.message?.content || result?.content;
         if (typeof content !== "string" || !content.trim()) throw new Error("Puter a retourné une réponse vide.");

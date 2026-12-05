@@ -1,4 +1,4 @@
-import { AIProvider } from './types';
+import { DraftFormatError, type AIProvider, type GenerationOptions } from './types';
 
 /**
  * Catalogue des modèles conversationnels Groq — SOURCE UNIQUE.
@@ -161,7 +161,7 @@ export class GroqProvider implements AIProvider {
         );
     }
 
-    async generate(prompt: string, options: { maxTokens?: number, temperature?: number, systemInstruction?: string, retries?: number } = {}): Promise<string> {
+    async generate(prompt: string, options: GenerationOptions & { retries?: number } = {}): Promise<string> {
         if (!this.apiKey) {
             await this.init();
         }
@@ -184,12 +184,15 @@ export class GroqProvider implements AIProvider {
 
         for (let attempt = 1; attempt <= maxAttempts; attempt++) {
             const modelToUse = autoSelect ? await this.getBestAvailableModel() : this.selectedModel;
+            const json = options.responseFormat === "json";
 
             const body = {
                 model: modelToUse,
                 messages,
                 temperature: options.temperature ?? 0.7,
-                max_tokens: options.maxTokens ?? 1000
+                max_tokens: options.maxTokens ?? 1000,
+                ...(json && !modelToUse.startsWith("groq/compound") && { response_format: { type: "json_object" } }),
+                ...(json && modelToUse.startsWith("openai/gpt-oss-") && { reasoning_effort: "low" }),
             };
 
             let response: Response;
@@ -210,8 +213,10 @@ export class GroqProvider implements AIProvider {
 
             if (response.ok) {
                 const data = await response.json();
-                const content: string = data?.choices?.[0]?.message?.content || "";
-                if (content.trim() !== "") {
+                const choice = data?.choices?.[0];
+                if (json && choice?.finish_reason === "length") throw new DraftFormatError();
+                const content = choice?.message?.content;
+                if (typeof content === "string" && content.trim()) {
                     this.lastModel = String(data.model || modelToUse);
                     return content;
                 }
@@ -228,6 +233,7 @@ export class GroqProvider implements AIProvider {
             const status = response.status;
             const errCode = String(errorData?.error?.code ?? "");
             const errMsg: string = errorData?.error?.message || response.statusText || "";
+            if (json && status === 400 && errCode === "json_validate_failed") throw new DraftFormatError();
             console.error(`[Groq] Erreur ${status} sur ${modelToUse}:`);
 
             // 1. Clé invalide : ni repli ni nouvel essai, le message doit être clair.

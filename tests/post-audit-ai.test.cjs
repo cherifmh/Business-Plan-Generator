@@ -11,9 +11,41 @@ const { outputFiles: [bundle] } = buildSync({
 });
 const compiled = { exports: {} };
 new Function("module", "require", bundle.text)(compiled, require);
-const { sectionCatalogue, prepareDraft, readDraft, makePrompt, draftSettings, demoData, initialData } = compiled.exports;
+const { sectionCatalogue, prepareDraft, readDraft, requestDraft, makePrompt, draftSettings, demoData, initialData } = compiled.exports;
 const proposal = (texte, faitsUtilises = ["brouillon"]) =>
   JSON.stringify({ statut: "proposition", texte, faitsUtilises, question: "" });
+
+test("La reformulation est relancée après une réponse tronquée et accepte un JSON encadré", async () => {
+  const { request } = prepareDraft("projectDescription", "reformuler", "L’atelier fabrique du mobilier.", {});
+  const calls = [];
+  const texte = "L’atelier est spécialisé dans la fabrication de mobilier.";
+  const result = await requestDraft(request, async (prompt, options) => {
+    calls.push({ prompt, options });
+    return calls.length === 1 ? '{"statut":"proposition","texte":"' : `<think>Format à respecter.</think>\n\`\`\`json\n${proposal(texte)}\n\`\`\``;
+  });
+  assert.equal(result.texte, texte);
+  assert.equal(calls.length, 2);
+  assert.equal(calls[0].prompt, calls[1].prompt);
+  assert.equal(calls[0].options.responseFormat, "json");
+  assert.ok(calls[1].options.maxTokens > calls[0].options.maxTokens);
+});
+
+test("La proposition refuse les chiffres inventés et limite les erreurs de format à deux appels", async () => {
+  const { request } = prepareDraft("projectDescription", "proposer", "", { projectLocation: "Sfax", products: [{ name: "Mobilier" }] });
+  let calls = 0;
+  await assert.rejects(requestDraft(request, async () => {
+    calls++;
+    return proposal("L’atelier produit 400 meubles à Sfax.", ["place"]);
+  }), /Un chiffre/);
+  assert.equal(calls, 1);
+
+  calls = 0;
+  await assert.rejects(requestDraft(request, async () => {
+    calls++;
+    return "Une proposition sans JSON.";
+  }), /illisible/);
+  assert.equal(calls, 2);
+});
 
 test("I01 : rejeter les trois salariés et l’octroi bancaire inventés", () => {
   const { request } = prepareDraft("conclusion", "reformuler", "L’atelier fabrique du mobilier.", {});
