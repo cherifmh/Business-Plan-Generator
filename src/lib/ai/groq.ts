@@ -12,7 +12,7 @@ const base = "https://api.groq.com/openai/v1";
 export class GroqProvider implements AIProvider {
     id = "groq" as const;
     name = "Groq (Expert Rapide)";
-    private apiKey = import.meta.env?.VITE_GROQ_API_KEY || localStorage.getItem("GROQ_API_KEY") || "";
+    private apiKey = localStorage.getItem("GROQ_API_KEY") || "";
     private lastModel?: string;
     private selectedModel = localStorage.getItem("GROQ_MODEL") || "auto";
     private catalog?: { key: string; expires: number; models: string[] };
@@ -67,7 +67,9 @@ export class GroqProvider implements AIProvider {
         try {
             const model = await this.selectModel(key, selected, signal);
             if (key !== this.apiKey || selected !== this.selectedModel) throw new AIError("changed");
-            const messages = [
+            const qwen = model.startsWith("qwen/");
+            // The Qwen route recommends user-only instructions and defaults to instruct mode.
+            const messages = qwen ? [{ role: "user", content: [options.systemInstruction, prompt].filter(Boolean).join("\n\n") }] : [
                 ...(options.systemInstruction ? [{ role: "system", content: options.systemInstruction }] : []),
                 { role: "user", content: prompt },
             ];
@@ -79,8 +81,8 @@ export class GroqProvider implements AIProvider {
                     model, messages, temperature: options.temperature ?? 0.3,
                     max_completion_tokens: options.maxTokens ?? 1000,
                     ...(options.responseFormat === "json" && { response_format: { type: "json_object" } }),
-                    reasoning_effort: model.startsWith("openai/gpt-oss-") ? "low" : "none",
-                    ...(model.startsWith("qwen/") && { reasoning_format: "hidden" }),
+                    ...(model.startsWith("openai/gpt-oss-") && { reasoning_effort: "low" }),
+                    ...(qwen && options.responseFormat === "json" && { reasoning_format: "hidden" }),
                 }),
             });
             const data = await response.json().catch(() => ({}));

@@ -13,9 +13,8 @@ export type Intent = "proposer" | "reformuler" | "traduire";
 export type { Fact } from "./sectionFinance";
 export interface DraftRequest { champ: SectionId; mode: Intent; faits: Fact[]; modele?: StudyModel; langue?: Language; langueQuestion?: Language }
 export interface DraftResult {
-  statut: "proposition" | "a_completer" | "conflit";
+  statut: "proposition" | "a_completer";
   texte: string;
-  faitsUtilises: string[];
   question: string;
   pointsAVerifier?: string[];
 }
@@ -200,7 +199,7 @@ const shortInstructions: Partial<Record<SectionId, string>> = {
 export function makePrompt(request: DraftRequest) {
   const { champ, mode, faits } = request;
   const details = [
-    "Dans faits, chaque identifiant donne [source, valeur].",
+    "Le contexte contient des couples [source, valeur].",
     request.langue === "ar" ? "Texte exclusivement en arabe standard moderne, administratif tunisien. Chiffres 0–9, calendrier inchangé." : "Texte exclusivement en français professionnel naturel.",
   ];
   if (request.mode !== "traduire" && request.modele === "bts_simplified") {
@@ -213,16 +212,16 @@ export function makePrompt(request: DraftRequest) {
       : "Garde les faits et les chiffres du brouillon, avec leurs signes et réserves. Signale les contradictions.");
   }
   if (mode !== "traduire" && (champ === "conclusion" || champ === "editorAdvice")) {
-    details.push("Dans texte, sépare les paragraphes par une ligne vide (\\n\\n dans le JSON). N’ajoute ni titre, ni liste, ni numérotation.");
+    details.push("Sépare les paragraphes par une ligne vide. N’ajoute ni titre, ni liste, ni numérotation.");
   }
   if (champ === "editorAdvice" && mode !== "traduire") {
-    details.push("Si une donnée essentielle manque, présente un avis réservé avec les faits disponibles. Pour chaque indicateur cité, garde sa valeur, son unité et son exercice ensemble, et cite son identifiant. Quand la demande de crédit n’est pas renseignée, signale ce point dans l’appréciation de faisabilité.");
+    details.push("Si une donnée essentielle manque, présente un avis réservé. Donne chaque indicateur utile avec sa valeur, son unité et son exercice. Si la demande de crédit est inconnue, précise-le dans l’appréciation de faisabilité.");
   } else if (champ !== "conclusion" || mode === "traduire") {
-    details.push("Pour chaque nombre, conserve la valeur exacte, le signe, l’unité et l’exercice, et cite son identifiant.");
+    details.push("Pour chaque nombre, conserve la valeur exacte, le signe, l’unité et l’exercice.");
   }
-  details.push("En cas de contradiction à résoudre, utilise conflit. Si aucune rédaction honnête n’est possible avec les faits disponibles, utilise a_completer.");
+  details.push("Si une contradiction empêche de rédiger ou si aucun texte fiable n’est possible, réponds par une seule question de clarification.");
   const section = mode === "traduire"
-    ? "Traduis fidèlement le texte original sans enrichissement ni reformulation libre. Garde les noms propres, les faits, les montants, les unités, les périodes et les réserves. Signale toute ambiguïté dans la question séparée et cite brouillon."
+    ? "Traduis fidèlement le brouillon sans enrichissement. Garde les noms propres, les faits, les montants, les unités, les périodes et les réserves."
     : (request.modele === "bts_simplified" && shortInstructions[champ]) || sectionCatalogue[champ].instruction;
   if (request.langue === "ar" && mode !== "traduire") {
     if (champ === "conclusion") details.push("اكتب باسم الباعث بصيغة المتكلم الجمع (نسعى، نطمح، مشروعنا)، دون إلزام بذكر نحن. لا تذكر أي أرقام أو مقادير حتى بالحروف، ولا تقدّم رأياً بنكياً أو ضماناً.");
@@ -231,7 +230,7 @@ export function makePrompt(request: DraftRequest) {
     if (champ === "loanPurpose") details.push("ميّز بين المساهمة الشخصية للباعث والقرض المطلوب وكلفة المشروع.");
   }
   const systemInstruction = [commonInstruction, section, ...details].join("\n");
-  const compactFacts = Object.fromEntries(faits.map(fact => [fact.id, [fact.source, fact.valeur]]));
+  const compactFacts = faits.map(fact => [fact.source, fact.valeur]);
   return { prompt: JSON.stringify({ mode, ...(request.modele === "bts_simplified" ? { modele: request.modele } : {}), faits: compactFacts }), systemInstruction };
 }
 
@@ -249,28 +248,23 @@ export function draftSettings(request: DraftRequest) {
   return { temperature: 0.15, maxTokens };
 }
 
-class DraftValidationError extends AIError {
+export class DraftValidationError extends AIError {
+  proposal?: string;
   constructor(message: string) { super("validation", message); }
 }
 
 export async function requestDraft(request: DraftRequest, generate: (prompt: string, options: GenerationOptions) => Promise<string>) {
   const { prompt, systemInstruction } = makePrompt(request);
-  const options = { ...draftSettings(request), systemInstruction, responseFormat: "json" } as const;
+  const options = { ...draftSettings(request), systemInstruction };
   try {
     return readDraft(await generate(prompt, options), request);
   } catch (error) {
     const truncated = error instanceof AIError && error.code === "truncated";
-    const formatError = error instanceof DraftFormatError || error instanceof AIError && error.code === "format";
-    if (!truncated && !formatError && !(error instanceof DraftValidationError)) throw error;
-    const correction = truncated
-      ? "Rédige plus court et termine l’objet JSON."
-      : formatError
-      ? "Renvoie uniquement l’objet JSON complet, avec les quatre clés demandées, sans préambule ni bloc Markdown."
-      : `Rédige une nouvelle réponse complète à partir des faits transmis. Motif du rejet de la réponse précédente : ${error.message}`;
+    if (!truncated) throw error;
     const raw = await generate(prompt, {
       ...options,
-      maxTokens: truncated ? Math.min(4200, Math.ceil(options.maxTokens * 1.5)) : options.maxTokens,
-      systemInstruction: `${systemInstruction}\n${correction}`,
+      maxTokens: Math.min(4200, Math.ceil(options.maxTokens * 1.5)),
+      systemInstruction: `${systemInstruction}\nDonne une version complète et concise.`,
     });
     return readDraft(raw, request);
   }
@@ -472,17 +466,36 @@ function assertAdviceNumbers(text: string, cited: Fact[], points: string[], simp
   const sentences = normalizeDecimalDigits(text).split(/\n+|[;؛!?؟]|\.(?!\d|ت)/u);
   for (const sentence of sentences) {
     const periodsInSentence = measurementPeriods(sentence);
+    if (Array.from(sentence.matchAll(periodExpression)).length > 1 && new Set(periodsInSentence).size > 1 &&
+      numericTokens(sentence.replace(periodExpression, "")).length > 1 && adviceMetrics.some(metric => metric.roles.test(sentence))) {
+      const segments = sentence.split(/\s+(?:et(?:,\s*|\s+)|و(?=\p{L}))/iu);
+      if (segments.length < 2 || segments.some(segment => measurementPeriods(segment).length !== 1 ||
+        !adviceMetrics.some(metric => metric.roles.test(segment)) || !numericTokens(segment.replace(periodExpression, "")).length)) {
+        throw new DraftValidationError("Associez chaque valeur à son exercice dans une phrase séparée. Votre texte est conservé.");
+      }
+      for (const segment of segments) assertSentenceMeasurements(segment, measurementPeriods(segment), cited, points, simplified);
+      continue;
+    }
     const defaultPeriod = periodsInSentence.length === 1 ? periodsInSentence : [];
     assertSentenceMeasurements(sentence, defaultPeriod, cited, points, simplified);
   }
 }
 
 function assertSentenceMeasurements(sentence: string, defaultPeriod: string[], cited: Fact[], points: string[], simplified: boolean) {
-  for (const clause of clauses(sentence)) {
-    const matches = adviceMetrics.filter(metric => (simplified || !metric.ids.includes("operatingCosts")) && metric.roles.test(clause));
+  const metricsFor = (clause: string) => adviceMetrics.filter(metric => (simplified || !metric.ids.includes("operatingCosts")) && metric.roles.test(clause));
+  const measurementClauses = clauses(sentence).flatMap(clause => {
+    const joined = clause.split(/\s+(?:et\s+|و(?=\p{L}))/iu);
+    return joined.length > 1 && joined.every(part => metricsFor(part).length === 1 && numericTokens(part.replace(periodExpression, "")).length)
+      ? joined : [clause];
+  });
+  for (const clause of measurementClauses) {
+    const matches = metricsFor(clause);
     const values = numericTokens(clause.replace(periodExpression, ""));
     if (!values.length || !matches.length) continue;
     if (matches.length > 1) {
+      if (values.length > 1) {
+        throw new DraftValidationError("Associez chaque valeur à son indicateur dans une phrase séparée. Votre texte est conservé.");
+      }
       if (!points.includes("Vérifiez l’association entre chaque mesure et son indicateur.")) {
         points.push("Vérifiez l’association entre chaque mesure et son indicateur.");
       }
@@ -533,7 +546,7 @@ function assertEditorAdvice(text: string, facts: Fact[], cited: Fact[], simplifi
   }
   const shortfalls = facts.filter(fact => fact.id.startsWith("debtShortfall"));
   const majorRisk = shortfalls.length || facts.some(fact => fact.id === "persistentLoss"
-    || fact.id === "fundingGap" && Math.abs(Number(numericTokens(fact.valeur)[0]?.replace("tnd", ""))) >= 0.001);
+    || fact.id === "fundingGap" && Number(numericTokens(fact.valeur)[0]?.replace("tnd", "")) <= -0.001);
   if (majorRisk && verdict === "positive") {
     throw new DraftValidationError("Une insuffisance financière démontrée exige un avis qui la prenne en compte. Votre texte est conservé.");
   }
@@ -587,56 +600,70 @@ function assertFinancialRoles(text: string, cited: Fact[], field: SectionId) {
   }
 }
 
-export function readDraft(raw: string, request: DraftRequest): DraftResult {
+function extractWriting(raw: string) {
   const answer = raw.trim().replace(/^<think>[\s\S]*?<\/think>\s*/iu, "");
-  const fenced = answer.match(/^\x60{3}(?:json)?\s*([\s\S]*?)\s*\x60{3}$/iu);
-  let result: DraftResult;
+  const fenced = answer.match(/^\x60{3}(?:json|text|plaintext|markdown|md)?[ \t]*\r?\n([\s\S]*?)\s*\x60{3}$/iu);
+  const content = (fenced?.[1] ?? answer).trim().replace(/\r\n?/g, "\n");
+  if (!content) throw new AIError("empty");
+  if (!/^(?:\{|\[)/u.test(content)) {
+    if (content.startsWith("<think>") || content.startsWith("\x60\x60\x60")) throw new DraftFormatError();
+    const onlyQuestion = !content.includes("\n") && content.length <= 300 && /^[^.!؟?]+[؟?]$/u.test(content);
+    return onlyQuestion ? { texte: "", question: content } : { texte: content, question: "" };
+  }
+  // Keep older provider envelopes readable. Their metadata is not evidence.
+  let legacy: { texte?: unknown; text?: unknown; question?: unknown; statut?: unknown };
+  try { legacy = JSON.parse(content); } catch { throw new DraftFormatError(); }
+  const text = legacy?.texte ?? legacy?.text;
+  const texte = typeof text === "string" ? text.trim() : "";
+  const question = typeof legacy?.question === "string" ? legacy.question.trim() : "";
+  if (legacy?.statut === "conflit" || legacy?.statut === "a_completer") {
+    if (!question) throw new DraftFormatError();
+    return { texte: "", question };
+  }
+  if (!texte && !question) throw new DraftFormatError();
+  return { texte, question };
+}
+
+export function readDraft(raw: string, request: DraftRequest): DraftResult {
+  const { texte, question } = extractWriting(raw);
   try {
-    result = JSON.parse(fenced?.[1] ?? answer);
-  } catch {
-    throw new DraftFormatError();
-  }
-  const facts = new Map(request.faits.map(f => [f.id, f]));
-  const invalidFormat = "La réponse comporte des références ou un format invérifiables. Demandez une nouvelle proposition.";
-  if (!result || !["proposition", "a_completer", "conflit"].includes(result.statut) ||
-    typeof result.texte !== "string" || typeof result.question !== "string" || !Array.isArray(result.faitsUtilises)) {
-    throw new DraftFormatError(invalidFormat);
-  }
-  if (!result.faitsUtilises.every(id => typeof id === "string" && facts.has(id)) || (result.question.match(/[?؟]/g) || []).length > 1) {
-    throw new DraftValidationError(invalidFormat);
-  }
-  const cited = result.faitsUtilises.map(id => facts.get(id).valeur);
-  if (result.statut === "proposition" && (!result.texte.trim() || /[?؟]/u.test(result.texte) || !cited.length ||
-    (request.mode !== "proposer" && !result.faitsUtilises.includes("brouillon")))) throw new DraftValidationError("La proposition ne cite pas une source suffisante.");
-  if (result.statut !== "proposition" && (!result.question.trim() || result.texte.trim())) throw new DraftValidationError("Le service doit préciser la question à résoudre.");
-  const allowedNumbers = new Set(cited.flatMap(numericTokens));
-  if ([result.texte, result.question].some(text => numericTokens(text).some(token => !allowedNumbers.has(token)))) {
-    throw new DraftValidationError("Un chiffre, une unité ou une période diffère des sources citées. La proposition doit être revue.");
-  }
-  if (result.statut === "proposition" && textUsesOtherLanguage(result.texte, projectLanguage(request.langue))) {
-    throw new DraftValidationError("La réponse ne correspond pas à la langue demandée.");
-  }
-  if (request.mode !== "proposer" && result.statut === "proposition") {
-    const original = facts.get("brouillon")?.valeur || "";
-    for (const marker of [negation, reservation]) {
-      if ((original.match(marker)?.length ?? 0) > (result.texte.match(marker)?.length ?? 0)) {
-        throw new DraftValidationError("La reformulation semble omettre une négation ou une réserve. Votre texte est conservé.");
+    const facts = request.faits;
+    const allowedNumbers = new Set(facts.flatMap(fact => numericTokens(fact.valeur)));
+    const measurements = numericTokens(texte);
+    if ([...measurements, ...numericTokens(question)].some(token => !allowedNumbers.has(token))) {
+      throw new DraftValidationError("Un chiffre, une unité ou une période diffère des données transmises. La proposition doit être revue.");
+    }
+    if (!texte) return { statut: "a_completer", texte: "", question };
+    if (textUsesOtherLanguage(texte, projectLanguage(request.langue))) {
+      throw new DraftValidationError("La réponse ne correspond pas à la langue demandée.");
+    }
+    if (request.mode !== "proposer") {
+      const original = facts.find(fact => fact.id === "brouillon")?.valeur || "";
+      for (const marker of [negation, reservation]) {
+        if ((original.match(marker)?.length ?? 0) > (texte.match(marker)?.length ?? 0)) {
+          throw new DraftValidationError("La reformulation semble omettre une négation ou une réserve. Votre texte est conservé.");
+        }
+      }
+      const proposed = new Set(measurements);
+      if ((request.champ !== "conclusion" || request.mode === "traduire") && numericTokens(original).some(token => !proposed.has(token))) {
+        throw new DraftValidationError("La reformulation omet une donnée chiffrée du brouillon.");
       }
     }
-    const proposed = new Set(numericTokens(result.texte));
-    if ((request.champ !== "conclusion" || request.mode === "traduire") && numericTokens(original).some(token => !proposed.has(token))) throw new DraftValidationError("La reformulation omet une donnée chiffrée du brouillon.");
-  }
-  let pointsAVerifier: string[] | undefined;
-  if (result.statut === "proposition") {
-    const citedFacts = result.faitsUtilises.map(id => facts.get(id));
-    assertSensitiveClaims(result.texte, citedFacts, request.champ);
-    assertFinancialRoles(result.texte, request.faits, request.champ);
+    assertSensitiveClaims(texte, facts, request.champ);
+    assertFinancialRoles(texte, facts, request.champ);
+    let pointsAVerifier: string[] | undefined;
     if (request.mode === "traduire") pointsAVerifier = ["Vérifiez les noms propres, les faits et les réserves avant d’accepter la traduction."];
-    if (request.mode !== "traduire" && request.champ === "conclusion") {
-      assertConclusion(result.texte, citedFacts, projectLanguage(request.langue), request.modele === "bts_simplified");
+    else if (request.champ === "conclusion") {
+      assertConclusion(texte, facts, projectLanguage(request.langue), request.modele === "bts_simplified");
       pointsAVerifier = ["Vérifiez que la conclusion reprend les faits et réserves du dossier dans la voix du promoteur. " + disclaimer];
+    } else if (request.champ === "editorAdvice") {
+      pointsAVerifier = assertEditorAdvice(texte, facts, facts, request.modele === "bts_simplified");
+    } else if (measurements.length) {
+      pointsAVerifier = ["Rapprochez les chiffres, leur objet et leurs unités des données transmises."];
     }
-    if (request.mode !== "traduire" && request.champ === "editorAdvice") pointsAVerifier = assertEditorAdvice(result.texte, request.faits, citedFacts, request.modele === "bts_simplified");
+    return { statut: "proposition", texte, question, pointsAVerifier };
+  } catch (error) {
+    if (error instanceof DraftValidationError && texte) error.proposal = texte;
+    throw error;
   }
-  return { statut: result.statut, faitsUtilises: result.faitsUtilises, texte: result.texte.trim(), question: result.question.trim(), pointsAVerifier };
 }

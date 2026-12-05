@@ -27,66 +27,57 @@ test("La reformulation est relancée après une troncature signalée et accepte 
   assert.equal(result.texte, texte);
   assert.equal(calls.length, 2);
   assert.equal(calls[0].prompt, calls[1].prompt);
-  assert.equal(calls[0].options.responseFormat, "json");
+  assert.equal(calls[0].options.responseFormat, undefined);
   assert.ok(calls[1].options.maxTokens > calls[0].options.maxTokens);
 });
 
-test("Un JSON invalide bénéficie d’une correction sans augmentation du budget ni reconstruction", async () => {
+test("Un JSON invalide reste rejeté sans nouvel appel ni reconstruction", async () => {
   const { request } = prepareDraft("projectDescription", "reformuler", "L’atelier fabrique du mobilier.", {});
   const budget = [];
   await assert.rejects(requestDraft(request, async (_prompt, options) => {
     budget.push(options.maxTokens);
     return '{"statut":"proposition","texte":"';
   }), /illisible/);
-  assert.deepEqual(budget, [360, 360]);
+  assert.deepEqual(budget, [360]);
 });
 
-test("La proposition refuse les chiffres inventés et limite les relances à un seul nouvel appel", async () => {
+test("La proposition refuse les chiffres inventés et accepte le texte direct en un appel", async () => {
   const { request } = prepareDraft("projectDescription", "proposer", "", { projectLocation: "Sfax", products: [{ name: "Mobilier" }] });
   let calls = 0;
   await assert.rejects(requestDraft(request, async () => {
     calls++;
     return proposal("L’atelier produit 400 meubles à Sfax.", ["place"]);
   }), /Un chiffre/);
-  assert.equal(calls, 2);
+  assert.equal(calls, 1);
 
   calls = 0;
-  await assert.rejects(requestDraft(request, async () => {
+  const result = await requestDraft(request, async () => {
     calls++;
     return "Une proposition sans JSON.";
-  }), /illisible/);
-  assert.equal(calls, 2);
+  });
+  assert.equal(result.texte, "Une proposition sans JSON.");
+  assert.equal(calls, 1);
 });
 
-test("Après rejet d’une conclusion, la relance indique le nombre de paragraphes attendu", async () => {
+test("Après rejet d’une conclusion, le texte reste disponible pour une correction locale", async () => {
   const { request } = prepareDraft("conclusion", "reformuler", "Nous fabriquons du mobilier à Sfax pour les artisans.", {});
   const texte = "Nous fabriquons du mobilier\nà Sfax.\n\nNous destinons notre offre\naux artisans.";
-  const calls = [];
-  const result = await requestDraft(request, async (prompt, options) => {
-    calls.push({ prompt, options });
-    return proposal(calls.length === 1 ? "Nous fabriquons du mobilier à Sfax pour les artisans." : texte);
-  });
+  const incomplete = "Nous fabriquons du mobilier à Sfax pour les artisans.";
+  await assert.rejects(requestDraft(request, async () => incomplete),
+    error => error.proposal === incomplete && /deux ou trois paragraphes/.test(error.message));
+  const result = readDraft(texte, request);
   assert.equal(result.texte, texte);
   assert.ok(result.pointsAVerifier.length);
-  assert.equal(calls.length, 2);
-  assert.equal(calls[0].prompt, calls[1].prompt);
-  assert.match(calls[1].options.systemInstruction, /La conclusion doit comporter deux ou trois paragraphes/);
   assert.throws(() => readDraft(proposal(texte.replace("à Sfax.", "- à Sfax.")), request), /sans titre ni liste/);
 });
 
-test("La relance corrige une unité erronée et vérifie séparément le texte et la question", async () => {
+test("La correction locale vérifie séparément les chiffres du texte et de la question", async () => {
   const { request } = prepareDraft("projectDescription", "reformuler", "Le délai est de 30 jours. Le lancement est prévu en 2026.", {});
   const texte = "Le délai est de 30 jours. Le lancement est prévu en 2026";
-  const calls = [];
-  const result = await requestDraft(request, async (_, options) => {
-    calls.push(options);
-    return calls.length === 1 ? proposal(texte.replace("30 jours", "30 mois")) : JSON.stringify({
-      ...JSON.parse(proposal(texte)), question: "Mois de lancement à confirmer ?",
-    });
-  });
+  await assert.rejects(requestDraft(request, async () => texte.replace("30 jours", "30 mois")), /Un chiffre, une unité ou une période/);
+  const result = readDraft(JSON.stringify({ texte, question: "Mois de lancement à confirmer ?" }), request);
   assert.equal(result.texte, texte);
-  assert.equal(calls.length, 2);
-  assert.match(calls[1].systemInstruction, /Un chiffre, une unité ou une période diffère/);
+  assert.throws(() => readDraft(JSON.stringify({ texte, question: "Mois de lancement en 2027 à confirmer ?" }), request), /Un chiffre/);
 });
 
 test("Une erreur de connexion ne déclenche pas de relance rédactionnelle", async () => {
@@ -436,6 +427,9 @@ test("Avis : rejette les montants, mesures, unités, exercices et décisions inv
   const request = requestFor("editorAdvice");
   const outlook = "L’atelier s’appuie sur du matériel de découpe adapté à l’offre.";
   for (const [analysis, error] of [
+    ["Le coût du projet est de 60 000 TND et le crédit demandé atteint 75 000 TND.", /indicateur cité/],
+    ["Le coût du projet et le crédit demandé atteignent respectivement 60 000 TND et 75 000 TND.", /Associez chaque valeur/],
+    ["En année 1, le chiffre d’affaires atteint 214 358,881 TND et, en année 7, il atteint 121 000 TND.", /exercice/],
     ["Le résultat net prévisionnel est de 32 183,059 TND en année 1.", /chiffre/],
     ["La couverture minimale de la dette est de 3,588 fois en année 1.", /chiffre/],
     ["Le TRI atteint 12,5 % sur les années 1 à 7.", /indicateur cité/],
@@ -465,18 +459,33 @@ test("Formulations naturelles reproduites, en français et en arabe", () => {
   }
 });
 
-test("Requête : les faits restent ciblés, dédoublonnés et structurés par identifiant", () => {
+test("Requête : les faits restent ciblés et dédoublonnés, sans identifiants à produire", () => {
   const dossier = { ...atelier, promoterName: "PERSONNE FICTIVE", promoterAddress: "Adresse personnelle", promoterCin: "57012489", chartImages: { breakEven: "Image non pertinente" }, productsDescription: atelier.projectDescription, conclusion: "Conclusion antérieure" };
   const conclusion = requestFor("conclusion", dossier);
   const advice = requestFor("editorAdvice", dossier);
   const compact = JSON.parse(makePrompt(advice).prompt);
-  assert.deepEqual(compact.faits.debtMinimum, ["Couverture minimale du service de la dette", "Année 1 · 3,589 fois"]);
+  assert.ok(compact.faits.some(([source, value]) => source === "Couverture minimale du service de la dette" && value === "Année 1 · 3,589 fois"));
   assert.equal(compact.mode, "proposer");
   assert.equal(conclusion.faits.filter(fact => fact.valeur === dossier.projectDescription).length, 1);
   assert.doesNotMatch(makePrompt(advice).prompt, /PERSONNE FICTIVE|57012489|Image non pertinente|Conclusion antérieure|Score de banquabilité/);
   assert.equal(requestFor("editorAdvice", initialData), undefined);
   assert.ok(draftSettings(requestFor("marketingP2_price")).maxTokens < draftSettings(conclusion).maxTokens);
   assert.ok(draftSettings(conclusion).maxTokens < draftSettings(advice).maxTokens);
+});
+
+test("Gemini : une enveloppe sans références ou avec un identifiant inconnu ne masque pas le texte", () => {
+  const { request } = prepareDraft("projectDescription", "proposer", "", { projectLocation: "Sfax", products: [{ name: "Mobilier" }] });
+  const texte = "L’atelier fabrique du mobilier à Sfax.";
+  for (const raw of [texte, JSON.stringify({ texte }), proposal(texte, ["projet"])]) {
+    const result = readDraft(raw, request);
+    assert.equal(result.texte, texte);
+    assert.equal("faitsUtilises" in result, false);
+  }
+  assert.equal(readDraft("Quel matériau est utilisé ?", request).statut, "a_completer");
+  assert.deepEqual(readDraft(JSON.stringify({ statut: "conflit", texte, question: "Quel matériau est utilisé ?" }), request), {
+    statut: "a_completer", texte: "", question: "Quel matériau est utilisé ?",
+  });
+  assert.throws(() => readDraft(proposal(texte + " L’atelier possède 600 machines.", ["projet"]), request), /Un chiffre/);
 });
 
 test("Fonds de roulement : seules les hypothèses explicites, y compris zéro, sont transmises", () => {

@@ -68,8 +68,9 @@ class AIManager {
         if (expected !== this.activeProviderId) throw new AIError("changed");
         const start = performance.now();
         try {
-            const text = await this.getActiveProvider().generate("Réponds uniquement par le mot OK.", { maxTokens: 96, temperature: 0 });
+            const text = await this.getActiveProvider().generate("Réponds uniquement par le mot OK.", { maxTokens: 96 });
             if (!text.trim()) throw new AIError("empty");
+            if (!/^ok[.!]?$/iu.test(text.trim())) throw new AIError("format");
             return { model: this.getDraftModel(), duration: Math.round(performance.now() - start) };
         } catch (error) {
             throw normalizeAIError(error, expected);

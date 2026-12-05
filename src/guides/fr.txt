@@ -134,12 +134,12 @@ Avec l’assistance, relisez le paragraphe final et rapprochez chaque mesure de 
 > Vérification finale | Relisez les deux voix, les chiffres de l’avis et les zones réservées aux évaluateurs.
 
 # ia | Travailler avec ou sans assistance IA
-1. Dans les outils de l’éditeur, ouvrez « Mode Expert ». Choisissez un fournisseur et utilisez « Enregistrer la configuration ». Gardez les clés Groq et Gemini hors des dossiers et des captures.
-2. Avec Puter, utilisez « Charger Puter.js », puis « Se connecter à Puter ». Autorisez la fenêtre de connexion si le navigateur la bloque. Une session valide est réutilisée. En cas d’expiration, reconnectez-vous. Rouvrir « Mode Expert » permet de lancer « Tester la connexion » avec le fournisseur enregistré. Le bouton demande une courte réponse fictive et peut utiliser le quota du fournisseur.
-3. Dans un champ, choisissez la proposition, la reformulation ou la traduction. Relisez les faits et la destination, puis autorisez l’envoi. Cette décision est distincte de la connexion à Puter.
-4. Comparez la proposition au texte d’origine et vérifiez les faits, les chiffres, les réserves et la langue. Dans la conclusion et l’avis, confirmez cette comparaison pour utiliser le texte. Fermez la fenêtre pour conserver votre version.
+1. Ouvrez « Mode Expert ». Pour Groq ou Gemini, saisissez votre clé dans ce navigateur. Pour Puter, choisissez une variante gratuite, utilisez « Charger Puter.js » puis « Se connecter à Puter ». Autorisez la fenêtre de connexion si elle est bloquée. Enregistrez la configuration.
+2. Rouvrez « Mode Expert » et utilisez « Tester la connexion ». Le test envoie une consigne fictive courte et sollicite le quota du fournisseur. La réception d’un texte confirme ce test de génération.
+3. Choisissez la proposition, la reformulation ou la traduction. Relisez les faits et la destination, puis autorisez l’envoi. Une fois le texte reçu, ouvrez « Données transmises pour cette proposition » pour comparer les chiffres et les réserves. Confirmez la vérification quand elle est demandée.
+4. Si une proposition est bloquée, corrigez-la dans l’aperçu puis cliquez sur « Vérifier la correction ». Cette vérification se fait sur votre appareil. Fermez la fenêtre pour conserver votre brouillon d’origine.
 > Exemple pratique | Note en derja « نخدم أثاث على القياس حسب الطلب » → « Nous fabriquons du mobilier sur mesure à la commande. » Vérifiez surtout qu’aucune offre, expérience ou commande supplémentaire n’a été inventée.
-> Attention | Le message distingue la connexion, la limite d’utilisation et une réponse reçue mais rejetée. Suivez l’action indiquée et gardez vos notes. La rédaction manuelle reste disponible.
+> Attention | Un crédit insuffisant (402) et une limite temporaire (429) appellent des actions différentes. Vérifiez le compte ou choisissez manuellement une autre variante gratuite, selon le message. Les clés restent dans votre navigateur.
 
 # sauvegarde | Sauvegarder, reprendre et importer
 1. Le brouillon est enregistré dans le stockage de ce navigateur pour ce site. Sur l’accueil, la carte de reprise permet de rouvrir l’état local. En début de création, si un dossier est déjà présent, téléchargez une copie JSON avant tout remplacement.

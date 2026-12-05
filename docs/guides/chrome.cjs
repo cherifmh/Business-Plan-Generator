@@ -77,7 +77,7 @@ async function captureAI(page, language) {
   await page.getByRole("button", { name: language === "ar" ? "وضع الخبير" : "Mode Expert", exact: true }).click();
   const dialog = page.getByRole("dialog");
   await dialog.locator("label[for=puter]").click();
-  await shot(page, language, "ai", dialog.locator("[data-puter-connection]"), [], undefined, false);
+  await shot(page, language, "ai", dialog.locator("[data-puter-settings]"), [], undefined, false);
 }
 
 async function capture(page, language) {

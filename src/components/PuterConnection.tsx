@@ -4,7 +4,6 @@ import { useLanguage } from "@/i18n/languageContext";
 import { aiErrorText, aiText } from "@/i18n/aiMessages";
 import { aiManager } from "@/lib/ai/manager";
 import { normalizeAIError } from "@/lib/ai/types";
-import { PUTER_MODEL } from "@/lib/ai/puter";
 
 export function PuterConnection({ onConnected }: { onConnected?: () => void }) {
   const { language } = useLanguage();
@@ -34,7 +33,7 @@ export function PuterConnection({ onConnected }: { onConnected?: () => void }) {
 
   const connected = signedIn && puter.isSignedIn();
   return <div className="space-y-2 rounded-md border p-3 text-start text-sm" dir={language === "ar" ? "rtl" : "ltr"} data-puter-connection>
-    <p className="break-all font-medium" dir="ltr">{PUTER_MODEL}</p>
+    <p className="break-all font-medium" dir="ltr">{puter.getSelectedModel()}</p>
     {connected ? <p role="status">{aiText(language, "signedIn")}</p> : <>
       <Button type="button" variant="outline" size="sm" onClick={connect} disabled={pending} aria-busy={pending}>
         {aiText(language, pending ? (ready ? "signingIn" : "loading") : ready ? "signIn" : "load")}

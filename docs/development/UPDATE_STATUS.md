@@ -1,5 +1,21 @@
 # Suivi de la mise à jour BTS
 
+## Restauration de l’assistance IA · 5 décembre 2026
+
+Base vérifiée sur `main` et `origin/main` à `78880180bb5ab77057dc4b60bb662a9b37e8b215`. Le travail est isolé sur `codex/ai-restoration-v3`. La référence historique `0f5c5f6` utilise un appel Puter avec une seule chaîne et accepte directement le texte. Ce comportement a été reproduit localement avec un SDK simulé.
+
+**Diagnostic.** Sur le même jeu de trois réponses fictives, la version de départ accepte une réponse sur trois et effectue de un à deux appels par proposition. Le jeu couvre un texte direct, une réponse structurée valide et une réponse structurée aux références incomplètes ou inconnues. Les erreurs externes signalées en production ne disposent pas d’une trace authentifiée permettant de déterminer leur cause exacte. En simulation, Puter classait les rejets HTTP 402 et 429 dans la même catégorie, Groq classait un rejet HTTP 400 de paramètre comme inconnu et la validation stricte pouvait rejeter un texte Gemini exploitable à cause des références internes.
+
+**Correction.** Les rubriques de rédaction reçoivent du texte direct en un appel normal. Les réponses structurées historiques restent lisibles et une demande de clarification ou un conflit suspend l’insertion. Les tâches structurées, dont le classement des équipements, conservent leur contrat propre. Le budget augmente une fois si le fournisseur confirme une troncature. Les autres échecs sont expliqués sans relance automatique. Puter expose deux modèles gratuits repérés au catalogue, Qwen chez Infron et Gemma chez OpenRouter, avec sélection et connexion explicites. Les messages distinguent crédit insuffisant, limite temporaire, accès et panne. Les paramètres Groq tiennent compte du modèle et Gemini utilise le texte pour la rédaction. Les clés Groq et Gemini se saisissent dans le navigateur. Les variables publiques de build qui pouvaient les embarquer ont été retirées.
+
+**Contrôles.** Les valeurs sont vérifiées contre les données préparées par l’application. Les propositions financières restent soumises à une relecture. Le texte initial est conservé jusqu’à acceptation. Une proposition bloquée peut être corrigée et validée localement. La première expertise Astra a confirmé l’intérêt du texte direct et d’une validation locale. La seconde a reproduit trois cas qui ont été corrigés et intégrés aux tests. Deux traitaient des inversions de montants entre indicateurs ou années, et le troisième un ancien message de conflit qui contenait également une proposition. La contre-expertise après recette authentifiée reste à faire.
+
+**Mesures.** Les trois réponses simulées sont désormais exploitables dès le premier appel. Pour Atlas détaillé, les consignes passent de 3 012 à 2 608 caractères pour la conclusion FR, de 4 759 à 4 104 pour l’avis FR, de 3 041 à 2 637 pour la conclusion AR et de 4 788 à 4 133 pour l’avis AR. Les plafonds restent de 620 et 920 tokens en français et de 775 et 1 150 en arabe. Aucune consommation fournisseur n’a été mesurée.
+
+**Vérifications et guides.** Les 269 tests, TypeScript, le lint ciblé et le build passent. Chaque adaptateur simulé a traité une rubrique ordinaire, une conclusion et un avis dans chacune des deux langues, en un appel par cas. Chrome a vérifié l’assistance simulée, la correction locale, le consentement et la réouverture en français et en arabe, ainsi que les exports et la fiscalité des deux modèles d’étude. La rubrique Assistance IA, sa capture dans les deux langues et les deux PDF de 24 pages ont été actualisés. Les 21 entrées de sommaire de chaque guide et les téléchargements depuis la prévisualisation locale ont été contrôlés.
+
+**Publication suspendue.** Le catalogue public et la fenêtre de connexion Puter ont répondu. L’ouverture de session Puter et la saisie des clés gratuites Groq et Gemini restent nécessaires pour la recette réelle. Le commit de production vérifié demeure `78880180bb5ab77057dc4b60bb662a9b37e8b215`. Cette restauration attend les générations authentifiées sur dossiers fictifs et la contre-expertise finale avant publication.
+
 ## Assistance rédactionnelle · 5 décembre 2026
 
 Base de travail et version de production vérifiées après `git fetch` sur `0c9609784e43ad4d807b1dff9f6ddc649e0d8605`. Les fichiers de travail antérieurs sont conservés.

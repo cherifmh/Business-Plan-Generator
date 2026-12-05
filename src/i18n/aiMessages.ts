@@ -8,6 +8,12 @@ const errors = {
   cancel: ["La demande a été annulée.", "أُلغي الطلب."],
   expired: ["La session Puter a expiré. Reconnectez-vous.", "انتهت جلسة Puter. أعد تسجيل الدخول."],
   quota: ["La limite d’utilisation du fournisseur est atteinte.", "تم بلوغ حدّ الاستخدام لدى المزوّد."],
+  credits: ["Puter signale des crédits insuffisants pour cette demande. Vérifiez le compte et essayez une variante gratuite différente si elle est disponible.", "أبلغ Puter عن عدم كفاية الرصيد لهذا الطلب. تحقّق من الحساب وجرّب نسخة مجانية أخرى إن توفّرت."],
+  plan: ["Le fournisseur signale une restriction de forfait ou de facturation. Vérifiez les conditions du modèle dans votre compte.", "أبلغ المزوّد عن قيد في الاشتراك أو الفوترة. تحقّق من شروط النموذج في حسابك."],
+  upstreamRate: ["Le modèle est temporairement limité chez le fournisseur. Réessayez plus tard ou choisissez une autre variante gratuite.", "بلغ النموذج حداً مؤقتاً لدى المزوّد. أعد المحاولة لاحقاً أو اختر نسخة مجانية أخرى."],
+  account: ["L’accès est restreint pour ce compte ou cette clé. Vérifiez les autorisations auprès du fournisseur.", "الوصول مقيّد لهذا الحساب أو المفتاح. تحقّق من الصلاحيات لدى المزوّد."],
+  parameters: ["Le fournisseur a refusé les paramètres de la requête. Testez le modèle sélectionné dans les paramètres IA.", "رفض المزوّد إعدادات الطلب. اختبر النموذج المحدّد في إعدادات الذكاء الاصطناعي."],
+  unavailable: ["Le service du fournisseur est momentanément indisponible. Réessayez plus tard.", "خدمة المزوّد غير متاحة مؤقتاً. أعد المحاولة لاحقاً."],
   model: ["Le modèle sélectionné est indisponible pour cette configuration.", "النموذج المحدّد غير متاح مع هذا الإعداد."],
   key: ["Vérifiez la clé API dans les paramètres IA.", "تحقّق من مفتاح API في إعدادات الذكاء الاصطناعي."],
   timeout: ["Le fournisseur n’a pas répondu dans le délai prévu.", "لم يردّ المزوّد في الأجل المحدّد."],
@@ -37,6 +43,10 @@ const copy = {
   tested: ["Réponse textuelle reçue", "تم تلقّي ردّ نصي"],
   testHelp: ["Le test envoie une consigne fictive courte au fournisseur enregistré. Il utilise son quota éventuel.", "يرسل الاختبار تعليمة قصيرة افتراضية إلى المزوّد المسجّل وقد يستخدم حصّته."],
   saveFirst: ["Enregistrez la configuration avant de tester ce fournisseur.", "احفظ الإعداد قبل اختبار هذا المزوّد."],
+  transmittedFacts: ["Données transmises pour cette proposition", "المعطيات المرسلة لهذا الاقتراح"],
+  rejectedText: ["Proposition bloquée à corriger", "اقتراح موقوف للتصحيح"],
+  checkCorrection: ["Vérifier la correction", "التحقّق من التصحيح"],
+  puterModel: ["Modèle gratuit Puter", "نموذج Puter المجاني"],
   puterDescription: ["La rédaction utilise une variante gratuite, selon sa disponibilité et le quota du compte Puter.", "تستخدم الصياغة نسخة مجانية حسب توفّرها وحصّة حساب Puter."],
   groqDescription: ["La sélection automatique privilégie un modèle conversationnel du catalogue accessible avec votre clé.", "يفضّل الاختيار التلقائي نموذجاً حوارياً متاحاً لمفتاحك."],
   geminiDescription: ["La sélection privilégie les modèles Flash-Lite compatibles avec la rédaction structurée.", "يفضّل الاختيار نماذج Flash-Lite المتوافقة مع الصياغة المهيكلة."],
@@ -48,6 +58,7 @@ export function aiText(language: Language, key: keyof typeof copy) {
 
 export function aiErrorText(language: Language, error: unknown, provider?: AIProviderId) {
   const issue = normalizeAIError(error, provider);
-  return issue.code === "validation" && language === "fr" && issue.message !== issue.code ? issue.message
+  const summary = issue.code === "validation" && language === "fr" && issue.message !== issue.code ? issue.message
     : errors[issue.code][language === "ar" ? 1 : 0];
+  return issue.diagnostic ? summary + " (" + issue.diagnostic + ")" : summary;
 }

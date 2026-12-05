@@ -5,12 +5,13 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { RadioGroup, RadioGroupItem } from "@/components/ui/radio-group";
-import { Settings, Check, ExternalLink, Zap, Laptop, Server, Box, Eye, EyeOff } from "lucide-react";
+import { Settings, ExternalLink, Zap, Laptop, Server, Eye, EyeOff } from "lucide-react";
 import { aiManager } from "@/lib/ai/manager";
 import { toast } from "sonner";
 import { AIProviderId } from "@/lib/ai/types";
 import { GROQ_CHAT_MODELS } from "@/lib/ai/groq";
 import { PuterConnection } from "./PuterConnection";
+import { PUTER_FREE_MODELS } from "@/lib/ai/puter";
 import { aiErrorText, aiText } from "@/i18n/aiMessages";
 
 /** « auto » + le catalogue Groq — source unique partagée avec le provider Groq. */
@@ -34,16 +35,14 @@ export function AISettings() {
 
     // Model selection state
     const [groqModel, setGroqModel] = useState("auto");
-
-    // Environment keys check
-    const hasGroqEnv = !!import.meta.env.VITE_GROQ_API_KEY;
-    const hasGeminiEnv = !!import.meta.env.VITE_GEMINI_API_KEY;
+    const [puterModel, setPuterModel] = useState(() => aiManager.providers.puter.getSelectedModel());
 
     useEffect(() => {
                 if (isOpen) {
                     setProvider(aiManager.getProviderId());
                     setGroqKey(localStorage.getItem("GROQ_API_KEY") || "");
                     setGeminiKey(localStorage.getItem("GEMINI_API_KEY") || "");
+                    setPuterModel(aiManager.providers.puter.getSelectedModel());
                     const savedModel = localStorage.getItem("GROQ_MODEL") || "auto";
                     if (GROQ_MODEL_IDS.includes(savedModel)) {
                         setGroqModel(savedModel);
@@ -55,28 +54,11 @@ export function AISettings() {
             }, [isOpen]);
 
     const handleSave = async () => {
-        // Save keys
-        if (groqKey.trim()) localStorage.setItem("GROQ_API_KEY", groqKey.trim());
-        else localStorage.removeItem("GROQ_API_KEY");
-        if (geminiKey.trim()) localStorage.setItem("GEMINI_API_KEY", geminiKey.trim());
-        else localStorage.removeItem("GEMINI_API_KEY");
-
-        // Save models
-        localStorage.setItem("GROQ_MODEL", groqModel);
-
-        // Update provider instances
         const providers = aiManager.providers;
-
-        if (providers.groq) {
-            const groqProv = providers.groq as unknown as { setApiKey?: (k: string) => void, setModel?: (m: string) => void };
-            if (!hasGroqEnv && typeof groqProv.setApiKey === 'function') groqProv.setApiKey(groqKey.trim());
-            if (typeof groqProv.setModel === 'function') groqProv.setModel(groqModel);
-        }
-
-        if (providers.gemini) {
-            const geminiProv = providers.gemini as unknown as { setApiKey?: (k: string) => void };
-            if (!hasGeminiEnv && typeof geminiProv.setApiKey === 'function') geminiProv.setApiKey(geminiKey.trim());
-        }
+        providers.groq.setApiKey(groqKey);
+        providers.groq.setModel(groqModel);
+        providers.gemini.setApiKey(geminiKey);
+        providers.puter.setModel(puterModel);
 
         aiManager.configurationChanged();
         setTestResult(undefined);
@@ -87,9 +69,10 @@ export function AISettings() {
     };
 
     const matchesSavedConfiguration = provider === aiManager.getProviderId() &&
-        (provider !== "groq" || (hasGroqEnv || groqKey.trim() === (localStorage.getItem("GROQ_API_KEY") || "")) &&
+        (provider !== "groq" || groqKey.trim() === (localStorage.getItem("GROQ_API_KEY") || "") &&
             groqModel === (GROQ_MODEL_IDS.includes(localStorage.getItem("GROQ_MODEL")) ? localStorage.getItem("GROQ_MODEL") : "auto")) &&
-        (provider !== "gemini" || hasGeminiEnv || geminiKey.trim() === (localStorage.getItem("GEMINI_API_KEY") || ""));
+        (provider !== "gemini" || geminiKey.trim() === (localStorage.getItem("GEMINI_API_KEY") || "")) &&
+        (provider !== "puter" || puterModel === aiManager.providers.puter.getSelectedModel());
 
     async function testConnection() {
         if (checking || !matchesSavedConfiguration) return;
@@ -166,9 +149,6 @@ export function AISettings() {
                                                         {localized("aiSettings_obtenir_une_cle")}
                                                     </a>
                                                 </div>
-                                                {hasGroqEnv ? (
-                                                    <div className="p-2 bg-muted rounded border text-xs flex items-center gap-2 text-green-600 dark:text-green-400"><Check className="h-3 w-3" /> {localized("aiSettings_configuree_via_env")}</div>
-                                                ) : (
                                                     <div className="relative">
                                                         <Input
                                                             id="groqKey"
@@ -188,7 +168,6 @@ export function AISettings() {
                                                             {showGroqKey ? <EyeOff className="h-3 w-3" /> : <Eye className="h-3 w-3" />}
                                                         </Button>
                                                     </div>
-                                                )}
                                             </div>
                                         </div>
                                     )}
@@ -223,9 +202,6 @@ export function AISettings() {
                                                         {localized("aiSettings_obtenir_une_cle")}
                                                     </a>
                                                 </div>
-                                                {hasGeminiEnv ? (
-                                                    <div className="p-2 bg-muted rounded border text-xs flex items-center gap-2 text-green-600 dark:text-green-400"><Check className="h-3 w-3" /> {localized("aiSettings_configuree_via_env")}</div>
-                                                ) : (
                                                     <div className="relative">
                                                         <Input
                                                             id="geminiKey"
@@ -245,7 +221,6 @@ export function AISettings() {
                                                             {showGeminiKey ? <EyeOff className="h-3 w-3" /> : <Eye className="h-3 w-3" />}
                                                         </Button>
                                                     </div>
-                                                )}
                                             </div>
                                         </div>
                                     )}
@@ -264,7 +239,14 @@ export function AISettings() {
                                 <p className="text-sm text-muted-foreground">
                                     {aiText(language, "puterDescription")}
                                 </p>
-                                {provider === "puter" && <PuterConnection />}
+                                {provider === "puter" && <div className="grid gap-2" data-puter-settings>
+                                    <Label htmlFor="puter-model" className="text-xs">{aiText(language, "puterModel")}</Label>
+                                    <select id="puter-model" value={puterModel} onChange={event => setPuterModel(event.target.value as typeof puterModel)}
+                                        className="w-full rounded border border-input bg-background px-3 py-1 text-sm">
+                                        {PUTER_FREE_MODELS.map(model => <option key={model.id} value={model.id}>{model.label}</option>)}
+                                    </select>
+                                    <PuterConnection />
+                                </div>}
                             </div>
                         </div>
 

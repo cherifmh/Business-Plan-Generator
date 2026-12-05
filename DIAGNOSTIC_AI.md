@@ -9,7 +9,7 @@
 
 ### ✅ **1. GROQ** - FONCTIONNEL
 **Status:** ✅ Confirmé par l'utilisateur  
-**Clé par défaut:** Aucune clé intégrée côté client. Utiliser `VITE_GROQ_API_KEY` ou la configuration locale.  
+**Clé API :** à configurer dans « Mode Expert » sur le navigateur utilisé.
 **Modèle par défaut:** `auto` (Choix automatique du meilleur modèle)
 **Pas de problèmes détectés.**
 
@@ -36,7 +36,7 @@
 
 ### ⚠️ **3. GOOGLE GEMINI** - CORRIGÉ
 **Status:** ✅ Corrigé  
-**Clé par défaut:** Aucune clé intégrée côté client. Utiliser `VITE_GEMINI_API_KEY` ou la configuration locale.  
+**Clé API :** à configurer dans « Mode Expert » sur le navigateur utilisé.
 **Modèle:** `gemini-1.5-flash`  
 
 #### Problèmes identifiés:

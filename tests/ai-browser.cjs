@@ -14,14 +14,14 @@ const copy = {
   fr: {
     settings: "Mode Expert", load: "Charger Puter.js", signIn: "Se connecter à Puter", test: "Tester la connexion",
     tested: "Réponse textuelle reçue", propose: "Proposer un texte", send: /(?:Autoriser|Confirmer) et envoyer/,
-    use: "Utiliser ce texte", keep: "Garder mon texte", quota: /limite d’utilisation/,
+    use: "Utiliser ce texte", keep: "Garder mon texte", quota: /crédits insuffisants/, check: "Vérifier la correction",
     conclusion: "Notre projet répond aux besoins des artisans de la région.\n\nNous suivrons les commandes et la qualité de notre travail.",
     advice: "Le projet s’appuie sur une offre adaptée à la demande locale.\n\nLes hypothèses commerciales doivent être vérifiées.\n\nLe financement paraît justifié, sous réserve de confirmer la demande.",
   },
   ar: {
     settings: "وضع الخبير", load: "تحميل Puter.js", signIn: "تسجيل الدخول إلى Puter", test: "اختبار الاتصال",
     tested: "تم تلقّي ردّ نصي", propose: "اقتراح نص", send: /(?:السماح والإرسال|تأكيد وإرسال)/,
-    use: "استخدام هذا النص", keep: "الاحتفاظ بنصّي", quota: /حدّ الاستخدام/,
+    use: "استخدام هذا النص", keep: "الاحتفاظ بنصّي", quota: /عدم كفاية الرصيد/, check: "التحقّق من التصحيح",
     conclusion: "نحرص في ورشتنا على تقديم أثاث ملائم لحاجات الحرفاء.\n\nونلتزم بمتابعة الأعمال وتحسين جودة الخدمة.",
     advice: "يتلاءم نشاط الورشة مع خبرة الباعثة.\n\nتحتاج فرضيات المبيعات إلى التثبت.\n\nيوصى بالتمويل شريطة تأكيد الطلب ومراجعة الفرضيات.",
   },
@@ -46,12 +46,11 @@ const copy = {
         contentType: "text/javascript",
         body: `let signedIn = false; window.aiCalls = []; window.puter = {
           auth: { isSignedIn: () => signedIn, signIn: async () => { signedIn = true; } },
-          ai: { chat: async (messages, options) => {
-            window.aiCalls.push({ messages, model: options.model });
+          ai: { chat: async (prompt, options) => {
+            window.aiCalls.push({ prompt, model: options.model, fallback: options.fallback });
             if (window.aiQuota) throw { error: { code: 'insufficient_funds' } };
-            const instructions = messages[0].role === 'system' ? messages[0].content : '';
-            const texte = instructions.includes('conseiller indépendant') ? ${JSON.stringify(labels.advice)} : ${JSON.stringify(labels.conclusion)};
-            const content = instructions ? JSON.stringify({ statut: 'proposition', texte, faitsUtilises: ['description'], question: '' }) : 'OK';
+            const texte = prompt.includes('conseiller indépendant') ? ${JSON.stringify(labels.advice)} : ${JSON.stringify(labels.conclusion)};
+            const content = prompt === 'Réponds uniquement par le mot OK.' ? 'OK' : window.aiInvalid ? texte + ' 98761 TND' : texte;
             return { message: { content }, model: options.model };
           } }
         };`,
@@ -66,8 +65,9 @@ const copy = {
       assert.equal((await calls()).length, 0);
       await dialog.getByRole("button", { name: labels.test, exact: true }).click();
       await dialog.getByText(labels.tested, { exact: false }).waitFor();
-      assert.deepEqual((await calls())[0].messages.map(message => message.role), ["user"]);
+      assert.equal((await calls())[0].prompt, "Réponds uniquement par le mot OK.");
       assert.match((await calls())[0].model, /:free$/);
+      assert.equal((await calls())[0].fallback, false);
       await page.keyboard.press("Escape");
 
       for (const champ of ["conclusion", "editorAdvice"]) {
@@ -85,6 +85,22 @@ const copy = {
           assert.equal((await calls()).length, count + 1);
           assert.equal(await textarea.inputValue(), before);
           await page.evaluate(() => { window.aiQuota = false; });
+        }
+        if (champ === "editorAdvice") {
+          await page.evaluate(() => { window.aiInvalid = true; });
+          await dialog.getByRole("button", { name: labels.send }).click();
+          const correction = dialog.locator("#editorAdvice-rejected");
+          await correction.waitFor();
+          assert.equal(await textarea.inputValue(), before);
+          const rejectedCalls = (await calls()).length;
+          await correction.fill(expected);
+          await dialog.getByRole("button", { name: labels.check, exact: true }).click();
+          await dialog.getByRole("checkbox").check();
+          await dialog.getByRole("button", { name: labels.use, exact: true }).click();
+          assert.equal((await calls()).length, rejectedCalls);
+          assert.equal(await textarea.inputValue(), expected);
+          await page.waitForFunction(expected => JSON.parse(localStorage.getItem("bpg_draft_data")).data.editorAdvice === expected, expected);
+          continue;
         }
         await dialog.getByRole("button", { name: labels.send }).click();
         await dialog.getByRole("checkbox").waitFor({ timeout: 8000 }).catch(async error => {

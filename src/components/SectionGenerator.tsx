@@ -7,7 +7,7 @@ import { Textarea } from "@/components/ui/textarea";
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import type { BusinessPlanData } from "@/types/businessPlan";
 import { aiManager, grantAIConsent, hasAIConsent } from "@/lib/ai/manager";
-import { draftSettings, isSection, prepareDraft, requestDraft, sectionUsesDraftNotes, type DraftRequest, type DraftResult, type Intent } from "@/lib/ai/sectionDraft";
+import { DraftValidationError, draftSettings, isSection, prepareDraft, readDraft, requestDraft, sectionUsesDraftNotes, type DraftRequest, type DraftResult, type Intent } from "@/lib/ai/sectionDraft";
 import { useFixedText, useLanguage, useMessages } from "@/i18n/languageContext";
 import type { Language } from "@/i18n/language";
 import type { AcceptedTranslation } from "@/i18n/projectText";
@@ -105,6 +105,7 @@ export function SectionGenerator({ id, label, value = "", onChange, placeholder,
   const [pending, setPending] = useState(false);
   const [notice, setNotice] = useState("");
   const [error, setError] = useState("");
+  const [rejected, setRejected] = useState<string>();
   const [checkedFacts, setCheckedFacts] = useState(false);
   const requiresWholeText = id === "conclusion" || id === "editorAdvice";
   const currentReview = useRef<(item: Review) => boolean>(() => false);
@@ -119,6 +120,7 @@ export function SectionGenerator({ id, label, value = "", onChange, placeholder,
     setReview(undefined);
     setPending(false);
     setError("");
+    setRejected(undefined);
     setCheckedFacts(false);
   }
 
@@ -130,6 +132,7 @@ export function SectionGenerator({ id, label, value = "", onChange, placeholder,
     const { request, question } = prepareDraft(id, mode, value.slice(start, end), businessPlanData || {}, target, language);
     setNotice(question || "");
     setError("");
+    setRejected(undefined);
     if (request) {
       const item = { request, start, end, original: value, provider: aiManager.getProviderId(), configuration: aiManager.getConfigurationVersion() };
       const model = aiManager.getDraftModel();
@@ -160,6 +163,7 @@ export function SectionGenerator({ id, label, value = "", onChange, placeholder,
     waiting.current = true;
     setPending(true);
     setError("");
+    setRejected(undefined);
     try {
       grantAIConsent(item.provider, "section");
       let currentModel = aiManager.getDraftModel();
@@ -190,7 +194,10 @@ export function SectionGenerator({ id, label, value = "", onChange, placeholder,
       if (result.statut !== "proposition") { setNotice(result.question); close(); return; }
       setReview({ ...item, model, result });
     } catch (e) {
-      if (task === serial.current) setError(aiErrorText(language, e, item.provider));
+      if (task === serial.current) {
+        setError(aiErrorText(language, e, item.provider));
+        if (e instanceof DraftValidationError && e.proposal) setRejected(e.proposal);
+      }
     } finally {
       if (task === serial.current) {
         detach.current?.(false);
@@ -212,6 +219,19 @@ export function SectionGenerator({ id, label, value = "", onChange, placeholder,
     setNotice(result.question);
     close();
     field.current?.focus();
+  }
+
+  function checkCorrection() {
+    if (!review || !isCurrent(review)) { setError(aiErrorText(language, new AIError("changed"))); return; }
+    try {
+      const result = readDraft(rejected, review.request);
+      if (result.statut !== "proposition") throw new AIError("missing");
+      setReview({ ...review, result, model: aiManager.getDraftModel() });
+      setError("");
+      setRejected(undefined);
+    } catch (failure) {
+      setError(aiErrorText(language, failure));
+    }
   }
 
   const providerName = review && aiManager.providers[review.provider].name;
@@ -269,7 +289,12 @@ export function SectionGenerator({ id, label, value = "", onChange, placeholder,
               <section className="min-w-0 rounded-md border border-primary/30 bg-primary/5 p-3"><h3 className="mb-2 text-sm font-semibold">{localized("sectionGenerator_proposition")}</h3>
                 <p dir="auto" className="whitespace-pre-wrap break-words text-sm">{review.result.texte}</p></section>
             </div>
-            <p className="text-xs text-muted-foreground">{localized("sectionGenerator_sources_citees")} {review.request.faits.filter(f => review.result.faitsUtilises.includes(f.id)).map(f => fixedText(f.source)).join(language === "ar" ? "، " : ", ")}</p>
+            <details className="space-y-2 text-sm">
+              <summary className="cursor-pointer">{aiText(language, "transmittedFacts")}</summary>
+              <dl className="max-h-[35vh] space-y-2 overflow-auto rounded-md border p-3">
+                {review.request.faits.map(f => <div key={f.id}><dt className="font-medium">{fixedText(f.source)}</dt><dd dir="auto">{f.valeur}</dd></div>)}
+              </dl>
+            </details>
             {review.result.pointsAVerifier?.length > 0 && <div className="space-y-2 rounded-md border border-primary/30 p-3 text-sm">
               <p className="font-semibold">{localized("sectionGenerator_validation_renforcee")}</p>
               {language === "ar" ? <p>{localized("reviewWriting")}</p>
@@ -288,6 +313,11 @@ export function SectionGenerator({ id, label, value = "", onChange, placeholder,
               : review.request.mode === "traduire" ? localized("translationConsent") : localized("sectionGenerator_la_reformulation_portera_sur_le_brouillon_affi")} {localized("sectionGenerator_retirez_les_informations_confidentielles_de_vo")}</p>
           </>}
           {error && <p role="alert" className="text-sm text-destructive">{error}</p>}
+          {rejected !== undefined && !review.result && <div className="space-y-2">
+            <Label htmlFor={id + "-rejected"}>{aiText(language, "rejectedText")}</Label>
+            <Textarea id={id + "-rejected"} dir="auto" value={rejected} onChange={event => setRejected(event.target.value)} />
+            <Button type="button" variant="outline" onClick={checkCorrection}>{aiText(language, "checkCorrection")}</Button>
+          </div>}
           {!review.result && !pending && review.provider === "puter" && <PuterConnection onConnected={() => setError("")} />}
           {!review.result && review.provider === "local" && requiresWholeText && <p className="text-sm text-muted-foreground">
             {aiErrorText(language, new AIError("localQuality"))}

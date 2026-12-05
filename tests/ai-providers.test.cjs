@@ -15,7 +15,7 @@ const saved = new Map();
 new Function("module", "require", "localStorage", bundle.text)(moduleCache, require, {
   getItem: key => saved.get(key) ?? null, setItem: (key, value) => saved.set(key, value), removeItem: key => saved.delete(key),
 });
-const { PuterProvider, PUTER_MODEL, aiManager, grantAIConsent, revokeAIConsent, prepareDraft, requestDraft, createDemoProject } = moduleCache.exports;
+const { PuterProvider, PUTER_MODEL, PUTER_FREE_MODELS, aiManager, grantAIConsent, revokeAIConsent, prepareDraft, requestDraft, createDemoProject } = moduleCache.exports;
 const is = code => error => error.code === code;
 
 function sdk(signedIn, chat = async () => "OK", signIn) {
@@ -92,9 +92,11 @@ test("Puter : modèles, blocs texte, quota, troncature et refus sont distingués
   response = { model: "qwen-verifie", message: { content: [{ type: "reasoning", text: "privé" }, { type: "text", text: "Texte utile." }] } };
   assert.equal(await provider.generate("fictif", { responseFormat: "json", maxTokens: 620, systemInstruction: "Consigne" }), "Texte utile.");
   assert.equal(provider.getDraftModel(), "qwen-verifie");
-  const [messages, options] = calls.at(-1);
-  assert.equal(messages[0].role, "system");
+  const [prompt, options] = calls.at(-1);
+  assert.equal(prompt, "Consigne\n\nfictif");
   assert.equal(options.model, PUTER_MODEL);
+  assert.equal(options.provider, "infron");
+  assert.equal(options.fallback, false);
   assert.equal(options.max_tokens, 620);
   assert.equal("response_format" in options, false);
   for (const [answer, code] of [
@@ -107,14 +109,26 @@ test("Puter : modèles, blocs texte, quota, troncature et refus sont distingués
     await assert.rejects(provider.generate("fictif"), is(code));
   }
   for (const [failure, code] of [
-    [{ error: { status: 402, code: "insufficient_funds" } }, "quota"],
+    [{ error: { status: 402, code: "insufficient_funds" } }, "credits"],
+    [{ error: { status: 402, code: "subscription_required" } }, "plan"],
+    [{ error: { status: 429, code: "too_many_requests" } }, "quota"],
+    [{ error: { status: 429, code: "upstream_rate_limited" } }, "upstreamRate"],
     [{ error: { code: "model_not_found" } }, "model"],
     [{ name: "TimeoutError" }, "timeout"],
   ]) {
     rejected = failure;
     await assert.rejects(provider.generate("fictif"), is(code));
   }
-  assert.equal(calls.length, 9);
+  assert.equal(calls.length, 12);
+  rejected = undefined;
+  response = "OK";
+  provider.setModel("gpt-5.4-nano");
+  assert.equal(provider.getSelectedModel(), PUTER_MODEL);
+  provider.setModel(PUTER_FREE_MODELS[1].id);
+  await provider.generate("fictif");
+  assert.equal(calls.at(-1)[1].model, PUTER_FREE_MODELS[1].id);
+  assert.equal(calls.at(-1)[1].provider, "openrouter");
+  provider.setModel(PUTER_MODEL);
 });
 
 test("Adaptateurs : une requête bornée, JSON natif et aucun basculement sur erreur", async t => {
@@ -130,12 +144,12 @@ test("Adaptateurs : une requête bornée, JSON natif et aucun basculement sur er
       : url.includes("pageSize=") ? { models: [{ name: "models/" + model, supportedGenerationMethods: ["generateContent"] }] }
         : url.endsWith("completions") ? { choices: [{ message: { content: "{}" }, finish_reason: "stop" }] }
           : { modelVersion: model, candidates: [{ content: { parts: [{ thought: true, text: "privé" }, { text: "{}" }] } }] };
-    return Response.json(status === 200 ? result : { error: { code: "rate_limit_exceeded" } }, { status });
+    return Response.json(status === 200 ? result : { error: { code: status === 400 ? "invalid_request_error" : "rate_limit_exceeded" } }, { status });
   });
   const settings = { maxTokens: 500, responseFormat: "json" };
   for (const provider of [groq, gemini]) assert.equal(await provider.generate("fictif", settings), "{}");
   const groqBody = JSON.parse(calls[1].options.body);
-  assert.equal(groqBody.reasoning_effort, "none");
+  assert.equal(groqBody.reasoning_effort, undefined);
   assert.equal(groqBody.response_format.type, "json_object");
   assert.equal(groqBody.max_completion_tokens, 500);
   const geminiBody = JSON.parse(calls[3].options.body);
@@ -146,6 +160,8 @@ test("Adaptateurs : une requête bornée, JSON natif et aucun basculement sur er
   status = 429;
   for (const provider of [groq, gemini]) await assert.rejects(provider.generate("fictif", settings), is("quota"));
   assert.equal(calls.length, 6);
+  status = 400;
+  await assert.rejects(groq.generate("fictif", settings), error => error.code === "parameters" && error.diagnostic === "HTTP 400");
 });
 
 test("Consentement : le test isolé n’autorise pas de transmission du dossier", async t => {
@@ -163,8 +179,10 @@ test("Consentement : le test isolé n’autorise pas de transmission du dossier"
   assert.equal(calls.mock.callCount(), 2);
 });
 
-test("Groq et Gemini : propositions FR et AR en un appel simulé par rubrique", async t => {
+test("Puter, Groq et Gemini : propositions FR et AR en un appel simulé par rubrique", async t => {
   const samples = [
+    ["fr", "projectDescription", "L’atelier fabrique du mobilier adapté aux besoins de sa clientèle."],
+    ["ar", "projectDescription", "تصنع الورشة أثاثًا ملائمًا لحاجات الحرفاء."],
     ["fr", "conclusion", "Notre projet répond aux besoins locaux.\n\nNous suivrons la demande et la qualité de notre travail."],
     ["ar", "conclusion", "نحرص على تقديم أثاث ملائم لحاجات الحرفاء.\n\nونلتزم بمتابعة الأعمال وتحسين جودة الخدمة."],
     ["fr", "editorAdvice", "L’activité répond à une demande locale.\n\nLes hypothèses commerciales restent à vérifier.\n\nLe financement paraît justifié, sous réserve de confirmer la demande."],
@@ -172,6 +190,12 @@ test("Groq et Gemini : propositions FR et AR en un appel simulé par rubrique", 
   ];
   let response;
   let generations = 0;
+  const puter = new PuterProvider();
+  global.window = { puter: sdk(() => true, async () => {
+    generations++;
+    return { message: { content: response } };
+  }) };
+  t.after(() => { delete global.window; });
   t.mock.method(globalThis, "fetch", async url => {
     if (url.endsWith("/models")) return Response.json({ data: [{ id: "qwen/qwen3.8-27b" }] });
     if (url.includes("pageSize=")) return Response.json({ models: [{ name: "models/gemini-3.1-flash-lite", supportedGenerationMethods: ["generateContent"] }] });
@@ -180,13 +204,15 @@ test("Groq et Gemini : propositions FR et AR en un appel simulé par rubrique", 
       ? { choices: [{ message: { content: response } }] }
       : { candidates: [{ content: { parts: [{ text: response }] } }] });
   });
-  for (const provider of [aiManager.providers.groq, aiManager.providers.gemini]) {
-    provider.setApiKey("simulated-section-key");
+  aiManager.providers.groq.setApiKey("simulated-section-key");
+  aiManager.providers.gemini.setApiKey("simulated-section-key");
+  for (const provider of [puter, aiManager.providers.groq, aiManager.providers.gemini]) {
     for (const [lang, champ, texte] of samples) {
       const { request } = prepareDraft(champ, "proposer", "", createDemoProject(lang), lang, lang);
-      response = JSON.stringify({ statut: "proposition", texte, faitsUtilises: ["description"], question: "" });
+      const before = generations;
+      response = texte;
       assert.equal((await requestDraft(request, (prompt, options) => provider.generate(prompt, options))).texte, texte);
+      assert.equal(generations, before + 1);
     }
   }
-  assert.equal(generations, 8);
 });

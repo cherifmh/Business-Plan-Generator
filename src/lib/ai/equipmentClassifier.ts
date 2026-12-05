@@ -212,6 +212,7 @@ const classifyWithAI = async (
     maxTokens: 120,
     provider, purpose: "equipment",
     temperature: 0,
+    responseFormat: "json",
     systemInstruction: AI_SYSTEM_INSTRUCTION,
   });
 

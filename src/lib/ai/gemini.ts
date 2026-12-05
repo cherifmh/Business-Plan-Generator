@@ -6,7 +6,7 @@ const preferredModels = ["gemini-3.1-flash-lite", "gemini-2.5-flash-lite"];
 export class GeminiProvider implements AIProvider {
     id = "gemini" as const;
     name = "Google Gemini";
-    private apiKey = import.meta.env?.VITE_GEMINI_API_KEY || localStorage.getItem("GEMINI_API_KEY") || "";
+    private apiKey = localStorage.getItem("GEMINI_API_KEY") || "";
     private catalog?: { key: string; expires: number; model: string };
     private lastModel?: string;
 
