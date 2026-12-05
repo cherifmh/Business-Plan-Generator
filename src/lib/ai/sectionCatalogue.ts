@@ -35,7 +35,7 @@ export const sectionCatalogue = {
   },
   "marketStudy": {
     "label": "Marché et concurrence",
-    "instruction": "En trois phrases, relie une observation vérifiable sur la demande, une alternative concurrente et un créneau encore mal couvert. Rattache chaque mesure à sa source datée et conserve le statut d’hypothèse. Réserve les actions de vente et de prospection aux rubriques commerciales."
+    "instruction": "Relie la demande, les besoins des clients, les alternatives et le créneau du projet lorsque le contexte les documente. En reformulation, suis le brouillon idée par idée. Restitue dans des propositions distinctes le bénéfice recherché par les clients (y compris ce qu’ils veulent éviter) et la limite de chaque alternative, lorsqu’ils sont mentionnés. Pour une tendance ou un constat de marché, conserve la source et sa portée si le brouillon les précise. Sinon, formule l’affirmation elle-même au conditionnel comme une hypothèse à vérifier. Réserve les actions de vente et de prospection aux rubriques commerciales."
   },
   "marketingP2_price": {
     "label": "P2 • Prix",

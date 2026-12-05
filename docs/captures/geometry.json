@@ -1,0 +1,475 @@
+{
+  "scale": 2,
+  "shots": [
+    {
+      "file": "C:\\Users\\CBC MANOUBA\\Downloads\\business-plan-genie-main/docs/captures/originals/01-accueil-hero.png",
+      "name": "01-accueil-hero",
+      "mode": "viewport",
+      "scale": 2,
+      "marks": [
+        {
+          "name": "Navigation",
+          "x": 634,
+          "y": 14,
+          "w": 308,
+          "h": 36
+        },
+        {
+          "name": "Bouton Commencer",
+          "x": 1238,
+          "y": 14,
+          "w": 146,
+          "h": 36
+        },
+        {
+          "name": "Bouton Voir un exemple",
+          "x": 512,
+          "y": 668,
+          "w": 217,
+          "h": 58
+        },
+        {
+          "name": "Titre principal",
+          "x": 216,
+          "y": 301,
+          "w": 552,
+          "h": 216
+        }
+      ]
+    },
+    {
+      "file": "C:\\Users\\CBC MANOUBA\\Downloads\\business-plan-genie-main/docs/captures/originals/02-accueil-fonctionnalites.png",
+      "name": "02-accueil-fonctionnalites",
+      "mode": "viewport",
+      "scale": 2,
+      "marks": [
+        {
+          "name": "Titre de section",
+          "x": 216,
+          "y": 180,
+          "w": 1168,
+          "h": 48
+        }
+      ]
+    },
+    {
+      "file": "C:\\Users\\CBC MANOUBA\\Downloads\\business-plan-genie-main/docs/captures/originals/03-accueil-processus.png",
+      "name": "03-accueil-processus",
+      "mode": "viewport",
+      "scale": 2,
+      "marks": [
+        {
+          "name": "Titre de section",
+          "x": 216,
+          "y": 180,
+          "w": 1168,
+          "h": 48
+        },
+        {
+          "name": "Etape 01",
+          "x": 296,
+          "y": 448,
+          "w": 209,
+          "h": 28
+        }
+      ]
+    },
+    {
+      "file": "C:\\Users\\CBC MANOUBA\\Downloads\\business-plan-genie-main/docs/captures/originals/04-formulaire-outils.png",
+      "name": "04-formulaire-outils",
+      "mode": "viewport",
+      "scale": 2,
+      "marks": [
+        {
+          "name": "Bandeau mode demonstration",
+          "x": 0,
+          "y": 0,
+          "w": 1600,
+          "h": 1344
+        },
+        {
+          "name": "Bouton Enregistrer le Projet",
+          "x": 531,
+          "y": 321,
+          "w": 179,
+          "h": 36
+        },
+        {
+          "name": "Bouton Charger un Projet",
+          "x": 719,
+          "y": 321,
+          "w": 254,
+          "h": 36
+        },
+        {
+          "name": "Bouton Mode Expert",
+          "x": 1089,
+          "y": 321,
+          "w": 134,
+          "h": 36
+        },
+        {
+          "name": "Etape 1",
+          "x": 352,
+          "y": 145,
+          "w": 53,
+          "h": 55
+        }
+      ]
+    },
+    {
+      "file": "C:\\Users\\CBC MANOUBA\\Downloads\\business-plan-genie-main/docs/captures/originals/05-etape1-promoteur.png",
+      "name": "05-etape1-promoteur",
+      "mode": "viewport",
+      "scale": 2,
+      "marks": [
+        {
+          "name": "Etape 1",
+          "x": 352,
+          "y": 145,
+          "w": 53,
+          "h": 55
+        },
+        {
+          "name": "Informations Personnelles",
+          "x": 377,
+          "y": 501,
+          "w": 846,
+          "h": 37
+        },
+        {
+          "name": "Situation & Instruction",
+          "x": 377,
+          "y": 810,
+          "w": 846,
+          "h": 53
+        }
+      ]
+    },
+    {
+      "file": "C:\\Users\\CBC MANOUBA\\Downloads\\business-plan-genie-main/docs/captures/originals/06-etape2-qualifications.png",
+      "name": "06-etape2-qualifications",
+      "mode": "viewport",
+      "scale": 2,
+      "marks": [
+        {
+          "name": "Etape 2",
+          "x": 446,
+          "y": 145,
+          "w": 60,
+          "h": 55
+        },
+        {
+          "name": "Diplomes",
+          "missing": true
+        }
+      ]
+    },
+    {
+      "file": "C:\\Users\\CBC MANOUBA\\Downloads\\business-plan-genie-main/docs/captures/originals/07-etape3-projet.png",
+      "name": "07-etape3-projet",
+      "mode": "viewport",
+      "scale": 2,
+      "marks": [
+        {
+          "name": "Etape 3",
+          "x": 539,
+          "y": 145,
+          "w": 36,
+          "h": 55
+        },
+        {
+          "name": "Activite & Projet",
+          "x": 377,
+          "y": 501,
+          "w": 846,
+          "h": 37
+        }
+      ]
+    },
+    {
+      "file": "C:\\Users\\CBC MANOUBA\\Downloads\\business-plan-genie-main/docs/captures/originals/08-etape4-credit.png",
+      "name": "08-etape4-credit",
+      "mode": "viewport",
+      "scale": 2,
+      "marks": [
+        {
+          "name": "Etape 4",
+          "x": 633,
+          "y": 145,
+          "w": 36,
+          "h": 55
+        },
+        {
+          "name": "Details du credit",
+          "x": 377,
+          "y": 501,
+          "w": 846,
+          "h": 37
+        }
+      ]
+    },
+    {
+      "file": "C:\\Users\\CBC MANOUBA\\Downloads\\business-plan-genie-main/docs/captures/originals/09-etape5-centrale-risque.png",
+      "name": "09-etape5-centrale-risque",
+      "mode": "viewport",
+      "scale": 2,
+      "marks": [
+        {
+          "name": "Etape 5",
+          "x": 727,
+          "y": 145,
+          "w": 60,
+          "h": 55
+        },
+        {
+          "name": "Centrale des risques",
+          "x": 377,
+          "y": 501,
+          "w": 846,
+          "h": 37
+        }
+      ]
+    },
+    {
+      "file": "C:\\Users\\CBC MANOUBA\\Downloads\\business-plan-genie-main/docs/captures/originals/10-etape6-investissement.png",
+      "name": "10-etape6-investissement",
+      "mode": "viewport",
+      "scale": 2,
+      "marks": [
+        {
+          "name": "Etape 6",
+          "x": 835,
+          "y": 145,
+          "w": 60,
+          "h": 55
+        },
+        {
+          "name": "Equipements",
+          "x": 274,
+          "y": 510,
+          "w": 1052,
+          "h": 20
+        },
+        {
+          "name": "Plan de financement",
+          "x": 274,
+          "y": 1172,
+          "w": 1052,
+          "h": 20
+        },
+        {
+          "name": "Ajouter Équipement",
+          "x": 274,
+          "y": 986,
+          "w": 190,
+          "h": 36
+        }
+      ]
+    },
+    {
+      "file": "C:\\Users\\CBC MANOUBA\\Downloads\\business-plan-genie-main/docs/captures/originals/11-etape7-marche.png",
+      "name": "11-etape7-marche",
+      "mode": "viewport",
+      "scale": 2,
+      "marks": [
+        {
+          "name": "Etape 7",
+          "x": 914,
+          "y": 145,
+          "w": 60,
+          "h": 55
+        },
+        {
+          "name": "Etude de marche",
+          "x": 377,
+          "y": 501,
+          "w": 846,
+          "h": 37
+        }
+      ]
+    },
+    {
+      "file": "C:\\Users\\CBC MANOUBA\\Downloads\\business-plan-genie-main/docs/captures/originals/12-etape8-rentabilite.png",
+      "name": "12-etape8-rentabilite",
+      "mode": "viewport",
+      "scale": 2,
+      "marks": [
+        {
+          "name": "Etape 8",
+          "x": 1079,
+          "y": 145,
+          "w": 60,
+          "h": 55
+        },
+        {
+          "name": "CA previsionnel",
+          "x": 274,
+          "y": 772,
+          "w": 1052,
+          "h": 20
+        },
+        {
+          "name": "Charges de personnel",
+          "x": 274,
+          "y": 1582,
+          "w": 236,
+          "h": 20
+        }
+      ]
+    },
+    {
+      "file": "C:\\Users\\CBC MANOUBA\\Downloads\\business-plan-genie-main/docs/captures/originals/13-etape9-ffom.png",
+      "name": "13-etape9-ffom",
+      "mode": "viewport",
+      "scale": 2,
+      "marks": [
+        {
+          "name": "Etape 9",
+          "x": 1101,
+          "y": 145,
+          "w": 60,
+          "h": 55
+        },
+        {
+          "name": "Forces",
+          "missing": true
+        }
+      ]
+    },
+    {
+      "file": "C:\\Users\\CBC MANOUBA\\Downloads\\business-plan-genie-main/docs/captures/originals/14-etape10-conclusion.png",
+      "name": "14-etape10-conclusion",
+      "mode": "viewport",
+      "scale": 2,
+      "marks": [
+        {
+          "name": "Etape 10",
+          "x": 1193,
+          "y": 145,
+          "w": 55,
+          "h": 55
+        },
+        {
+          "name": "Conclusion generale",
+          "missing": true
+        },
+        {
+          "name": "Améliorer avec IA",
+          "x": 1076,
+          "y": 501,
+          "w": 147,
+          "h": 36
+        }
+      ]
+    },
+    {
+      "file": "C:\\Users\\CBC MANOUBA\\Downloads\\business-plan-genie-main/docs/captures/originals/15-etape8-graphiques.png",
+      "name": "15-etape8-graphiques",
+      "mode": "viewport",
+      "scale": 2,
+      "marks": [
+        {
+          "name": "Graphique seuil de rentabilite",
+          "missing": true
+        },
+        {
+          "name": "Graphique evolution point mort",
+          "missing": true
+        }
+      ]
+    },
+    {
+      "file": "C:\\Users\\CBC MANOUBA\\Downloads\\business-plan-genie-main/docs/captures/originals/16-dossier-complet.png",
+      "name": "16-dossier-complet",
+      "mode": "viewport",
+      "scale": 2,
+      "marks": [
+        {
+          "name": "Audit et conseils experts",
+          "x": 398,
+          "y": 652,
+          "w": 462,
+          "h": 18
+        },
+        {
+          "name": "Évaluation du Business Plan",
+          "x": 958,
+          "y": 650,
+          "w": 244,
+          "h": 40
+        },
+        {
+          "name": "Export PDF",
+          "x": 655,
+          "y": 812,
+          "w": 130,
+          "h": 40
+        },
+        {
+          "name": "Export DOCX",
+          "x": 801,
+          "y": 812,
+          "w": 144,
+          "h": 40
+        }
+      ]
+    },
+    {
+      "file": "C:\\Users\\CBC MANOUBA\\Downloads\\business-plan-genie-main/docs/captures/originals/17-mode-expert.png",
+      "name": "17-mode-expert",
+      "mode": "element",
+      "scale": 2,
+      "marks": [
+        {
+          "name": "Titre",
+          "x": 31,
+          "y": 31,
+          "w": 550,
+          "h": 18
+        },
+        {
+          "name": "Option Groq",
+          "x": 72,
+          "y": 120,
+          "w": 496,
+          "h": 16
+        },
+        {
+          "name": "Option Gemini",
+          "x": 72,
+          "y": 204,
+          "w": 496,
+          "h": 16
+        },
+        {
+          "name": "Option Puter",
+          "x": 72,
+          "y": 308,
+          "w": 299,
+          "h": 16
+        },
+        {
+          "name": "Enregistrer la configuration",
+          "x": 366,
+          "y": 487,
+          "w": 215,
+          "h": 40
+        }
+      ]
+    },
+    {
+      "file": "C:\\Users\\CBC MANOUBA\\Downloads\\business-plan-genie-main/docs/captures/originals/18-audit.png",
+      "name": "18-audit",
+      "mode": "element",
+      "scale": 2,
+      "marks": []
+    }
+  ],
+  "failures": [
+    {
+      "name": "19-mode-sombre",
+      "error": "waitFor timeout: !!document.querySelector('h1')"
+    }
+  ]
+}

@@ -67,9 +67,17 @@ async function captureUpdated(page, language) {
   await shot(page, language, "credit", fields, [hypotheses]);
   await step(page, 6);
   await shot(page, language, "financing", page.locator("[data-financing-loan]"), [], undefined, false);
+  await captureMarket(page, language);
+}
+
+async function captureMarket(page, language) {
   await step(page, 7);
-  const market = page.locator('section[aria-labelledby="market-mix-heading"]');
-  await shot(page, language, "market", market, [page.locator("#productsDescription").locator("..")], 410);
+  const field = page.locator("#marketStudy");
+  await field.fill("");
+  const block = field.locator("..");
+  const propose = block.getByRole("button", { name: language === "ar" ? "اقتراح نص" : "Proposer un texte", exact: true });
+  await propose.waitFor();
+  await shot(page, language, "market", block, [propose.locator("..")]);
 }
 
 async function captureAI(page, language) {
@@ -195,7 +203,7 @@ async function verify(page, language) {
 }
 
 (async () => {
-  if (!["captures", "captures-updated", "captures-ai", "pdf", "verify"].includes(mode)) throw new Error("Commande attendue : captures, captures-updated, captures-ai, pdf ou verify.");
+  if (!["captures", "captures-updated", "captures-market", "captures-ai", "pdf", "verify"].includes(mode)) throw new Error("Commande attendue : captures, captures-updated, captures-market, captures-ai, pdf ou verify.");
   const browser = await chromium.launch({ executablePath: process.env.BTS_CHROMIUM });
   try {
     for (const language of ["fr", "ar"]) {
@@ -208,6 +216,10 @@ async function verify(page, language) {
       page.on("pageerror", error => errors.push(error.message));
       await page.goto(origin);
       if (mode === "captures-updated") await captureUpdated(page, language);
+      if (mode === "captures-market") {
+        await page.locator(".bpg-choice").nth(1).click();
+        await captureMarket(page, language);
+      }
       if (mode === "captures-ai") await captureAI(page, language);
       if (mode === "captures") await capture(page, language);
       if (mode === "pdf") await print(page, language);

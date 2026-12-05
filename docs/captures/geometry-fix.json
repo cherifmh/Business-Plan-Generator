@@ -1,0 +1,42 @@
+{
+  "scale": 2,
+  "shots": [
+    {
+      "file": "C:\\Users\\CBC MANOUBA\\Downloads\\business-plan-genie-main/docs/captures/originals/19-mode-sombre.png",
+      "name": "19-mode-sombre",
+      "mode": "viewport",
+      "scale": 2,
+      "marks": [
+        {
+          "name": "Bouton de theme",
+          "x": 1194,
+          "y": 14,
+          "w": 36,
+          "h": 36
+        }
+      ]
+    },
+    {
+      "file": "C:\\Users\\CBC MANOUBA\\Downloads\\business-plan-genie-main/docs/captures/originals/15-etape8-graphiques.png",
+      "name": "15-etape8-graphiques",
+      "mode": "viewport",
+      "scale": 2,
+      "marks": [
+        {
+          "name": "Graphique point mort",
+          "x": 266,
+          "y": 195,
+          "w": 501,
+          "h": 400
+        },
+        {
+          "name": "Courbes",
+          "x": 266,
+          "y": 195,
+          "w": 501,
+          "h": 400
+        }
+      ]
+    }
+  ]
+}

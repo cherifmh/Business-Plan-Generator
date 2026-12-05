@@ -1,5 +1,34 @@
 # Suivi de la mise à jour BTS
 
+## Recette interactive de l’assistance IA · 5 décembre 2026
+
+**Préparation.** L’application tourne sur `http://127.0.0.1:4317/` à partir de `codex/ai-restoration-v3` (`1fa31a6`). `main`, `origin/main` et la référence distante `refs/heads/main` pointent sur `7888018`. Les fichiers locaux préexistants ont été préservés. Vite surveille les sources en excluant les dossiers temporaires qui contiennent d’anciens profils de navigateur verrouillés. Chrome utilise un profil de recette isolé et Playwright confirme la présence de la commande « Importer un dossier PDF ou JSON ». L’observation réseau relève les hôtes, méthodes, statuts et types de réponse. Les secrets et le contenu du dossier restent hors du registre.
+
+**Import.** Après le téléversement via l’application, le dossier détaillé ouvert contient l’étude de marché, la conclusion générale et l’avis du conseiller. La présentation du projet, l’offre et la clientèle visée sont également renseignées. Une sauvegarde JSON de référence, téléchargée depuis l’interface et vérifiée au format de reprise, est conservée dans un dossier temporaire hors du dépôt. Une copie anonymisée distincte est prête à importer. Le moteur fournit les mêmes 15 faits financiers pour l’avis dans les deux fichiers.
+
+**Puter.** SDK chargé (HTTP 200) et connexion confirmée dans l’interface après authentification. Deux tests textuels réels distincts depuis le mode Expert, avec `infron:qwen/qwen3.8-27b:free` puis `openrouter:google/gemma-4-26b-a4b-it:free`, ont chacun produit six réponses HTTP 429 et le code `upstream_rate_limited`. Puter signale une limitation du fournisseur amont. Aucun compte n’a été déclaré à court de crédits. Les tests utilisaient la consigne fictive de connexion. Les scénarios rédactionnels Puter sont différés.
+
+**Groq et Gemini.** Clés configurées par l’utilisateur dans le mode Expert. Tests textuels réels réussis dans Chrome avec `qwen/qwen3.8-27b` chez Groq et `gemini-3.1-flash-lite` chez Gemini, HTTP 200 dans les deux cas. La copie anonymisée a été réimportée via la confirmation de remplacement de l’application après sauvegarde du dossier initial.
+
+**Marché, reformulation Groq.** HTTP 200 et premier texte bloqué par le contrôle des négations. Il exprimait une limite concurrentielle par « dépourvu de », omettait un besoin client et qualifiait une affirmation d’observation vérifiable sans source. Après reconnaissance de cette tournure, le deuxième texte omettait encore le besoin. Sur contre-expertise Astra High, la note intégrale devient le seul fait transmis pour la reformulation. Le troisième texte préserve les deux idées et le chiffre source, a été accepté et persiste après rechargement. Il conserve des affirmations présentes dans le PDF, dont le caractère documenté reste à vérifier.
+
+**Marché, création Groq.** Le champ réellement vide déclenchait une demande de brouillon avant toute requête. La création utilise désormais les éléments pertinents du dossier. Le premier résultat reprenait trop d’éléments hors marché et le deuxième réintroduisait une quantité en lettres, bloquée par le validateur. Astra High a limité le contexte à l’offre, la clientèle, le lieu et le canal lorsque disponibles. L’essai suivant a généré en un appel HTTP 200 un texte propre au projet, avec demande et concurrence présentées comme hypothèses. Acceptation et sauvegarde réelles après rechargement. Les deux guides en ligne et les deux PDF de 24 pages ont été régénérés avec les captures FR et AR correspondantes. Les deux téléchargements ont été vérifiés.
+
+**Conclusion Groq.** La première reformulation reproduisait le texte à l’identique. L’essai suivant ajoutait des éléments non étayés. Avec Astra High, la requête de reformulation est recentrée sur le brouillon et les réserves financières qualitatives, et l’interface écarte les copies identiques. La proposition finalement acceptée conserve les perspectives et conditions du texte de référence. La création intégrale a révélé un faux rejet de « une unité spécialisée » prise pour une quantité. Après correction, une conclusion qualitative à la première personne du pluriel a été acceptée et sauvegardée après rechargement. Elle comporte 228 mots, au-dessus de la longueur indicative.
+
+**Marché, reformulation Gemini.** HTTP 200 avec `gemini-3.1-flash-lite`. Le premier résultat exprimait bien l’avantage client avec « s’affranchissant de », que le contrôle lexical n’identifiait pas. Le même scénario a réussi après ajout de cette tournure au contrôle, avec conservation des idées et du chiffre original. Les affirmations de marché du texte source restent à vérifier.
+
+| Scénario | Puter.js | Groq | Gemini |
+| --- | --- | --- | --- |
+| Connexion réelle | Bloqué par une limitation amont confirmée (Qwen/Infron et Gemma/OpenRouter) | Réussi réellement | Réussi réellement |
+| Étude de marché — reformulation | Non testé | Réussi réellement après correction | Non testé |
+| Étude de marché — création sans texte | Non testé | Réussi réellement après correction | Non testé |
+| Conclusion — reformulation | Non testé | Non testé | Non testé |
+| Conclusion — création sans texte | Non testé | Non testé | Non testé |
+| Avis du conseiller — reformulation | Non testé | Non testé | Non testé |
+| Avis du conseiller — création sans texte | Non testé | Non testé | Non testé |
+| Acceptation et sauvegarde | Non testé | Non testé | Non testé |
+
 ## Restauration de l’assistance IA · 5 décembre 2026
 
 Base vérifiée sur `main` et `origin/main` à `78880180bb5ab77057dc4b60bb662a9b37e8b215`. Le travail est isolé sur `codex/ai-restoration-v3`. La référence historique `0f5c5f6` utilise un appel Puter avec une seule chaîne et accepte directement le texte. Ce comportement a été reproduit localement avec un SDK simulé.

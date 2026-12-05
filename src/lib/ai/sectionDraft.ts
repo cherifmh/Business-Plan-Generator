@@ -11,7 +11,7 @@ import { glossaryArabic } from "../../i18n/glossary";
 
 export type Intent = "proposer" | "reformuler" | "traduire";
 export type { Fact } from "./sectionFinance";
-export interface DraftRequest { champ: SectionId; mode: Intent; faits: Fact[]; modele?: StudyModel; langue?: Language; langueQuestion?: Language }
+export interface DraftRequest { champ: SectionId; mode: Intent; faits: Fact[]; modele?: StudyModel; langue?: Language; langueQuestion?: Language; nomsDuBrouillon?: string[]; controlesChiffres?: Fact[] }
 export interface DraftResult {
   statut: "proposition" | "a_completer";
   texte: string;
@@ -19,6 +19,7 @@ export interface DraftResult {
   pointsAVerifier?: string[];
 }
 
+const marketOfferSources = ["offer", "description", "products", "process"] as const;
 const allowed = {
   projectDescription: ["activity", "nature", "products", "premises", "audience", "place"],
   loanPurpose: ["loan", "term", "rate", "reason", "equipmentAllocation", "fundAllocation"],
@@ -27,7 +28,7 @@ const allowed = {
   productsDescription: ["description", "products", "target", "advantages"],
   manufacturingProcess: ["activity", "materials", "equipment"],
   targetAudience: ["audience", "place", "offer"],
-  marketStudy: ["place", "target"],
+  marketStudy: [...marketOfferSources, "target", "audience", "place", "channel"],
   marketingP2_price: ["prices"],
   marketingP3_place: ["channel", "place"],
   marketingP4_promotion: ["target"],
@@ -42,7 +43,7 @@ const allowed = {
   threats: ["study", "purchases"],
   premisesNeeds: ["neededPremises"],
   extensionDescription: ["extensionPlans"],
-  conclusion: ["description", "activity", "nature", "offer", "products", "target", "audience", "qualifications", "experience", "equipment", "advantages", "strengths", "opportunities", "purpose", "weaknesses", "threats"],
+  conclusion: ["description", "activity", "nature", "offer", "products", "target", "qualifications", "experience", "equipment", "advantages", "strengths", "opportunities", "purpose", "weaknesses", "threats"],
   editorAdvice: ["description", "activity", "nature", "qualifications", "experience", "process", "equipment", "target", "study", "sales", "strengths", "weaknesses", "threats", "purpose"],
 } as const satisfies Record<SectionId, readonly string[]>;
 
@@ -137,7 +138,7 @@ export function prepareDraft(champ: SectionId, mode: Intent, original: string, p
     return { request: { champ, mode, modele, langue, langueQuestion, faits: [{ id: "brouillon", source: "Texte original", valeur: original }] } };
   }
   if (mode === "proposer" && sectionUsesDraftNotes(champ) && original.trim()) mode = "reformuler";
-  const facts: Fact[] = [];
+  let facts: Fact[] = [];
   if (champ === "projectDescription" && mode === "proposer" &&
     ![p.projectTitle, p.projectLocation, p.projectDescription, ...(p.products ?? []).map(item => item.name)].some(v => v?.trim())) {
     return ask("Quelle activité souhaitez-vous présenter ? Indiquez ce que vous proposez et à quels clients.", "ما النشاط الذي تريد تقديمه؟ بيّن عرضك والحرفاء المعنيين.");
@@ -151,12 +152,10 @@ export function prepareDraft(champ: SectionId, mode: Intent, original: string, p
   if (champ === "loanPurpose" && mode === "proposer" && !p.creditRationale?.trim() && !positive(p.loanForEquipment) && !positive(p.loanForWorkingCapital)) {
     return ask("À quels achats ou besoins précis le crédit sera-t-il affecté ? Indiquez-les dans votre brouillon ou dans le motif du recours au crédit.", "لأي مشتريات أو احتياجات سيُخصّص القرض؟ بيّن ذلك في المسودة أو في سبب طلب القرض.");
   }
-  if (mode === "proposer" && sectionUsesDraftNotes(champ)) {
+  if (mode === "proposer" && sectionUsesDraftNotes(champ) && champ !== "marketStudy") {
     if (champ === "salesBreakdown") return ask("Quels moyens de paiement, acomptes ou délais avez-vous prévus ? Notez les conditions connues dans le brouillon.", "ما وسائل الدفع أو التسبقات أو الآجال المبرمجة؟ دوّن الشروط المعروفة في المسودة.");
     if (champ === "purchasingBreakdown") return ask("Quels fournisseurs ou quelles conditions d’approvisionnement connaissez-vous ? Notez-les dans le brouillon.", "ما المزوّدون أو شروط التزوّد المعروفة؟ دوّنها في المسودة.");
-    return champ === "marketStudy"
-      ? ask("Quelle observation, quel entretien ou quel devis daté étaye la demande ? Indiquez-le dans votre brouillon.", "ما الملاحظة أو المقابلة أو عرض الأسعار المؤرخ الذي يدعم الطلب؟ دوّن ذلك في المسودة.")
-      : ask("Quelle action de communication prévoyez-vous et pour quel public ? Indiquez-la dans votre brouillon.", "ما نشاط التواصل المبرمج وما الجمهور المستهدف؟ دوّنه في المسودة.");
+    return ask("Quelle action de communication prévoyez-vous et pour quel public ? Indiquez-la dans votre brouillon.", "ما نشاط التواصل المبرمج وما الجمهور المستهدف؟ دوّنه في المسودة.");
   }
   const prioritySection = champ === "conclusion" || champ === "editorAdvice";
   const financial = prioritySection ? financeFacts(p, champ === "conclusion") : [];
@@ -168,27 +167,41 @@ export function prepareDraft(champ: SectionId, mode: Intent, original: string, p
     opportunities: ["study", "target"],
     threats: ["study", "purchases"],
   } : {};
-  for (const key of specificFacts[champ] ?? allowed[champ]) {
+  const conclusionRewrite = champ === "conclusion" && mode === "reformuler";
+  const adviceRewrite = champ === "editorAdvice" && mode === "reformuler";
+  const factKeys = (champ === "marketStudy" && mode === "reformuler") || conclusionRewrite || adviceRewrite ? [] : specificFacts[champ] ?? allowed[champ];
+  for (const key of factKeys) {
     if (prioritySection && !hasProjectFacts && (key === "activity" || key === "nature" || key === "audience")) continue;
+    if (champ === "conclusion" && key === "products" && facts.some(fact => fact.id === "offer")) continue;
     const [source, read] = sources[key];
     const valeur = read(p)?.trim();
     if (valeur && !containsPersonalData(valeur, p) && !facts.some(fact => fact.valeur === valeur && (prioritySection || !["stock", "receivables", "payables", "cycle", "fund", "term", "rate"].includes(key)))) {
       facts.push({ id: key, source, valeur });
     }
   }
+  if (champ === "marketStudy" && mode === "proposer") {
+    const offer = facts.find(fact => marketOfferSources.some(key => key === fact.id));
+    if (!offer) return ask("Quel produit ou service le projet propose-t-il ? Précisez l’offre dans le dossier.", "ما المنتج أو الخدمة التي يقدمها المشروع؟ وضّح العرض في الملف.");
+    const customers = facts.find(fact => fact.id === "target" || fact.id === "audience");
+    facts = facts.filter(fact => fact === offer || fact === customers || fact.id === "place" || fact.id === "channel");
+  }
   if (champ === "editorAdvice" && !financial.length && (facts.length || mode === "reformuler")) {
     financial.push({ id: "incompleteProjection", source: "Validité du dossier", valeur: "Prévisions essentielles manquantes. Avis réservé." });
     if (p.bankLoan === 0) financial.push({ id: "noLoan", source: "Crédit demandé", valeur: "Aucun crédit déclaré." });
   }
-  facts.push(...financial);
+  facts.push(...(adviceRewrite ? adviceRewriteFacts(original, financial) : financial));
   if (mode === "reformuler") {
     const duplicate = facts.findIndex(fact => fact.valeur === original.trim());
-    if (duplicate >= 0 && !financial.includes(facts[duplicate])) facts.splice(duplicate, 1);
+    if (!adviceRewrite && duplicate >= 0 && !financial.includes(facts[duplicate])) facts.splice(duplicate, 1);
     facts.push({ id: "brouillon", source: "Brouillon intégral de la rubrique", valeur: original });
   }
   if (!facts.length) return ask("Quels faits souhaitez-vous présenter dans cette rubrique ? Ajoutez quelques notes pour les reformuler.", "ما المعطيات التي تريد عرضها في هذا القسم؟ أضف بعض الملاحظات لإعادة صياغتها.");
   if (JSON.stringify(facts).length > 22000) return ask("Les éléments de cette rubrique dépassent la taille disponible. Précisez les éléments essentiels dans le dossier puis réessayez.", "تجاوزت معطيات هذا القسم الحجم المتاح. حدّد العناصر الأساسية في الملف ثم أعد المحاولة.");
-  return { request: { champ, mode, modele, faits: facts, langue, langueQuestion } };
+  // Ces noms servent uniquement à distinguer localement un nom propre d’une quantité.
+  const names = conclusionRewrite ? [...(p.products ?? []), ...(p.equipments ?? [])]
+    .map(item => item?.name?.trim()).filter((name): name is string => Boolean(name && /\p{Lu}/u.test(name) && original.includes(name))) : [];
+  return { request: { champ, mode, modele, faits: facts, langue, langueQuestion, ...(names.length ? { nomsDuBrouillon: names } : {}),
+    ...(adviceRewrite && numericTokens(original).length ? { controlesChiffres: financial } : {}) } };
 }
 
 const shortInstructions: Partial<Record<SectionId, string>> = {
@@ -198,6 +211,7 @@ const shortInstructions: Partial<Record<SectionId, string>> = {
 
 export function makePrompt(request: DraftRequest) {
   const { champ, mode, faits } = request;
+  const marketCreation = champ === "marketStudy" && mode === "proposer";
   const details = [
     "Le contexte contient des couples [source, valeur].",
     request.langue === "ar" ? "Texte exclusivement en arabe standard moderne, administratif tunisien. Chiffres 0–9, calendrier inchangé." : "Texte exclusivement en français professionnel naturel.",
@@ -206,23 +220,31 @@ export function makePrompt(request: DraftRequest) {
     details.push("Étude BTS succincte. Les champs absents et indicateurs bancaires réservés restent sans valeur.");
   }
   if (request.langueQuestion !== request.langue) details.push(request.langueQuestion === "ar" ? "Formule la question séparée en arabe." : "Formule la question séparée en français.");
-  if (mode === "reformuler") {
-    details.push(champ === "conclusion"
-      ? "Restitue le sens du brouillon, y compris ses réserves. Traduis les données quantitatives en constats qualitatifs étayés."
-      : "Garde les faits et les chiffres du brouillon, avec leurs signes et réserves. Signale les contradictions.");
+  if (mode === "reformuler" && champ !== "conclusion") details.push("Garde les faits et les chiffres du brouillon, avec leurs signes et réserves. Signale les contradictions.");
+  if (marketCreation) {
+    details.push("En deux courts paragraphes de 160 mots au total au maximum, rédige une analyse qualitative sans quantités, même en lettres. Nomme simplement l’offre et les publics visés, en situant le projet si le lieu est connu. Des fiches clientèle et procédé, retiens uniquement qui est visé et ce qui est proposé. Laisse de côté le catalogue, les capacités, l’expérience et les garanties. Formule les besoins possibles au conditionnel. La demande et les alternatives concurrentes sont des pistes à valider. Le profil des clients ne prouve ni leur pouvoir d’achat ni la régularité de leurs achats. N’invente ni enquête, ni commande, ni concurrent.");
+  }
+  if (champ === "conclusion" && mode === "proposer") {
+    details.push("N’utilise aucune notation contenant un chiffre. Désigne les publics par leur nom en toutes lettres. Présente-les comme les clientèles envisagées, sans déduire leur pouvoir d’achat ou la régularité de leurs achats. Cite une formation ou une expérience seulement si elle figure explicitement dans le dossier. Écarte les promesses de sécurité ou de réussite. Présente les perspectives comme des possibilités.");
   }
   if (mode !== "traduire" && (champ === "conclusion" || champ === "editorAdvice")) {
     details.push("Sépare les paragraphes par une ligne vide. N’ajoute ni titre, ni liste, ni numérotation.");
   }
-  if (champ === "editorAdvice" && mode !== "traduire") {
-    details.push("Si une donnée essentielle manque, présente un avis réservé. Donne chaque indicateur utile avec sa valeur, son unité et son exercice. Si la demande de crédit est inconnue, précise-le dans l’appréciation de faisabilité.");
-  } else if (champ !== "conclusion" || mode === "traduire") {
+  if (champ === "editorAdvice" && mode === "proposer") {
+    details.push("Si une donnée essentielle manque, présente un avis réservé. L’écart calculé est celui du plan complet : à zéro, ressources et besoins s’équilibrent. Ne reconstitue pas le solde à partir du crédit ou de l’apport. Donne chaque indicateur utile dans une phrase distincte avec sa valeur, son unité et son exercice. Si la demande de crédit est inconnue, précise-le dans l’appréciation de faisabilité.");
+  } else if (!marketCreation && (champ !== "conclusion" || mode === "traduire")) {
     details.push("Pour chaque nombre, conserve la valeur exacte, le signe, l’unité et l’exercice.");
   }
   details.push("Si une contradiction empêche de rédiger ou si aucun texte fiable n’est possible, réponds par une seule question de clarification.");
-  const section = mode === "traduire"
-    ? "Traduis fidèlement le brouillon sans enrichissement. Garde les noms propres, les faits, les montants, les unités, les périodes et les réserves."
-    : (request.modele === "bts_simplified" && shortInstructions[champ]) || sectionCatalogue[champ].instruction;
+  let section: string = (request.modele === "bts_simplified" && shortInstructions[champ]) || sectionCatalogue[champ].instruction;
+  if (mode === "traduire") {
+    section = "Traduis fidèlement le brouillon sans enrichissement. Garde les noms propres, les faits, les montants, les unités, les périodes et les réserves.";
+  } else if (champ === "conclusion" && mode === "reformuler") {
+    const length = request.modele === "bts_simplified" ? "un ou deux paragraphes" : "deux ou trois paragraphes";
+    section = `Réécris le brouillon en ${length} à la première personne du pluriel. Traite le brouillon paragraphe par paragraphe en conservant son ordre et son découpage s’il respecte déjà ce format. Reformule sans résumer. Reprends séparément chaque perspective commerciale et condition de réussite explicite. Conserve le degré de certitude et cite uniquement les qualifications du brouillon. Les seules données complémentaires admises sont les réserves financières transmises. Reste qualitatif, sans quantité même en lettres, sans avis bancaire ni garantie de réussite.`;
+  } else if (champ === "editorAdvice" && mode === "reformuler") {
+    section = "Réécris l’avis du conseiller en trois ou quatre paragraphes, dans l’ordre du brouillon. Conserve ses idées, son degré de certitude et chaque condition explicite. N’ajoute aucun chiffre au brouillon. Garde les indicateurs qualitatifs si le brouillon les décrit ainsi. Les contrôles joints servent uniquement à repérer une incohérence. Une demande de crédit ne renseigne pas sur les autres ressources. Termine avec le même avis motivé et ses conditions. Si l’avis est favorable sous réserve, conserve cette formulation et nomme chacune de ses conditions. Un dossier signalé incomplet exige un avis réservé et une insuffisance financière démontrée doit être expliquée.";
+  }
   if (request.langue === "ar" && mode !== "traduire") {
     if (champ === "conclusion") details.push("اكتب باسم الباعث بصيغة المتكلم الجمع (نسعى، نطمح، مشروعنا)، دون إلزام بذكر نحن. لا تذكر أي أرقام أو مقادير حتى بالحروف، ولا تقدّم رأياً بنكياً أو ضماناً.");
     if (champ === "editorAdvice") details.push(`استعمل المصطلحات التونسية: ${glossaryArabic(["turnover", "netResult", "breakEven", "debtServiceCoverage", "repaymentCapacity"])}. اختم برأي المستشار المعلّل (إيجابي، إيجابي مع التحفظات، سلبي أو متحفظ) أو بتقييم الجدوى عند غياب القرض.`);
@@ -285,6 +307,7 @@ function numericTokens(text: string): string[] {
 }
 
 const negation = /\b(?:aucun(?:e|s|es)?|sans|ni|pas|jamais|nulle?s?)\b|(?:^|\s)(?:ما\s+\S+ش|لا|ليس[ت]?|لم|لن|موش|مش|غير)(?=\s|$)/giu;
+const marketNegation = new RegExp(negation.source + /|\b(?:dépourvue?s?|absence|s[’']affranch(?:ir|it|issent|issant))\s+d(?:(?:es?|u)\b|[’'])/.source, negation.flags);
 const reservation = /(?:^|[^\p{L}])(?:à (?:confirmer|vérifier|valider)|sous réserve|hypothèse|éventuel(?:le)?|(?:non|pas) confirm[ée]e?s?)\b|(?:يلزم|لازم|مبدئي|فرضية)/giu;
 
 const sensitiveTopics = {
@@ -379,7 +402,7 @@ function paragraphs(text: string) {
   return (blocks.length > 1 ? blocks : normalized.split("\n")).map(block => block.trim()).filter(Boolean);
 }
 
-function assertConclusion(text: string, cited: Fact[], language: Language, simplified = false, checkLength = true) {
+function assertConclusion(text: string, cited: Fact[], language: Language, simplified = false, checkLength = true, namesFromDraft: string[] = []) {
   const arabic = text.normalize("NFKC").replace(/[\p{M}\u0640]/gu, "");
   const arabicVoice = /(?<!\p{L})[وف]?(?:نحن|ن(?:سعى|طمح|هدف|عمل|عتزم|تطلع|توقع|قترح|نجز|حرص|لتزم|قدّم|قدم|تابع|طور|ضع|خطط|واصل|عتمد|وفر|درك)\p{L}*|(?:مشروع|نشاط|رؤيت|فريق|هدف|خطت|استعداد|تمويل|عرض|ورشت|جهود|التزام|خدمت)نا)(?!\p{L})/u;
   if (language === "ar" ? !arabicVoice.test(arabic) : !/\b(?:nous|notre|nos)\b/iu.test(text) || /\b(?:le promoteur|la promotrice|les promoteurs|l’entrepreneur|le porteur du projet)\b/iu.test(text)) {
@@ -391,7 +414,8 @@ function assertConclusion(text: string, cited: Fact[], language: Language, simpl
       ? "La conclusion doit comporter un ou deux paragraphes sans titre ni liste. Votre texte est conservé."
       : "La conclusion doit comporter deux ou trois paragraphes sans titre ni liste. Votre texte est conservé.");
   }
-  let narrative = text.replace(/(?<!\p{L})(?:remis(?:e)? à neuf|à neuf|[œo]il neuf|regard neuf|(?:matériel|équipements?|produits?) neufs?|matières? premières?|au premier plan|de premier plan|de première importance|en premier lieu|en deux mots|à deux pas|un tiers de confiance)(?!\p{L})/giu, "");
+  let narrative = text.replace(/(?<!\p{L})(?:remis(?:e)? à neuf|à neuf|[œo]il neuf|regard neuf|(?:matériel|équipements?|produits?) neufs?|matières? premières?|au premier plan|de premier plan|de première importance|en premier lieu|en deux mots|à deux pas|un tiers de confiance|une unité spécialisée)(?!\p{L})/giu, "");
+  for (const name of namesFromDraft) narrative = narrative.split(name).join("");
   for (const fact of cited.filter(fact => fact.id === "products" || fact.id === "equipment")) {
     for (const name of fact.valeur.split(", ").filter(value => /\p{Lu}/u.test(value))) {
       narrative = narrative.split(name).join("");
@@ -448,8 +472,33 @@ const adviceMetrics = [
   { roles: /القرض المطلوب|crédit (?:sollicit[ée]|demand[ée])|prêt demand[ée]/iu, ids: ["requestedLoan"] },
   { roles: /المساهمة الشخصية|apport (?:personnel|du promoteur)/iu, ids: ["personalEquity"] },
   { roles: /كلفة المشروع|coût (?:total|du projet)|investissement total/iu, ids: ["investment"] },
+  { roles: /مجموع الموارد|total des ressources|ressources totales/iu, ids: ["fundingResources"] },
+  { roles: /\bdotation\b|\bاعتماد\b/iu, ids: ["fundingAllocation"] },
+  { roles: /\bsubvention\b|\bمنحة\b/iu, ids: ["fundingGrant"] },
+  { roles: /autres financements|تمويلات أخرى/iu, ids: ["fundingOther"] },
   { roles: /فجوة التمويل|فارق التمويل|écart (?:de financement|du plan de financement|entre (?:les )?ressources et (?:les )?besoins)/iu, ids: ["fundingGap"] },
 ];
+
+function adviceRewriteFacts(original: string, financial: Fact[]): Fact[] {
+  const numericMetrics = new Set(numericTokens(original).length
+    ? adviceMetrics.filter(metric => metric.roles.test(original)).flatMap(metric => metric.ids)
+    : []);
+  const selected: Fact[] = [];
+  for (const fact of financial) {
+    if (numericMetrics.has(fact.id) || ["noLoan", "incompleteProjection", "fiscalUnconfirmed", "persistentLoss", "debtUnknown"].includes(fact.id)) {
+      selected.push(fact);
+    } else if (fact.id === "requestedLoan") {
+      selected.push({ ...fact, valeur: "Un crédit est demandé." });
+    } else if (fact.id.startsWith("debtShortfall")) {
+      selected.push(numericMetrics.has("debtMinimum") ? fact : { ...fact, valeur: fact.valeur.split(" · ")[0] });
+    } else if (fact.id === "fundingGap") {
+      const gap = Number(measurementValue(fact.valeur)?.replace("tnd", ""));
+      if (gap < 0) selected.push({ ...fact, id: "fundingDeficit", valeur: "Les ressources ne couvrent pas les besoins." });
+      if (gap > 0) selected.push({ ...fact, valeur: "Les ressources dépassent les besoins." });
+    }
+  }
+  return selected;
+}
 
 const periodExpression = /(?<!\p{L})(?:an|années?|exercices?|(?:ال)?سن(?:ة|وات)|التمرين)\s*(\d+)(?:\s*(?:à|إلى|[-–])\s*(\d+))?/giu;
 
@@ -545,10 +594,17 @@ function assertEditorAdvice(text: string, facts: Fact[], cited: Fact[], simplifi
     throw new DraftValidationError("Les données essentielles sont incomplètes. Un avis réservé est nécessaire. Votre texte est conservé.");
   }
   const shortfalls = facts.filter(fact => fact.id.startsWith("debtShortfall"));
-  const majorRisk = shortfalls.length || facts.some(fact => fact.id === "persistentLoss"
+  const majorRisk = shortfalls.length || facts.some(fact => fact.id === "persistentLoss" || fact.id === "fundingDeficit"
     || fact.id === "fundingGap" && Number(numericTokens(fact.valeur)[0]?.replace("tnd", "")) <= -0.001);
   if (majorRisk && verdict === "positive") {
     throw new DraftValidationError("Une insuffisance financière démontrée exige un avis qui la prenne en compte. Votre texte est conservé.");
+  }
+  const original = facts.find(fact => fact.id === "brouillon");
+  const originalParts = original ? paragraphs(original.valeur) : [];
+  const originalVerdict = adviceVerdict(originalParts[originalParts.length - 1] ?? "");
+  if (originalVerdict && originalVerdict !== verdict && !facts.some(fact => fact.id === "incompleteProjection") &&
+      !(majorRisk && originalVerdict === "positive")) {
+    throw new DraftValidationError("La reformulation modifie l’avis final du brouillon sans justification financière. Votre texte est conservé.");
   }
   if (shortfalls.length) {
     const riskClauses = clauses(text).filter(clause => /قصور|نقص|عجز|غير كافي|دون العتبة|لا تكفي|insuffis|fragilis|tension|sous le seuil|en deçà|à sécuriser|inférieur/iu.test(clause));
@@ -639,12 +695,20 @@ export function readDraft(raw: string, request: DraftRequest): DraftResult {
     }
     if (request.mode !== "proposer") {
       const original = facts.find(fact => fact.id === "brouillon")?.valeur || "";
-      for (const marker of [negation, reservation]) {
+      if (request.champ === "conclusion" && request.mode === "reformuler" &&
+          original.trim().replace(/\s+/g, " ") === texte.replace(/\s+/g, " ")) {
+        throw new DraftValidationError("La proposition reprend la conclusion à l’identique. Reformulez-la pour apporter une amélioration rédactionnelle.");
+      }
+      for (const marker of [request.champ === "marketStudy" ? marketNegation : negation, reservation]) {
         if ((original.match(marker)?.length ?? 0) > (texte.match(marker)?.length ?? 0)) {
           throw new DraftValidationError("La reformulation semble omettre une négation ou une réserve. Votre texte est conservé.");
         }
       }
       const proposed = new Set(measurements);
+      if (request.champ === "editorAdvice" && request.mode === "reformuler") {
+        const originalNumbers = new Set(numericTokens(original));
+        if (measurements.some(token => !originalNumbers.has(token))) throw new DraftValidationError("La reformulation ajoute un chiffre absent du brouillon.");
+      }
       if ((request.champ !== "conclusion" || request.mode === "traduire") && numericTokens(original).some(token => !proposed.has(token))) {
         throw new DraftValidationError("La reformulation omet une donnée chiffrée du brouillon.");
       }
@@ -654,10 +718,10 @@ export function readDraft(raw: string, request: DraftRequest): DraftResult {
     let pointsAVerifier: string[] | undefined;
     if (request.mode === "traduire") pointsAVerifier = ["Vérifiez les noms propres, les faits et les réserves avant d’accepter la traduction."];
     else if (request.champ === "conclusion") {
-      assertConclusion(texte, facts, projectLanguage(request.langue), request.modele === "bts_simplified");
+      assertConclusion(texte, facts, projectLanguage(request.langue), request.modele === "bts_simplified", true, request.nomsDuBrouillon);
       pointsAVerifier = ["Vérifiez que la conclusion reprend les faits et réserves du dossier dans la voix du promoteur. " + disclaimer];
     } else if (request.champ === "editorAdvice") {
-      pointsAVerifier = assertEditorAdvice(texte, facts, facts, request.modele === "bts_simplified");
+      pointsAVerifier = assertEditorAdvice(texte, facts, request.controlesChiffres ?? facts, request.modele === "bts_simplified");
     } else if (measurements.length) {
       pointsAVerifier = ["Rapprochez les chiffres, leur objet et leurs unités des données transmises."];
     }

@@ -467,7 +467,7 @@ export const interfaceMessages = {
   market_mix: ["Stratégie commerciale et marketing mix (7P)","الاستراتيجية التجارية والمزيج التسويقي (7P)"],
   market_operations: ["Organisation de l’exploitation","تنظيم الاستغلال"],
   market_demand: ["Demande, concurrence et positionnement","الطلب والمنافسة والتموقع"],
-  market_demand_help: ["Citez une observation datée sur la demande, les alternatives existantes et le créneau encore mal couvert.","اذكر ملاحظة مؤرخة حول الطلب والبدائل المتاحة والفرصة التي لم تُلبَّ بعد."],
+  market_demand_help: ["Décrivez la demande, les alternatives et le créneau visé. Vous pouvez demander une première proposition à partir du dossier, puis compléter avec vos observations datées.","صف الطلب والبدائل والفرصة المستهدفة. يمكنك طلب اقتراح أولي انطلاقًا من الملف ثم استكماله بملاحظاتك المؤرخة."],
   market_target_help: ["Précisez les acheteurs prioritaires, leurs critères d’achat et, si utile, qui utilise et qui paie le produit.","حدّد المشترين ذوي الأولوية ومعايير شرائهم، وعند الحاجة من يستعمل المنتج ومن يدفع ثمنه."],
   market_offer: ["P1 · Offre et différenciation","P1 · العرض وعناصر التميّز"],
   market_offer_help: ["Expliquez ce que l’offre apporte au client. Appuyez-vous sur les produits et services déjà renseignés dans le dossier.","وضّح القيمة التي يقدّمها العرض للحريف، بالاستناد إلى المنتجات والخدمات المسجّلة في الملف."],

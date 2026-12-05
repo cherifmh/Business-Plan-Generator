@@ -1,0 +1,79 @@
+{
+  "scale": 2,
+  "shots": [
+    {
+      "file": "C:\\Users\\CBC MANOUBA\\Downloads\\business-plan-genie-main/docs/captures/originals/04-formulaire-outils.png",
+      "name": "04-formulaire-outils",
+      "mode": "viewport",
+      "scale": 2,
+      "masks": [
+        {
+          "name": "MASK:CIN",
+          "x": 377,
+          "y": 658,
+          "w": 204,
+          "h": 40
+        },
+        {
+          "name": "MASK:Telephone",
+          "x": 377,
+          "y": 746,
+          "w": 415,
+          "h": 40
+        },
+        {
+          "name": "MASK:Email",
+          "x": 808,
+          "y": 746,
+          "w": 415,
+          "h": 40
+        },
+        {
+          "name": "MASK:Adresse",
+          "x": 808,
+          "y": 666,
+          "w": 415,
+          "h": 40
+        }
+      ],
+      "marks": []
+    },
+    {
+      "file": "C:\\Users\\CBC MANOUBA\\Downloads\\business-plan-genie-main/docs/captures/originals/05-etape1-promoteur.png",
+      "name": "05-etape1-promoteur",
+      "mode": "viewport",
+      "scale": 2,
+      "masks": [
+        {
+          "name": "MASK:CIN",
+          "x": 377,
+          "y": 658,
+          "w": 204,
+          "h": 40
+        },
+        {
+          "name": "MASK:Telephone",
+          "x": 377,
+          "y": 746,
+          "w": 415,
+          "h": 40
+        },
+        {
+          "name": "MASK:Email",
+          "x": 808,
+          "y": 746,
+          "w": 415,
+          "h": 40
+        },
+        {
+          "name": "MASK:Adresse",
+          "x": 808,
+          "y": 666,
+          "w": 415,
+          "h": 40
+        }
+      ],
+      "marks": []
+    }
+  ]
+}

@@ -1,0 +1,569 @@
+{
+  "demoEntry": {
+    "label": "formulaire-demo",
+    "headings": [
+      "H3 :: Promoteur",
+      "H3 :: Informations Personnelles",
+      "H3 :: Situation & Instruction",
+      "H3 :: Informations Financières"
+    ],
+    "cards": [],
+    "buttons": [
+      "Retour à l'accueil",
+      "1 Promoteur",
+      "2 Qualifications",
+      "3 Projet",
+      "4 Crédit",
+      "5 Centrale Risque",
+      "6 Investissement",
+      "7 Marché & Exploitation",
+      "8 Rentabilité & Croisière",
+      "9 Analyse FFOM",
+      "10 Conclusion",
+      "Enregistrer le Projet",
+      "Charger un Projet (JSON / PDF)",
+      "Mode Expert",
+      "🚀 Quitter la démo et tout effacer",
+      "Universitaire",
+      "Marié(e)",
+      "Non Obligatoire",
+      "Propriété",
+      "Précédent",
+      "Suivant"
+    ],
+    "inputs": 11,
+    "alerts": []
+  },
+  "stepNav": [
+    {
+      "text": "",
+      "title": "Passer en mode sombre",
+      "aria": "Changer le thème"
+    },
+    {
+      "text": "Retour à l'accueil",
+      "title": "",
+      "aria": ""
+    },
+    {
+      "text": "1 Promoteur",
+      "title": "Promoteur",
+      "aria": ""
+    },
+    {
+      "text": "2 Qualifications",
+      "title": "Qualifications",
+      "aria": ""
+    },
+    {
+      "text": "3 Projet",
+      "title": "Projet",
+      "aria": ""
+    },
+    {
+      "text": "4 Crédit",
+      "title": "Crédit",
+      "aria": ""
+    },
+    {
+      "text": "5 Centrale Risque",
+      "title": "Centrale Risque",
+      "aria": ""
+    },
+    {
+      "text": "6 Investissement",
+      "title": "Investissement",
+      "aria": ""
+    },
+    {
+      "text": "7 Marché & Exploitation",
+      "title": "Marché & Exploitation",
+      "aria": ""
+    },
+    {
+      "text": "8 Rentabilité & Croisière",
+      "title": "Rentabilité & Croisière",
+      "aria": ""
+    },
+    {
+      "text": "9 Analyse FFOM",
+      "title": "Analyse FFOM",
+      "aria": ""
+    },
+    {
+      "text": "10 Conclusion",
+      "title": "Conclusion",
+      "aria": ""
+    },
+    {
+      "text": "Enregistrer le Projet",
+      "title": "",
+      "aria": ""
+    },
+    {
+      "text": "Charger un Projet (JSON / PDF)",
+      "title": "",
+      "aria": ""
+    },
+    {
+      "text": "Mode Expert",
+      "title": "",
+      "aria": ""
+    },
+    {
+      "text": "🚀 Quitter la démo et tout effacer",
+      "title": "",
+      "aria": ""
+    },
+    {
+      "text": "Universitaire",
+      "title": "",
+      "aria": ""
+    },
+    {
+      "text": "Marié(e)",
+      "title": "",
+      "aria": ""
+    },
+    {
+      "text": "Non Obligatoire",
+      "title": "",
+      "aria": ""
+    },
+    {
+      "text": "Propriété",
+      "title": "",
+      "aria": ""
+    },
+    {
+      "text": "Précédent",
+      "title": "",
+      "aria": ""
+    },
+    {
+      "text": "",
+      "title": "Promoteur",
+      "aria": ""
+    },
+    {
+      "text": "",
+      "title": "Qualifications",
+      "aria": ""
+    },
+    {
+      "text": "",
+      "title": "Projet",
+      "aria": ""
+    },
+    {
+      "text": "",
+      "title": "Crédit",
+      "aria": ""
+    },
+    {
+      "text": "",
+      "title": "Centrale Risque",
+      "aria": ""
+    },
+    {
+      "text": "",
+      "title": "Investissement",
+      "aria": ""
+    },
+    {
+      "text": "",
+      "title": "Marché & Exploitation",
+      "aria": ""
+    },
+    {
+      "text": "",
+      "title": "Rentabilité & Croisière",
+      "aria": ""
+    },
+    {
+      "text": "",
+      "title": "Analyse FFOM",
+      "aria": ""
+    },
+    {
+      "text": "",
+      "title": "Conclusion",
+      "aria": ""
+    },
+    {
+      "text": "Suivant",
+      "title": "",
+      "aria": ""
+    }
+  ],
+  "steps": [
+    {
+      "label": "etape-Promoteur",
+      "headings": [
+        "H3 :: Promoteur",
+        "H3 :: Informations Personnelles",
+        "H3 :: Situation & Instruction",
+        "H3 :: Informations Financières"
+      ],
+      "cards": [],
+      "buttons": [
+        "Retour à l'accueil",
+        "1 Promoteur",
+        "2 Qualifications",
+        "3 Projet",
+        "4 Crédit",
+        "5 Centrale Risque",
+        "6 Investissement",
+        "7 Marché & Exploitation",
+        "8 Rentabilité & Croisière",
+        "9 Analyse FFOM",
+        "10 Conclusion",
+        "Enregistrer le Projet",
+        "Charger un Projet (JSON / PDF)",
+        "Mode Expert",
+        "🚀 Quitter la démo et tout effacer",
+        "Universitaire",
+        "Marié(e)",
+        "Non Obligatoire",
+        "Propriété",
+        "Précédent",
+        "Suivant"
+      ],
+      "inputs": 11,
+      "alerts": []
+    },
+    {
+      "label": "etape-Qualifications",
+      "headings": [
+        "H3 :: Qualifications"
+      ],
+      "cards": [],
+      "buttons": [
+        "Retour à l'accueil",
+        "Promoteur",
+        "2 Qualifications",
+        "3 Projet",
+        "4 Crédit",
+        "5 Centrale Risque",
+        "6 Investissement",
+        "7 Marché & Exploitation",
+        "8 Rentabilité & Croisière",
+        "9 Analyse FFOM",
+        "10 Conclusion",
+        "Enregistrer le Projet",
+        "Charger un Projet (JSON / PDF)",
+        "Mode Expert",
+        "🚀 Quitter la démo et tout effacer",
+        "Ajouter",
+        "Ajouter",
+        "Ajouter Autre",
+        "Ajouter Expérience",
+        "Précédent",
+        "Suivant"
+      ],
+      "inputs": 31,
+      "alerts": []
+    },
+    {
+      "label": "etape-Projet",
+      "headings": [
+        "H3 :: Projet",
+        "H3 :: Activité & Projet"
+      ],
+      "cards": [],
+      "buttons": [
+        "Retour à l'accueil",
+        "Promoteur",
+        "Qualifications",
+        "3 Projet",
+        "4 Crédit",
+        "5 Centrale Risque",
+        "6 Investissement",
+        "7 Marché & Exploitation",
+        "8 Rentabilité & Croisière",
+        "9 Analyse FFOM",
+        "10 Conclusion",
+        "Enregistrer le Projet",
+        "Charger un Projet (JSON / PDF)",
+        "Mode Expert",
+        "🚀 Quitter la démo et tout effacer",
+        "Améliorer avec IA",
+        "Services",
+        "Activité digitale",
+        "Mixte",
+        "Hybride",
+        "Création",
+        "SARL",
+        "Location",
+        "Précédent",
+        "Suivant"
+      ],
+      "inputs": 9,
+      "alerts": []
+    },
+    {
+      "label": "etape-Crédit",
+      "headings": [
+        "H3 :: Crédit",
+        "H3 :: Détails du Crédit Sollicité"
+      ],
+      "cards": [],
+      "buttons": [
+        "Retour à l'accueil",
+        "Promoteur",
+        "Qualifications",
+        "Projet",
+        "4 Crédit",
+        "5 Centrale Risque",
+        "6 Investissement",
+        "7 Marché & Exploitation",
+        "8 Rentabilité & Croisière",
+        "9 Analyse FFOM",
+        "10 Conclusion",
+        "Enregistrer le Projet",
+        "Charger un Projet (JSON / PDF)",
+        "Mode Expert",
+        "🚀 Quitter la démo et tout effacer",
+        "Améliorer avec IA",
+        "Améliorer avec IA",
+        "Précédent",
+        "Suivant"
+      ],
+      "inputs": 6,
+      "alerts": []
+    },
+    {
+      "label": "etape-Centrale Risque",
+      "headings": [
+        "H3 :: Centrale Risque",
+        "H3 :: Centrale des Risques (BCT)"
+      ],
+      "cards": [],
+      "buttons": [
+        "Retour à l'accueil",
+        "Promoteur",
+        "Qualifications",
+        "Projet",
+        "Crédit",
+        "5 Centrale Risque",
+        "6 Investissement",
+        "7 Marché & Exploitation",
+        "8 Rentabilité & Croisière",
+        "9 Analyse FFOM",
+        "10 Conclusion",
+        "Enregistrer le Projet",
+        "Charger un Projet (JSON / PDF)",
+        "Mode Expert",
+        "🚀 Quitter la démo et tout effacer",
+        "Précédent",
+        "Suivant"
+      ],
+      "inputs": 2,
+      "alerts": []
+    },
+    {
+      "label": "etape-Investissement",
+      "headings": [
+        "H3 :: Investissement",
+        "H3 :: Détails des Équipements & Investissements",
+        "H3 :: Plan de Financement",
+        "H4 :: EMPLOIS (Besoins)",
+        "H4 :: RESSOURCES (Financement)"
+      ],
+      "cards": [],
+      "buttons": [
+        "Retour à l'accueil",
+        "Promoteur",
+        "Qualifications",
+        "Projet",
+        "Crédit",
+        "Centrale Risque",
+        "6 Investissement",
+        "7 Marché & Exploitation",
+        "8 Rentabilité & Croisière",
+        "9 Analyse FFOM",
+        "10 Conclusion",
+        "Enregistrer le Projet",
+        "Charger un Projet (JSON / PDF)",
+        "Mode Expert",
+        "🚀 Quitter la démo et tout effacer",
+        "Ajouter Équipement",
+        "Précédent",
+        "Suivant"
+      ],
+      "inputs": 29,
+      "alerts": [
+        "",
+        "",
+        "",
+        "",
+        ""
+      ]
+    },
+    {
+      "label": "etape-Marché & Exploitation",
+      "headings": [
+        "H3 :: Marché & Exploitation",
+        "H3 :: Étude de Marché & Organisation"
+      ],
+      "cards": [],
+      "buttons": [
+        "Retour à l'accueil",
+        "Promoteur",
+        "Qualifications",
+        "Projet",
+        "Crédit",
+        "Centrale Risque",
+        "Investissement",
+        "7 Marché & Exploitation",
+        "8 Rentabilité & Croisière",
+        "9 Analyse FFOM",
+        "10 Conclusion",
+        "Enregistrer le Projet",
+        "Charger un Projet (JSON / PDF)",
+        "Mode Expert",
+        "🚀 Quitter la démo et tout effacer",
+        "Améliorer avec IA",
+        "Améliorer avec IA",
+        "Améliorer avec IA",
+        "Améliorer avec IA",
+        "Améliorer avec IA",
+        "Améliorer avec IA",
+        "Améliorer avec IA",
+        "Améliorer avec IA",
+        "Améliorer avec IA",
+        "Améliorer avec IA",
+        "Améliorer avec IA",
+        "Améliorer avec IA",
+        "Améliorer avec IA",
+        "Améliorer avec IA",
+        "Améliorer avec IA",
+        "Précédent",
+        "Suivant"
+      ],
+      "inputs": 16,
+      "alerts": []
+    },
+    {
+      "label": "etape-Rentabilité & Croisière",
+      "headings": [
+        "H3 :: Rentabilité & Croisière",
+        "H3 :: 1. Chiffre d'Affaires Prévisionnel (7 Ans)",
+        "H3 :: 2. Achats de Matières Premières & Consommations",
+        "H3 :: 3. Charges de Personnel",
+        "H3 :: 4. Charges Extérieures (Projections)",
+        "H3 :: 5. Fiscalité & Taxes",
+        "H3 :: 6. Tableau d'Amortissements Détaillé",
+        "H3 :: 7. Tableau des Charges Financières (Crédit)",
+        "H3 :: TABLEAU D'EXPLOITATION PRÉVISIONNEL",
+        "H3 :: TABLEAU D'EXPLOITATION DE L'ANNÉE DE CROISIÈRE (AN 1)",
+        "H3 :: Analyse des Coûts (Année Croisière)",
+        "H3 :: Indicateurs de Rentabilité Globale",
+        "H3 :: ANALYSE DU SEUIL DE RENTABILITÉ (POINT MORT - CROISIÈRE)",
+        "H3 :: ÉVOLUTION DU POINT MORT (7 ANS)",
+        "H3 :: ÉVOLUTION DE LA RENTABILITÉ (CA VS RÉSULTAT NET)",
+        "H3 :: COURBE DE RÉCUPÉRATION & CASH FLOW CUMULÉ"
+      ],
+      "cards": [],
+      "buttons": [
+        "Retour à l'accueil",
+        "Promoteur",
+        "Qualifications",
+        "Projet",
+        "Crédit",
+        "Centrale Risque",
+        "Investissement",
+        "Marché & Exploitation",
+        "8 Rentabilité & Croisière",
+        "9 Analyse FFOM",
+        "10 Conclusion",
+        "Enregistrer le Projet",
+        "Charger un Projet (JSON / PDF)",
+        "Mode Expert",
+        "🚀 Quitter la démo et tout effacer",
+        "Ajouter Produit",
+        "Classe 1",
+        "Ajouter Personnel",
+        "Régime Réel",
+        "Précédent",
+        "Suivant"
+      ],
+      "inputs": 121,
+      "alerts": [
+        "",
+        "",
+        "",
+        "",
+        "",
+        "",
+        ""
+      ]
+    },
+    {
+      "label": "etape-Analyse FFOM",
+      "headings": [
+        "H3 :: Analyse FFOM"
+      ],
+      "cards": [],
+      "buttons": [
+        "Retour à l'accueil",
+        "Promoteur",
+        "Qualifications",
+        "Projet",
+        "Crédit",
+        "Centrale Risque",
+        "Investissement",
+        "Marché & Exploitation",
+        "Rentabilité & Croisière",
+        "9 Analyse FFOM",
+        "10 Conclusion",
+        "Enregistrer le Projet",
+        "Charger un Projet (JSON / PDF)",
+        "Mode Expert",
+        "🚀 Quitter la démo et tout effacer",
+        "Améliorer avec IA",
+        "Améliorer avec IA",
+        "Améliorer avec IA",
+        "Améliorer avec IA",
+        "Précédent",
+        "Suivant"
+      ],
+      "inputs": 5,
+      "alerts": []
+    },
+    {
+      "label": "etape-Conclusion",
+      "headings": [
+        "H3 :: Conclusion",
+        "H4 :: Audit & Conseils Experts",
+        "H3 :: Dossier Complet"
+      ],
+      "cards": [],
+      "buttons": [
+        "Retour à l'accueil",
+        "Promoteur",
+        "Qualifications",
+        "Projet",
+        "Crédit",
+        "Centrale Risque",
+        "Investissement",
+        "Marché & Exploitation",
+        "Rentabilité & Croisière",
+        "Analyse FFOM",
+        "10 Conclusion",
+        "Enregistrer le Projet",
+        "Charger un Projet (JSON / PDF)",
+        "Mode Expert",
+        "🚀 Quitter la démo et tout effacer",
+        "Améliorer avec IA",
+        "Améliorer avec IA",
+        "Évaluation du Business Plan",
+        "Export PDF",
+        "Export DOCX",
+        "Précédent"
+      ],
+      "inputs": 3,
+      "alerts": []
+    }
+  ]
+}

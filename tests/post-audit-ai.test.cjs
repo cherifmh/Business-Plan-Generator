@@ -60,11 +60,13 @@ test("La proposition refuse les chiffres inventés et accepte le texte direct en
 });
 
 test("Après rejet d’une conclusion, le texte reste disponible pour une correction locale", async () => {
-  const { request } = prepareDraft("conclusion", "reformuler", "Nous fabriquons du mobilier à Sfax pour les artisans.", {});
+  const note = "Nous fabriquons du mobilier à Sfax pour les artisans.";
+  const { request } = prepareDraft("conclusion", "reformuler", note, {});
   const texte = "Nous fabriquons du mobilier\nà Sfax.\n\nNous destinons notre offre\naux artisans.";
-  const incomplete = "Nous fabriquons du mobilier à Sfax pour les artisans.";
+  const incomplete = "Nous fabriquons du mobilier à Sfax.";
   await assert.rejects(requestDraft(request, async () => incomplete),
     error => error.proposal === incomplete && /deux ou trois paragraphes/.test(error.message));
+  assert.throws(() => readDraft(note.replace("à Sfax", "\nà Sfax"), request), /à l’identique/);
   const result = readDraft(texte, request);
   assert.equal(result.texte, texte);
   assert.ok(result.pointsAVerifier.length);
@@ -101,6 +103,48 @@ test("I02 : réutiliser un entretien dans Marché sans reposer la question", () 
   assert.equal(question, undefined);
   assert.equal(request.mode, "reformuler");
   assert.ok(makePrompt(request).prompt.includes(note));
+});
+
+test("Marché : un champ vide réutilise les faits du dossier sans envoyer le brouillon effacé", () => {
+  const { request, question } = prepareDraft("marketStudy", "proposer", "", {
+    projectDescription: "Atelier de réparation de vélos",
+    targetAudience: "Cyclistes du quartier",
+    projectLocation: "Nabeul",
+    salesChannel: "Physique",
+    marketStudy: "Ancienne note à exclure",
+  });
+  assert.equal(question, undefined);
+  assert.equal(request.mode, "proposer");
+  const { prompt, systemInstruction } = makePrompt(request);
+  assert.match(prompt, /réparation de vélos/);
+  assert.match(prompt, /Cyclistes du quartier/);
+  assert.match(prompt, /Nabeul/);
+  assert.match(systemInstruction, /pistes à valider/);
+  assert.doesNotMatch(prompt, /Ancienne note à exclure|Brouillon intégral/);
+});
+
+test("Marché : la création sélectionne une source publiable pour l’offre puis une pour la clientèle", () => {
+  const project = {
+    productsDescription: "Réparation de cycles",
+    projectDescription: "Atelier de mécanique",
+    products: [{ name: "Forfait entretien 25 opérations" }],
+    manufacturingProcess: "Diagnostic de cycle par un mécanicien avec quinze ans d’expérience.",
+    targetAudience: "Cyclistes du quartier", customerType: ["B2C"],
+    projectLocation: "Nabeul", salesChannel: "Physique", projectExploitationMode: "location",
+  };
+  const create = overrides => prepareDraft("marketStudy", "proposer", "", { ...project, ...overrides }).request;
+  const request = create({});
+  assert.deepEqual(request.faits.map(fact => fact.id), ["offer", "target", "place", "channel"]);
+  const { prompt, systemInstruction } = makePrompt(request);
+  assert.doesNotMatch(prompt, /Atelier de mécanique|25 opérations|quinze ans|B2C|location/);
+  assert.match(systemInstruction, /sans quantités, même en lettres/);
+  assert.doesNotMatch(systemInstruction, /Pour chaque nombre/);
+  assert.throws(() => readDraft("La clientèle compte quinze cyclistes.", request), /quantité/);
+  const fallback = create({ productsDescription: "Contact contact@example.invalid", targetAudience: "" });
+  assert.deepEqual(fallback.faits.map(fact => fact.id), ["description", "audience", "place", "channel"]);
+  assert.doesNotMatch(makePrompt(fallback).prompt, /example\.invalid/);
+  assert.equal(create({ productsDescription: "", projectDescription: "" }).faits[0].id, "products");
+  assert.equal(create({ productsDescription: "", projectDescription: "", products: [] }).faits[0].id, "process");
 });
 
 const credit = {
@@ -286,6 +330,24 @@ test("I01 : une quantité en lettres sans fait autorisé est écartée", () => {
   assert.throws(() => readDraft(proposal("Quinze artisans utilisent des pièces locales."), request), /quantité/);
 });
 
+test("Marché : la note seule alimente la reformulation et ses deux limites sont conservées", () => {
+  const note = "La demande augmente. Les clients cherchent des repas sans préparation quotidienne. Les concurrents ne proposent pas de cuisine intégrée.";
+  const project = { projectLocation: "Ariana", targetAudience: "Le projet vise les salariés du quartier." };
+  const alternative = "Les alternatives concurrentes seraient dépourvues de cuisine intégrée.";
+  for (const mode of ["proposer", "reformuler"]) {
+    const { request } = prepareDraft("marketStudy", mode, note, project);
+    const { prompt, systemInstruction } = makePrompt(request);
+    assert.equal(request.mode, "reformuler");
+    assert.deepEqual(JSON.parse(prompt).faits.map(([, valeur]) => valeur), [note]);
+    assert.match(systemInstruction, /conditionnel/);
+    const complete = "La demande pourrait augmenter. Les clients rechercheraient des repas sans préparation quotidienne. " + alternative;
+    assert.equal(readDraft(complete, request).statut, "proposition");
+    assert.equal(readDraft(complete.replace("sans préparation quotidienne", "tout en s’affranchissant de la préparation quotidienne"), request).statut, "proposition");
+    assert.throws(() => readDraft(alternative, request), /omettre une négation/);
+    assert.throws(() => readDraft(project.targetAudience + " La demande augmente face aux concurrents ne proposant pas de cuisine intégrée.", request), /omettre une négation/);
+  }
+});
+
 test("I01 : les chiffres arabes conservent la valeur au millime et l’unité", () => {
   const note = "تكلفة المواد ١٬٢٥٠٫١٢٥ دينار.";
   const { request } = prepareDraft("purchasingBreakdown", "reformuler", note, {});
@@ -346,6 +408,40 @@ test("Conclusion : distingue les mots quantitatifs, les noms propres et les expr
   assert.throws(() => readDraft(proposal("Le promoteur propose la Table Les Trois Chênes.\n\nIl prévoit de remettre le matériel à neuf.", ["products"]), request), /au nom du promoteur/);
 });
 
+test("Conclusion : la reformulation se limite au brouillon et aux réserves calculées", () => {
+  const project = { ...atelier, loanDuration: 24, cruiseYearMode: "manual", cruiseYear: 3,
+    manualProjections: { 0: { turnover: 75000 } }, targetAudience: "Public étranger",
+    hasScientificQualifications: true, scientificDiplomas: [{ diplomaName: "Gestion des équipes" }],
+  };
+  const note = "Notre atelier propose du mobilier. La clientèle reste à confirmer.";
+  const { request } = prepareDraft("conclusion", "reformuler", note, project);
+  const ids = request.faits.map(fact => fact.id);
+  assert.ok(ids.includes("repaymentRisk"));
+  assert.ok(ids.every(id => ["brouillon", "fiscalUnconfirmed", "financingUnconfirmed", "repaymentRisk", "financingGap"].includes(id)));
+  const { prompt, systemInstruction } = makePrompt(request);
+  assert.match(prompt, /Notre atelier propose du mobilier/);
+  assert.doesNotMatch(prompt, /Public étranger|Gestion des équipes/);
+  assert.match(systemInstruction, /qualifications du brouillon/);
+  const creation = requestFor("conclusion", project);
+  assert.equal(finance(creation, "target"), project.targetAudience);
+  assert.match(finance(creation, "qualifications"), /Gestion des équipes/);
+
+  const name = "Table Les Trois Chênes";
+  const original = "Nous proposons la " + name + ". Nous prévoyons de suivre les commandes.";
+  const branded = prepareDraft("conclusion", "reformuler", original, { products: [{ name }, { name: "Produit distinct" }] }).request;
+  assert.deepEqual(branded.faits.map(fact => fact.id), ["brouillon"]);
+  const text = "Notre offre comprend la " + name + ".\n\nNous assurerons le suivi des commandes.";
+  assert.equal(readDraft(text, branded).texte, text);
+  assert.throws(() => readDraft(text + " Nous prévoyons trois commandes.", branded), /qualitative/);
+});
+
+test("Conclusion : une unité spécialisée désigne l’activité, sans autoriser les quantités", () => {
+  const request = requestFor("conclusion");
+  const wording = "Nous projetons de créer une unité spécialisée dans notre secteur.\n\nNous souhaitons développer l’activité progressivement.";
+  assert.equal(readDraft(wording, request).texte, wording);
+  assert.throws(() => readDraft(wording.replace("une unité spécialisée", "deux unités spécialisées"), request), /qualitative/);
+});
+
 test("Avis : dossier rentable et équilibré, chiffres au millime et avis motivé", () => {
   const request = requestFor("editorAdvice");
   assert.equal(finance(request, "fundingGap"), "Montage initial · 0 TND");
@@ -354,6 +450,14 @@ test("Avis : dossier rentable et équilibré, chiffres au millime et avis motiv�
   const result = readDraft(proposal(adviceText(analysis, favorable), allFacts(request)), request);
   assert.match(result.texte, /avis favorable au financement/);
   assert.ok(result.pointsAVerifier.length);
+});
+
+test("Avis : le total des ressources et les financements complémentaires explicitent le solde calculé", () => {
+  const request = requestFor("editorAdvice", { ...atelier, personalContribution: 0, dotation: 15000 });
+  assert.equal(finance(request, "fundingResources"), finance(request, "investment"));
+  assert.equal(finance(request, "fundingGap"), "Montage initial · 0 TND");
+  assert.equal(finance(request, "fundingAllocation"), "Montage initial · 15 000 TND");
+  assert.match(makePrompt(request).systemInstruction, /à zéro, ressources et besoins s’équilibrent/);
 });
 
 test("Avis : une rentabilité plus faible est interprétée avec les réserves du dossier", () => {

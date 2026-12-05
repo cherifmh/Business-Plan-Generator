@@ -52,8 +52,12 @@ export function financeFacts(project: Partial<BusinessPlanData>, qualitative: bo
     add(id, source, period + " · " + (Number.isFinite(value) ? money(value) : notComputable));
   if (finance.uses > 0) {
     amount("investment", "Coût total du projet", finance.uses, "Montage initial");
+    amount("fundingResources", "Total des ressources du plan de financement", finance.resources, "Montage initial");
     amount("personalEquity", "Apport personnel", data.personalContribution, "Montage initial");
     amount("fundingGap", "Écart du plan de financement (ressources moins besoins)", finance.gap, "Montage initial");
+    if (data.dotation) amount("fundingAllocation", "Dotation déclarée au plan de financement", data.dotation, "Montage initial");
+    if (data.grantAmount) amount("fundingGrant", "Subvention déclarée au plan de financement", data.grantAmount, "Montage initial");
+    if (data.otherFunding) amount("fundingOther", "Autres financements déclarés au plan de financement", data.otherFunding, "Montage initial");
   }
   if (loanDeclared) {
     amount("requestedLoan", "Crédit bancaire du plan de financement", data.bankLoan, "Montage initial");
