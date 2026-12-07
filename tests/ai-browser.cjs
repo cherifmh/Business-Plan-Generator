@@ -12,16 +12,16 @@ new Function("module", "require", bundle.text)(fixture, require);
 const origin = process.env.BTS_TEST_URL || "http://127.0.0.1:4305";
 const copy = {
   fr: {
-    settings: "Mode Expert", load: "Charger Puter.js", signIn: "Se connecter à Puter", test: "Tester la connexion",
+    settings: "Mode Expert", signIn: "Se connecter à Puter", test: "Tester la connexion",
     tested: "Réponse textuelle reçue", propose: "Proposer un texte", send: /(?:Autoriser|Confirmer) et envoyer/,
-    use: "Utiliser ce texte", keep: "Garder mon texte", quota: /crédits insuffisants/, check: "Vérifier la correction",
+    use: "Utiliser ce texte", keep: "Garder mon texte", quota: /crédits insuffisants/,
     conclusion: "Notre projet répond aux besoins des artisans de la région.\n\nNous suivrons les commandes et la qualité de notre travail.",
     advice: "Le projet s’appuie sur une offre adaptée à la demande locale.\n\nLes hypothèses commerciales doivent être vérifiées.\n\nLe financement paraît justifié, sous réserve de confirmer la demande.",
   },
   ar: {
-    settings: "وضع الخبير", load: "تحميل Puter.js", signIn: "تسجيل الدخول إلى Puter", test: "اختبار الاتصال",
+    settings: "وضع الخبير", signIn: "تسجيل الدخول إلى Puter", test: "اختبار الاتصال",
     tested: "تم تلقّي ردّ نصي", propose: "اقتراح نص", send: /(?:السماح والإرسال|تأكيد وإرسال)/,
-    use: "استخدام هذا النص", keep: "الاحتفاظ بنصّي", quota: /عدم كفاية الرصيد/, check: "التحقّق من التصحيح",
+    use: "استخدام هذا النص", keep: "الاحتفاظ بنصّي", quota: /عدم كفاية الرصيد/,
     conclusion: "نحرص في ورشتنا على تقديم أثاث ملائم لحاجات الحرفاء.\n\nونلتزم بمتابعة الأعمال وتحسين جودة الخدمة.",
     advice: "يتلاءم نشاط الورشة مع خبرة الباعثة.\n\nتحتاج فرضيات المبيعات إلى التثبت.\n\nيوصى بالتمويل شريطة تأكيد الطلب ومراجعة الفرضيات.",
   },
@@ -59,15 +59,13 @@ const copy = {
       await page.goto(origin);
       const dialog = page.getByRole("dialog");
       await page.getByRole("button", { name: labels.settings, exact: true }).click();
-      await dialog.getByRole("button", { name: labels.load, exact: true }).click();
       await dialog.getByRole("button", { name: labels.signIn, exact: true }).click();
       const calls = () => page.evaluate(() => window.aiCalls);
       assert.equal((await calls()).length, 0);
       await dialog.getByRole("button", { name: labels.test, exact: true }).click();
       await dialog.getByText(labels.tested, { exact: false }).waitFor();
       assert.equal((await calls())[0].prompt, "Réponds uniquement par le mot OK.");
-      assert.match((await calls())[0].model, /:free$/);
-      assert.equal((await calls())[0].fallback, false);
+      assert.equal((await calls())[0].fallback, undefined);
       await page.keyboard.press("Escape");
 
       for (const champ of ["conclusion", "editorAdvice"]) {
@@ -89,15 +87,14 @@ const copy = {
         if (champ === "editorAdvice") {
           await page.evaluate(() => { window.aiInvalid = true; });
           await dialog.getByRole("button", { name: labels.send }).click();
-          const correction = dialog.locator("#editorAdvice-rejected");
-          await correction.waitFor();
+          const proposalBox = dialog.locator("#editorAdvice-proposal");
+          await proposalBox.waitFor();
           assert.equal(await textarea.inputValue(), before);
-          const rejectedCalls = (await calls()).length;
-          await correction.fill(expected);
-          await dialog.getByRole("button", { name: labels.check, exact: true }).click();
+          const editedCalls = (await calls()).length;
+          await proposalBox.fill(expected);
           await dialog.getByRole("checkbox").check();
           await dialog.getByRole("button", { name: labels.use, exact: true }).click();
-          assert.equal((await calls()).length, rejectedCalls);
+          assert.equal((await calls()).length, editedCalls);
           assert.equal(await textarea.inputValue(), expected);
           await page.waitForFunction(expected => JSON.parse(localStorage.getItem("bpg_draft_data")).data.editorAdvice === expected, expected);
           continue;

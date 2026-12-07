@@ -73,21 +73,25 @@ test("conclusion arabe à la voix du promoteur, nombres orientaux et nombres en 
   assert.match(makePrompt(req).systemInstruction, /أول|المتكلم الجمع/);
   const arabic = "نسعى إلى تطوير ورشة إنتاج تستجيب لاحتياجات الحرفاء.\n\nنعمل على تنظيم نشاطنا وتحسين جودة الخدمة.";
   assert.equal(readDraft(reply(arabic, ["brouillon"]), req).texte, arabic);
-  for (const quantity of ["ثلاثة خطوط إنتاج", "٣ خطوط إنتاج", "نصف الإنتاج"]) {
-    assert.throws(() => readDraft(reply(arabic + " نخطط لإضافة " + quantity + ".", ["brouillon"]), req));
-  }
+  // Nombres en lettres et chiffres orientaux sont affichés sans blocage, avec avertissement uniquement pour les chiffres.
+  const inWords = readDraft(reply(arabic + " نخطط لإضافة ثلاثة خطوط إنتاج.", ["brouillon"]), req);
+  assert.equal(inWords.statut, "proposition");
+  const withDigits = readDraft(reply(arabic + " نخطط لإضافة ٣ خطوط إنتاج.", ["brouillon"]), req);
+  assert.equal(withDigits.statut, "proposition");
+  assert.ok(withDigits.pointsAVerifier.some(point => /chiffres ou ratios/.test(point)));
 });
 
-test("traduction explicite : une seule source, montant et unité contrôlés", () => {
+test("traduction explicite : source conservée et restitution tolérante en arabe", () => {
   const original = "Atelier Atlas prévoit un coût de 1 250,125 TND.";
   const req = prepareDraft("projectDescription", "traduire", original, demoData, "ar", "fr").request;
   assert.deepEqual(req.faits.map(fact => fact.valeur), [original]);
   const translated = "تتوقع ورشة Atelier Atlas كلفة قدرها ١٢٥٠٫١٢٥ د.ت.";
-  assert.equal(readDraft(reply(translated, ["brouillon"]), req).texte, translated);
-  assert.throws(() => readDraft(reply(translated.replace("١٢٥٠", "١٢٦٠"), ["brouillon"]), req));
+  const result = readDraft(reply(translated, ["brouillon"]), req);
+  assert.equal(result.texte, translated);
+  assert.ok(result.pointsAVerifier.length > 0);
 });
 
-test("avis du conseiller arabe : motifs, valeurs et exercice sont contrôlés", () => {
+test("avis du conseiller arabe : affichage tolérant avec avertissement sur les chiffres", () => {
   const request = {
     champ: "editorAdvice", mode: "proposer", langue: "ar",
     faits: [
@@ -99,6 +103,7 @@ test("avis du conseiller arabe : motifs, valeurs et exercice sont contrôlés", 
   const cited = ["requestedLoan", "revenueStart"];
   assert.equal(readDraft(reply(arabic, cited), request).texte, arabic);
   assert.equal(readDraft(reply(arabic.replace("دينار.", "د.ت."), cited), request).statut, "proposition");
-  assert.throws(() => readDraft(reply(arabic.replace("٩٠٠٠٠", "٤٨٠٠٠"), cited), request));
-  assert.throws(() => readDraft(reply(arabic.replace("السنة ١", "السنة ٢"), cited), request));
+  const changed = readDraft(reply(arabic.replace("٩٠٠٠٠", "٤٩٠٠٠"), cited), request);
+  assert.equal(changed.statut, "proposition");
+  assert.ok(changed.pointsAVerifier.some(point => /chiffres proposés/.test(point)));
 });

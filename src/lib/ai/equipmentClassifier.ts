@@ -189,10 +189,19 @@ const CATEGORY_PROMPT_LIST = SELECTABLE_AMORTIZATION_CATEGORIES.map(
 ).join("\n");
 
 const parseAiCategory = (response: string): string | null => {
+  const cleaned = response.trim().replace(/^<think>[\s\S]*?<\/think>\s*/iu, "").replace(/^\x60{3}(?:json)?\s*|\s*\x60{3}$/gi, "");
   try {
-    const parsed = JSON.parse(response.trim().replace(/^\x60{3}(?:json)?\s*|\s*\x60{3}$/gi, ""));
-    return typeof parsed?.categoryId === "string" && VALID_CATEGORY_IDS.has(parsed.categoryId) ? parsed.categoryId : null;
-  } catch { return null; }
+    const parsed = JSON.parse(cleaned);
+    if (typeof parsed?.categoryId === "string" && VALID_CATEGORY_IDS.has(parsed.categoryId)) {
+      return parsed.categoryId;
+    }
+  } catch {
+    // Fallback recovery if model wrapped JSON in prose or returned malformed JSON.
+  }
+  const keyMatch = cleaned.match(/"categoryId"\s*:\s*"([^"]+)"/i);
+  if (keyMatch && VALID_CATEGORY_IDS.has(keyMatch[1])) return keyMatch[1];
+  const bareMatch = cleaned.match(/\b((?:I|II|III|IV|V|VI)\.\d+(?:\.[a-z])?)\b/);
+  return bareMatch && VALID_CATEGORY_IDS.has(bareMatch[1]) ? bareMatch[1] : null;
 };
 const classifyWithAI = async (
   name: string
@@ -209,10 +218,11 @@ const classifyWithAI = async (
   ].join("\n");
 
   const response = await aiManager.generateSection(prompt, {
-    maxTokens: 120,
+    maxTokens: 512,
     provider, purpose: "equipment",
     temperature: 0,
     responseFormat: "json",
+    taskComplexity: "structured",
     systemInstruction: AI_SYSTEM_INSTRUCTION,
   });
 

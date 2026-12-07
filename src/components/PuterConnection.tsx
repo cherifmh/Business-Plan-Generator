@@ -18,25 +18,28 @@ export function PuterConnection({ onConnected }: { onConnected?: () => void }) {
     setPending(true);
     setError("");
     try {
-      if (ready) await puter.signIn();
-      else await puter.init();
+      await puter.signIn();
       setReady(puter.isReady());
       setSignedIn(puter.isSignedIn());
       if (puter.isSignedIn()) onConnected?.();
     } catch (failure) {
+      setReady(puter.isReady());
       const issue = normalizeAIError(failure, "puter");
-      setError(ready && issue.code === "cancel" ? aiText(language, "signInCancelled") : aiErrorText(language, issue));
+      setError(issue.code === "cancel" ? aiText(language, "signInCancelled") : aiErrorText(language, issue, "puter"));
     } finally {
       setPending(false);
     }
   }
 
   const connected = signedIn && puter.isSignedIn();
+  const selectedModel = puter.getSelectedModel();
   return <div className="space-y-2 rounded-md border p-3 text-start text-sm" dir={language === "ar" ? "rtl" : "ltr"} data-puter-connection>
-    <p className="break-all font-medium" dir="ltr">{puter.getSelectedModel()}</p>
+    <p className="break-all font-medium" dir={selectedModel === "auto" ? undefined : "ltr"}>
+      {selectedModel === "auto" ? aiText(language, "puterAuto") : selectedModel}
+    </p>
     {connected ? <p role="status">{aiText(language, "signedIn")}</p> : <>
       <Button type="button" variant="outline" size="sm" onClick={connect} disabled={pending} aria-busy={pending}>
-        {aiText(language, pending ? (ready ? "signingIn" : "loading") : ready ? "signIn" : "load")}
+        {aiText(language, pending ? (ready ? "signingIn" : "loading") : "signIn")}
       </Button>
       <p className="text-muted-foreground">{aiText(language, "loadHelp")}</p>
     </>}

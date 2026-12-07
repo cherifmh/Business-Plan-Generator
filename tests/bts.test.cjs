@@ -106,9 +106,11 @@ for (const field of Object.keys(sectionCatalogue)) {
       assert.ok(prepared.question);
       assert.equal(prepared.request, undefined);
     });
-    await t.test("contradiction : rejet d’un chiffre ajouté", () => {
+    await t.test("contradiction : avertissement non bloquant sur un chiffre ajouté", () => {
       const { request } = prepareDraft(field, "reformuler", note, demoData);
-      assert.throws(() => readDraft(JSON.stringify({ statut: "proposition", texte: note + " Prix : 900001 TND.", faitsUtilises: ["brouillon"], question: "" }), request));
+      const reply = readDraft(JSON.stringify({ statut: "proposition", texte: note + " Prix : 900001 TND.", faitsUtilises: ["brouillon"], question: "" }), request);
+      assert.equal(reply.statut, "proposition");
+      assert.ok(reply.pointsAVerifier.length > 0);
     });
   });
 }
@@ -123,10 +125,12 @@ test("Salaire annuel importé : hériter du salaire lorsque l’année ne préci
   assert.deepEqual(restore(createProjectBackup(result.data)).data, result.data);
 });
 
-test("Reformulation : refuser la disparition d’une négation ou réserve", () => {
+test("Reformulation : la consigne rappelle la conservation des négations et réserves sans bloquer la réponse", () => {
   for (const note of ["Aucune garantie n’est confirmée.", "ما عناش ضمان مؤكد.", "Garantie à confirmer."]) {
     const { request } = prepareDraft("editorAdvice", "reformuler", note, initialData);
-    assert.throws(() => readDraft(JSON.stringify({ statut: "proposition", texte: "La garantie est confirmée.", faitsUtilises: ["brouillon"], question: "" }), request), /négation ou une réserve/);
+    assert.match(makePrompt(request).systemInstruction, /négations|réserves/);
+    const reply = readDraft(JSON.stringify({ statut: "proposition", texte: "La garantie est confirmée.", faitsUtilises: ["brouillon"], question: "" }), request);
+    assert.equal(reply.statut, "proposition");
   }
 });
 

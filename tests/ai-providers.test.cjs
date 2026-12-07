@@ -5,7 +5,7 @@ const { buildSync } = require("esbuild");
 const { outputFiles: [bundle] } = buildSync({
   stdin: {
     loader: "ts", resolveDir: process.cwd(),
-    contents: 'export * from "./src/lib/ai/puter"; export * from "./src/lib/ai/manager"; export * from "./src/lib/ai/sectionDraft"; export * from "./src/data/demoData";',
+    contents: 'export * from "./src/lib/ai/puter"; export * from "./src/lib/ai/groq"; export * from "./src/lib/ai/gemini"; export * from "./src/lib/ai/manager"; export * from "./src/lib/ai/modelRegistry"; export * from "./src/lib/ai/types"; export * from "./src/lib/ai/sectionDraft"; export * from "./src/data/demoData";',
   },
   bundle: true, platform: "node", packages: "external", format: "cjs", write: false,
   define: { "import.meta.env": "{}" },
@@ -15,11 +15,19 @@ const saved = new Map();
 new Function("module", "require", "localStorage", bundle.text)(moduleCache, require, {
   getItem: key => saved.get(key) ?? null, setItem: (key, value) => saved.set(key, value), removeItem: key => saved.delete(key),
 });
-const { PuterProvider, PUTER_MODEL, PUTER_FREE_MODELS, aiManager, grantAIConsent, revokeAIConsent, prepareDraft, requestDraft, createDemoProject } = moduleCache.exports;
+const {
+  PuterProvider, PUTER_AUTO_MODEL, PUTER_MODEL, PUTER_FREE_MODELS,
+  GroqProvider, GeminiProvider,
+  clearCachedModels, sanitizeAIDiagnostic,
+  aiManager, grantAIConsent, revokeAIConsent, prepareDraft, requestDraft, createDemoProject,
+} = moduleCache.exports;
 const is = code => error => error.code === code;
 
-function sdk(signedIn, chat = async () => "OK", signIn) {
-  return { ai: { chat }, auth: { isSignedIn: signedIn, signIn: signIn ?? (async () => {}) } };
+function sdk(signedIn, chat = async () => "OK", signIn, listModels) {
+  return {
+    ai: { chat, ...(listModels ? { listModels } : {}) },
+    auth: { isSignedIn: signedIn, signIn: signIn ?? (async () => {}) },
+  };
 }
 
 test("Puter : le SDK est chargé à la demande, partagé et relancé après échec", async t => {
@@ -46,7 +54,7 @@ test("Puter : le SDK est chargé à la demande, partagé et relancé après éch
   assert.equal(tags.length, 2);
 });
 
-test("Puter : connexion explicite, popup, annulation et session expirée", async t => {
+test("Puter : connexion explicite en un clic, popup, annulation et session expirée", async t => {
   let signedIn = false;
   let attempts = 0;
   let authFailure;
@@ -76,38 +84,55 @@ test("Puter : connexion explicite, popup, annulation et session expirée", async
   assert.equal(requestAuth, true);
 });
 
-test("Puter : modèles, blocs texte, quota, troncature et refus sont distingués", async t => {
+test("Puter : découverte dynamique des modèles gratuits, sans fallback:false ni passage payant", async t => {
+  clearCachedModels("puter");
   const calls = [];
   let response;
   let rejected;
+  const catalog = [
+    { id: "openrouter:google/gemma-4-26b-a4b-it:free", name: "Gemma 4 26B", costs: { prompt: 0, completion: 0 }, modalities: { output: ["text"] } },
+    { id: "openrouter:google/gemma-4-31b-it:free", name: "Gemma 4 31B", costs: { prompt: 0, completion: 0 }, modalities: { output: ["text"] } },
+    { id: "infron:openai/gpt-5.4-nano", name: "GPT-5.4 Nano", costs: { prompt: 16, completion: 100 }, modalities: { output: ["text"] } },
+  ];
   global.window = { puter: sdk(() => true, async (...args) => {
     calls.push(args);
     if (rejected) throw rejected;
     return response;
-  }) };
-  t.after(() => { delete global.window; });
+  }, undefined, async () => catalog) };
+  t.after(() => { delete global.window; clearCachedModels("puter"); });
+
   const provider = new PuterProvider();
+  assert.equal(provider.getSelectedModel(), PUTER_AUTO_MODEL);
   response = "Texte direct.";
   assert.equal(await provider.generate("fictif"), response);
-  response = { model: "qwen-verifie", message: { content: [{ type: "reasoning", text: "privé" }, { type: "text", text: "Texte utile." }] } };
+  assert.equal(calls.at(-1)[1].model, PUTER_MODEL);
+  response = { model: "openrouter/free", message: { content: [{ type: "reasoning", text: "privé" }, { type: "text", text: "Texte utile." }] } };
   assert.equal(await provider.generate("fictif", { responseFormat: "json", maxTokens: 620, systemInstruction: "Consigne" }), "Texte utile.");
-  assert.equal(provider.getDraftModel(), "qwen-verifie");
+  assert.equal(provider.getDraftModel(), "openrouter/free");
   const [prompt, options] = calls.at(-1);
   assert.equal(prompt, "Consigne\n\nfictif");
-  assert.equal(options.model, PUTER_MODEL);
-  assert.equal(options.provider, "infron");
-  assert.equal(options.fallback, false);
+  assert.equal(options.model, "openrouter:google/gemma-4-31b-it:free");
+  assert.equal("provider" in options, false);
+  assert.equal("fallback" in options, false);
   assert.equal(options.max_tokens, 620);
-  assert.equal("response_format" in options, false);
+
+  // Usable truncated output is returned and flagged instead of discarded.
+  response = { finish_reason: "length", message: { content: "partiel" } };
+  assert.equal(await provider.generate("fictif"), "partiel");
+  assert.equal(provider.getWasTruncated(), true);
+
+  // Empty output with finish_reason="length" triggers failover to next free model, then rejects if all fail.
   for (const [answer, code] of [
     [{ message: { content: [] } }, "empty"],
-    [{ finish_reason: "length", message: { content: "partiel" } }, "truncated"],
+    [{ finish_reason: "length", message: { content: "   " } }, "truncated"],
     [{ finish_reason: "content_filter" }, "refusal"],
     [{ finish_reason: "tool_calls", message: { content: "technique" } }, "format"],
   ]) {
+    rejected = undefined;
     response = answer;
     await assert.rejects(provider.generate("fictif"), is(code));
   }
+
   for (const [failure, code] of [
     [{ error: { status: 402, code: "insufficient_funds" } }, "credits"],
     [{ error: { status: 402, code: "subscription_required" } }, "plan"],
@@ -119,67 +144,207 @@ test("Puter : modèles, blocs texte, quota, troncature et refus sont distingués
     rejected = failure;
     await assert.rejects(provider.generate("fictif"), is(code));
   }
-  assert.equal(calls.length, 12);
+
+  // Only zero-cost models are ever tried (never gpt-5.4-nano).
+  assert.equal(calls.every(([, opt]) => opt.model !== "infron:openai/gpt-5.4-nano"), true);
+
   rejected = undefined;
   response = "OK";
-  provider.setModel("gpt-5.4-nano");
-  assert.equal(provider.getSelectedModel(), PUTER_MODEL);
-  provider.setModel(PUTER_FREE_MODELS[1].id);
+  provider.setModel("infron:openai/gpt-5.4-nano");
+  assert.equal(provider.getSelectedModel(), PUTER_AUTO_MODEL);
+  provider.setModel(PUTER_FREE_MODELS[2].id);
   await provider.generate("fictif");
-  assert.equal(calls.at(-1)[1].model, PUTER_FREE_MODELS[1].id);
-  assert.equal(calls.at(-1)[1].provider, "openrouter");
-  provider.setModel(PUTER_MODEL);
+  assert.equal(calls.at(-1)[1].model, PUTER_FREE_MODELS[2].id);
+  provider.setModel(PUTER_AUTO_MODEL);
 });
 
-test("Adaptateurs : une requête bornée, JSON natif et aucun basculement sur erreur", async t => {
-  const { groq, gemini } = aiManager.providers;
-  groq.setApiKey("simulated-test-value");
-  gemini.setApiKey("simulated-test-value");
+test("Puter : bascule automatiquement vers un second modèle gratuit en cas de 429 amont ou de réponse vide par troncature", async t => {
+  clearCachedModels("puter");
+  const tried = [];
+  const catalog = [
+    { id: "openrouter:google/gemma-4-26b-a4b-it:free", costs: { prompt: 0, completion: 0 }, modalities: { output: ["text"] } },
+    { id: "openrouter:google/gemma-4-31b-it:free", costs: { prompt: 0, completion: 0 }, modalities: { output: ["text"] } },
+    { id: "openrouter:nvidia/nemotron-3.5-lightning:free", costs: { prompt: 0, completion: 0 }, modalities: { output: ["text"] } },
+  ];
+  global.window = { puter: sdk(() => true, async (_prompt, opts) => {
+    tried.push({ model: opts.model, maxTokens: opts.max_tokens });
+    if (opts.model === "openrouter:google/gemma-4-26b-a4b-it:free") throw { error: { status: 429, code: "upstream_rate_limited" } };
+    if (opts.model === "openrouter:google/gemma-4-31b-it:free") {
+      return { finish_reason: "length", message: { content: "", reasoning: "réflexion longue..." } };
+    }
+    return { model: opts.model, message: { content: "OK" } };
+  }, undefined, async () => catalog) };
+  t.after(() => { delete global.window; clearCachedModels("puter"); });
+  const provider = new PuterProvider();
+  assert.equal(await provider.generate("test", { maxTokens: 1024 }), "OK");
+  assert.deepEqual(tried.map(item => item.model), [
+    "openrouter:google/gemma-4-26b-a4b-it:free",
+    "openrouter:google/gemma-4-31b-it:free",
+    "openrouter:nvidia/nemotron-3.5-lightning:free",
+  ]);
+  assert.equal(tried[0].maxTokens, 1024);
+  assert.equal(provider.getFallbackUsed(), true);
+});
+
+test("Groq : modèles qualifiés, exclusion des modèles obsolètes et paramètres par modèle", async t => {
+  clearCachedModels("groq");
+  const groq = new GroqProvider();
+  groq.setApiKey("gsk_simulated_secret_value_123456");
+  const calls = [];
+  t.mock.method(globalThis, "fetch", async (url, options) => {
+    calls.push({ url, options });
+    if (url.endsWith("v1/models")) {
+      return Response.json({
+        data: [
+          { id: "llama-3.3-70b-versatile" },
+          { id: "whisper-large-v3" },
+          { id: "openai/gpt-oss-120b" },
+          { id: "openai/gpt-oss-20b" },
+          { id: "qwen/qwen3.8-27b" },
+        ],
+      });
+    }
+    const body = JSON.parse(options.body);
+    return Response.json({ model: body.model, choices: [{ message: { content: "{}" }, finish_reason: "stop" }] });
+  });
+
+  // Complex task prefers gpt-oss-120b with reasoning_effort=low and include_reasoning=false (no reasoning_format).
+  assert.equal(await groq.generate("fictif", { maxTokens: 500, responseFormat: "json", taskComplexity: "complex" }), "{}");
+  const bodyComplex = JSON.parse(calls[1].options.body);
+  assert.equal(bodyComplex.model, "openai/gpt-oss-120b");
+  assert.equal(bodyComplex.reasoning_effort, "low");
+  assert.equal(bodyComplex.include_reasoning, false);
+  assert.equal(bodyComplex.reasoning_format, undefined);
+
+  // Simple task prefers gpt-oss-20b.
+  assert.equal(await groq.generate("fictif", { maxTokens: 500, taskComplexity: "simple" }), "{}");
+  const bodySimple = JSON.parse(calls[2].options.body);
+  assert.equal(bodySimple.model, "openai/gpt-oss-20b");
+
+  // Qwen 3.8 uses reasoning_effort=none and reasoning_format=hidden.
+  groq.setModel("qwen/qwen3.8-27b");
+  assert.equal(await groq.generate("fictif", { maxTokens: 500, responseFormat: "json" }), "{}");
+  const bodyQwen = JSON.parse(calls[3].options.body);
+  assert.equal(bodyQwen.model, "qwen/qwen3.8-27b");
+  assert.equal(bodyQwen.reasoning_effort, "none");
+  assert.equal(bodyQwen.reasoning_format, "hidden");
+  assert.equal(bodyQwen.include_reasoning, undefined);
+
+  // Excluded legacy model cannot be selected.
+  groq.setModel("llama-3.3-70b-versatile");
+  assert.equal(groq.getSelectedModel(), "auto");
+});
+
+test("Gemini : priorité des modèles, thinkingConfig adapté sans mélange et diagnostic HTTP 400 sans fallback", async t => {
+  clearCachedModels("gemini");
+  const gemini = new GeminiProvider();
+  gemini.setApiKey("AIzaSySimulatedSecretValue123456789");
   const calls = [];
   let status = 200;
   t.mock.method(globalThis, "fetch", async (url, options) => {
     calls.push({ url, options });
-    const model = "gemini-3.1-flash-lite";
-    const result = url.endsWith("v1/models") ? { data: [{ id: "qwen/qwen3.8-27b" }] }
-      : url.includes("pageSize=") ? { models: [{ name: "models/" + model, supportedGenerationMethods: ["generateContent"] }] }
-        : url.endsWith("completions") ? { choices: [{ message: { content: "{}" }, finish_reason: "stop" }] }
-          : { modelVersion: model, candidates: [{ content: { parts: [{ thought: true, text: "privé" }, { text: "{}" }] } }] };
-    return Response.json(status === 200 ? result : { error: { code: status === 400 ? "invalid_request_error" : "rate_limit_exceeded" } }, { status });
+    if (url.includes("pageSize=")) {
+      return Response.json({
+        models: [
+          { name: "models/gemini-4-carbon", supportedGenerationMethods: ["generateContent"] },
+          { name: "models/gemini-4-hydrogen-preview", supportedGenerationMethods: ["generateContent"] },
+          { name: "models/gemini-4-hydrogen", supportedGenerationMethods: ["generateContent"] },
+          { name: "models/gemini-3.8-flash", supportedGenerationMethods: ["generateContent"] },
+          { name: "models/gemini-3.5-flash-lite", supportedGenerationMethods: ["generateContent"] },
+        ],
+      });
+    }
+    if (status !== 200) {
+      return Response.json({ error: { code: status === 400 ? "invalid_request_error" : "rate_limit_exceeded" } }, { status });
+    }
+    const model = url.includes("gemini-4-hydrogen") ? "gemini-4-hydrogen" : "gemini-3.5-flash-lite";
+    return Response.json({
+      modelVersion: model,
+      candidates: [{ content: { parts: [{ thought: true, text: "privé" }, { text: "{}" }] } }],
+    });
   });
-  const settings = { maxTokens: 500, responseFormat: "json" };
-  for (const provider of [groq, gemini]) assert.equal(await provider.generate("fictif", settings), "{}");
-  const groqBody = JSON.parse(calls[1].options.body);
-  assert.equal(groqBody.reasoning_effort, undefined);
-  assert.equal(groqBody.response_format.type, "json_object");
-  assert.equal(groqBody.max_completion_tokens, 500);
-  const geminiBody = JSON.parse(calls[3].options.body);
-  assert.equal(geminiBody.generationConfig.thinkingConfig.thinkingLevel, "MINIMAL");
-  assert.equal(geminiBody.generationConfig.responseMimeType, "application/json");
-  assert.ok(calls[2].options.headers["x-goog-api-key"]);
-  assert.doesNotMatch(calls[2].url, /simulated-test-value/);
-  status = 429;
-  for (const provider of [groq, gemini]) await assert.rejects(provider.generate("fictif", settings), is("quota"));
-  assert.equal(calls.length, 6);
+
+  // Complex task selects gemini-4-hydrogen with thinkingLevel=LOW.
+  assert.equal(await gemini.generate("fictif", { maxTokens: 500, responseFormat: "json", taskComplexity: "complex" }), "{}");
+  const bodyHydrogen = JSON.parse(calls[1].options.body);
+  assert.match(calls[1].url, /gemini-4-hydrogen:generateContent$/);
+  assert.equal(bodyHydrogen.generationConfig.thinkingConfig.thinkingLevel, "LOW");
+  assert.equal(bodyHydrogen.generationConfig.thinkingConfig.thinkingBudget, undefined);
+  assert.equal(bodyHydrogen.generationConfig.responseMimeType, "application/json");
+  assert.ok(calls[0].options.headers["x-goog-api-key"]);
+  assert.doesNotMatch(calls[0].url, /AIzaSy/);
+
+  // Simple task selects gemini-3.5-flash-lite with thinkingLevel=MINIMAL.
+  assert.equal(await gemini.generate("fictif", { maxTokens: 500, taskComplexity: "simple" }), "{}");
+  assert.match(calls[2].url, /gemini-3\.5-flash-lite:generateContent$/);
+  assert.equal(JSON.parse(calls[2].options.body).generationConfig.thinkingConfig.thinkingLevel, "MINIMAL");
+
+  // HTTP 400 stops immediately without blind fallback.
   status = 400;
-  await assert.rejects(groq.generate("fictif", settings), error => error.code === "parameters" && error.diagnostic === "HTTP 400");
+  const beforeCalls = calls.length;
+  await assert.rejects(gemini.generate("fictif", { maxTokens: 500 }), error => error.code === "parameters" && error.diagnostic === "HTTP 400");
+  assert.equal(calls.length, beforeCalls + 1);
 });
 
-test("Consentement : le test isolé n’autorise pas de transmission du dossier", async t => {
+test("Gemini 3.8 Flash : n'envoie jamais thinkingLevel=MINIMAL (utilise LOW)", async t => {
+  clearCachedModels("gemini");
+  const gemini = new GeminiProvider();
+  gemini.setApiKey("AIzaSySimulatedSecretValue987654321");
+  const bodies = [];
+  t.mock.method(globalThis, "fetch", async (url, options) => {
+    if (url.includes("pageSize=")) {
+      return Response.json({
+        models: [{ name: "models/gemini-3.8-flash", supportedGenerationMethods: ["generateContent"] }],
+      });
+    }
+    bodies.push(JSON.parse(options.body));
+    return Response.json({ modelVersion: "gemini-3.8-flash", candidates: [{ content: { parts: [{ text: "OK" }] } }] });
+  });
+  await gemini.generate("test", { taskComplexity: "simple" });
+  assert.equal(bodies[0].generationConfig.thinkingConfig.thinkingLevel, "LOW");
+});
+
+test("Masquage des clés API dans les diagnostics", () => {
+  const masked = sanitizeAIDiagnostic("Erreur Bearer gsk_abcdef1234567890 sur ?key=AIzaSySecretKey123456789");
+  assert.doesNotMatch(masked, /gsk_abcdef|AIzaSySecret/);
+  assert.match(masked, /\[clé masquée\]|\[masqué\]/);
+});
+
+test("Consentement et repli inter-fournisseurs autorisé uniquement si configuré et consenti", async t => {
   const puter = aiManager.providers.puter;
-  const calls = t.mock.method(puter, "generate", async () => "OK");
+  const groq = aiManager.providers.groq;
+  groq.setApiKey("gsk_simulated_fallback_key_12345");
+  const puterCalls = t.mock.method(puter, "generate", async () => "OK");
+  t.mock.method(puter, "isSignedIn", () => true);
+  const groqCalls = t.mock.method(groq, "generate", async () => "Réponse Groq");
+
   await aiManager.setProvider("puter");
+  aiManager.setAllowFallback(false);
   revokeAIConsent("puter", "section");
   assert.ok((await aiManager.testConnection("puter")).duration >= 0);
-  assert.equal(calls.mock.calls[0].arguments[0], "Réponds uniquement par le mot OK.");
+  assert.equal(puterCalls.mock.calls[0].arguments[0], "Réponds uniquement par le mot OK.");
+  assert.ok(puterCalls.mock.calls[0].arguments[1].maxTokens >= 1024);
   await assert.rejects(aiManager.generateSection("Texte fictif", { provider: "puter", purpose: "section" }), is("consent"));
   grantAIConsent("puter", "section");
   await aiManager.generateSection("Texte fictif", { provider: "puter", purpose: "section" });
+
+  // Simulate quota on Puter: without allowFallback, it rejects; with allowFallback=true, it switches to ready Groq.
+  puterCalls.mock.mockImplementation(async () => { throw { error: { status: 429, code: "too_many_requests" } }; });
+  await assert.rejects(aiManager.generateSection("Texte fictif", { provider: "puter", purpose: "section" }), is("quota"));
+  aiManager.setAllowFallback(true);
+  const fallbackText = await aiManager.generateSection("Texte fictif", { provider: "puter", purpose: "section" });
+  assert.equal(fallbackText, "Réponse Groq");
+  assert.equal(aiManager.getLastExecution().provider, "groq");
+  assert.equal(aiManager.getLastExecution().fallbackUsed, true);
+  assert.equal(groqCalls.mock.callCount(), 1);
+  aiManager.setAllowFallback(false);
+
   await aiManager.setProvider("gemini");
   await assert.rejects(aiManager.generateSection("Texte fictif", { provider: "puter", purpose: "section" }), is("changed"));
-  assert.equal(calls.mock.callCount(), 2);
 });
 
 test("Puter, Groq et Gemini : propositions FR et AR en un appel simulé par rubrique", async t => {
+  clearCachedModels();
   const samples = [
     ["fr", "projectDescription", "L’atelier fabrique du mobilier adapté aux besoins de sa clientèle."],
     ["ar", "projectDescription", "تصنع الورشة أثاثًا ملائمًا لحاجات الحرفاء."],
@@ -194,19 +359,21 @@ test("Puter, Groq et Gemini : propositions FR et AR en un appel simulé par rubr
   global.window = { puter: sdk(() => true, async () => {
     generations++;
     return { message: { content: response } };
-  }) };
+  }, undefined, async () => [{ id: PUTER_MODEL, costs: { prompt: 0, completion: 0 }, modalities: { output: ["text"] } }]) };
   t.after(() => { delete global.window; });
   t.mock.method(globalThis, "fetch", async url => {
-    if (url.endsWith("/models")) return Response.json({ data: [{ id: "qwen/qwen3.8-27b" }] });
-    if (url.includes("pageSize=")) return Response.json({ models: [{ name: "models/gemini-3.1-flash-lite", supportedGenerationMethods: ["generateContent"] }] });
+    if (url.endsWith("/models")) return Response.json({ data: [{ id: "openai/gpt-oss-120b" }, { id: "openai/gpt-oss-20b" }] });
+    if (url.includes("pageSize=")) return Response.json({ models: [{ name: "models/gemini-4-hydrogen", supportedGenerationMethods: ["generateContent"] }] });
     generations++;
     return Response.json(url.endsWith("completions")
       ? { choices: [{ message: { content: response } }] }
       : { candidates: [{ content: { parts: [{ text: response }] } }] });
   });
-  aiManager.providers.groq.setApiKey("simulated-section-key");
-  aiManager.providers.gemini.setApiKey("simulated-section-key");
-  for (const provider of [puter, aiManager.providers.groq, aiManager.providers.gemini]) {
+  const groq = new GroqProvider();
+  const gemini = new GeminiProvider();
+  groq.setApiKey("gsk_simulated_section_key_123456");
+  gemini.setApiKey("AIzaSySimulatedSectionKey123456789");
+  for (const provider of [puter, groq, gemini]) {
     for (const [lang, champ, texte] of samples) {
       const { request } = prepareDraft(champ, "proposer", "", createDemoProject(lang), lang, lang);
       const before = generations;

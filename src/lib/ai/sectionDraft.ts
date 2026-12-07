@@ -2,11 +2,10 @@ import { studyModel } from "@/data/projectModel";
 import type { BusinessPlanData, StudyModel } from "@/types/businessPlan";
 import { commonInstruction, sectionCatalogue, type SectionId } from "./sectionCatalogue";
 import { financeFacts, format, money, type Fact } from "./sectionFinance";
-import { AIError, DraftFormatError, type GenerationOptions } from "./types";
+import { AIError, type GenerationOptions } from "./types";
 
 type Project = Partial<BusinessPlanData>;
 import { normalizeDecimalDigits, projectLanguage, type Language } from "../../i18n/language";
-import { textUsesOtherLanguage } from "../../i18n/projectText";
 import { glossaryArabic } from "../../i18n/glossary";
 
 export type Intent = "proposer" | "reformuler" | "traduire";
@@ -17,6 +16,7 @@ export interface DraftResult {
   texte: string;
   question: string;
   pointsAVerifier?: string[];
+  truncated?: boolean;
 }
 
 const marketOfferSources = ["offer", "description", "products", "process"] as const;
@@ -189,19 +189,15 @@ export function prepareDraft(champ: SectionId, mode: Intent, original: string, p
     financial.push({ id: "incompleteProjection", source: "Validité du dossier", valeur: "Prévisions essentielles manquantes. Avis réservé." });
     if (p.bankLoan === 0) financial.push({ id: "noLoan", source: "Crédit demandé", valeur: "Aucun crédit déclaré." });
   }
-  facts.push(...(adviceRewrite ? adviceRewriteFacts(original, financial) : financial));
+  facts.push(...financial);
   if (mode === "reformuler") {
     const duplicate = facts.findIndex(fact => fact.valeur === original.trim());
-    if (!adviceRewrite && duplicate >= 0 && !financial.includes(facts[duplicate])) facts.splice(duplicate, 1);
+    if (duplicate >= 0 && !financial.includes(facts[duplicate])) facts.splice(duplicate, 1);
     facts.push({ id: "brouillon", source: "Brouillon intégral de la rubrique", valeur: original });
   }
   if (!facts.length) return ask("Quels faits souhaitez-vous présenter dans cette rubrique ? Ajoutez quelques notes pour les reformuler.", "ما المعطيات التي تريد عرضها في هذا القسم؟ أضف بعض الملاحظات لإعادة صياغتها.");
   if (JSON.stringify(facts).length > 22000) return ask("Les éléments de cette rubrique dépassent la taille disponible. Précisez les éléments essentiels dans le dossier puis réessayez.", "تجاوزت معطيات هذا القسم الحجم المتاح. حدّد العناصر الأساسية في الملف ثم أعد المحاولة.");
-  // Ces noms servent uniquement à distinguer localement un nom propre d’une quantité.
-  const names = conclusionRewrite ? [...(p.products ?? []), ...(p.equipments ?? [])]
-    .map(item => item?.name?.trim()).filter((name): name is string => Boolean(name && /\p{Lu}/u.test(name) && original.includes(name))) : [];
-  return { request: { champ, mode, modele, faits: facts, langue, langueQuestion, ...(names.length ? { nomsDuBrouillon: names } : {}),
-    ...(adviceRewrite && numericTokens(original).length ? { controlesChiffres: financial } : {}) } };
+  return { request: { champ, mode, modele, faits: facts, langue, langueQuestion } };
 }
 
 const shortInstructions: Partial<Record<SectionId, string>> = {
@@ -257,477 +253,170 @@ export function makePrompt(request: DraftRequest) {
 }
 
 export function draftSettings(request: DraftRequest) {
-  const standard = 360;
-  const budgets: Partial<Record<SectionId, number>> = { conclusion: 620, editorAdvice: 920, workingCapitalJustification: 430, strengths: 430, weaknesses: 430, opportunities: 430, threats: 430,
-    marketingP2_price: 240, marketingP3_place: 240, marketingP7_physicalEvidence: 240, salesBreakdown: 220, purchasingBreakdown: 300 };
-  const budget = budgets[request.champ] ?? standard;
-  const target = request.modele === "bts_simplified" && request.mode !== "traduire"
-    ? Math.min(budget, request.champ === "conclusion" ? 480 : 650) : budget;
-  const languageBudget = request.langue === "ar" && (request.champ === "conclusion" || request.champ === "editorAdvice")
-    ? Math.ceil(target * 1.25) : target;
+  const isRewrite = request.mode === "reformuler" || request.mode === "traduire";
+  const complexSection = request.champ === "marketStudy" || request.champ === "loanPurpose"
+    || request.champ === "creditRationale" || request.champ === "workingCapitalJustification"
+    || request.champ === "conclusion";
+
+  let base: number;
+  if (request.champ === "editorAdvice") {
+    base = 4096;
+  } else if (isRewrite) {
+    base = 1024;
+  } else if (complexSection) {
+    base = 3072;
+  } else {
+    base = 2048;
+  }
+
+  const languageBudget = request.langue === "ar" ? Math.ceil(base * 1.25) : base;
   const draftSize = request.faits.find(fact => fact.id === "brouillon")?.valeur.length ?? 0;
-  const maxTokens = request.champ === "conclusion" && request.mode !== "traduire" ? languageBudget : Math.min(4200, Math.max(languageBudget, Math.ceil(draftSize / 2) + 160));
-  return { temperature: 0.15, maxTokens };
+  const maxTokens = Math.min(6144, Math.max(languageBudget, Math.ceil(draftSize / 2) + 512));
+  const taskComplexity = request.champ === "editorAdvice" || (request.mode === "proposer" && complexSection)
+    ? "complex" as const
+    : "simple" as const;
+  return { temperature: 0.15, maxTokens, taskComplexity };
 }
 
-export class DraftValidationError extends AIError {
-  proposal?: string;
-  constructor(message: string) { super("validation", message); }
-}
-
-export async function requestDraft(request: DraftRequest, generate: (prompt: string, options: GenerationOptions) => Promise<string>) {
+export async function requestDraft(
+  request: DraftRequest,
+  generate: (prompt: string, options: GenerationOptions) => Promise<string>,
+  wasTruncated?: () => boolean,
+) {
   const { prompt, systemInstruction } = makePrompt(request);
-  const options = { ...draftSettings(request), systemInstruction };
-  try {
-    return readDraft(await generate(prompt, options), request);
-  } catch (error) {
-    const truncated = error instanceof AIError && error.code === "truncated";
-    if (!truncated) throw error;
-    const raw = await generate(prompt, {
-      ...options,
-      maxTokens: Math.min(4200, Math.ceil(options.maxTokens * 1.5)),
-      systemInstruction: `${systemInstruction}\nDonne une version complète et concise.`,
-    });
-    return readDraft(raw, request);
-  }
+  const { taskComplexity, ...settings } = draftSettings(request);
+  const options: GenerationOptions = { ...settings, taskComplexity, systemInstruction };
+  const raw = await generate(prompt, options);
+  return readDraft(raw, request, { truncated: wasTruncated?.() });
 }
 
-// Le signe, les millimes, l’unité et la période appartiennent à la référence.
-function numericTokens(text: string): string[] {
-  const pattern = /[+\-−]?\d+(?:[ \u00a0\u202f]\d{3}(?!\d))*(?:[.,]\d+)?\s*(?:(?:TND|DT|dinars?(?: tunisiens?)?|دينار(?:ات)?(?: تونسي(?:ة)?)?|د\.ت\.?|EUR|USD|euros?|dollars?|m²|m2|م²|jours?|أيام|يوم(?:اً|ًا)?|mois|أشهر|شهر(?:اً|ًا)?|années?|ans?|سنوات|سنة|أعوام|عام(?:اً|ًا)?|unités?|وحدات|وحدة|fois|مرة|مرات|x)(?!\p{L})|[%٪€$×])?(?:\s*(?:\/|par\s+)(?:mois|an(?:née)?|jour|unité|شهر|سنة|يوم|وحدة))?/giu;
+// Extraction légère des nombres pour émettre des avertissements non bloquants.
+function numericValues(text: string): string[] {
   const digits = normalizeDecimalDigits(text).replace(/٬/g, " ");
-  return Array.from(digits.matchAll(pattern), match => match[0].trim().toLowerCase()
-    .replace(/[ \u00a0\u202f]/g, "").replace("−", "-").replace(",", ".")
-    .replace(/dt\b|dinars?(?:tunisiens?)?|دينار(?:ات)?(?:تونسي(?:ة)?)?|د\.ت\.?/g, "tnd").replace("٪", "%")
-    .replace(/أشهر|شهر(?:اً|ًا)?/g, "mois").replace(/أيام|يوم(?:اً|ًا)?/g, "jour")
-    .replace(/سنوات|سنة|أعوام|عام(?:اً|ًا)?/g, "an").replace(/وحدات|وحدة/g, "unité").replace(/مرات|مرة/g, "fois").replace("م²", "m²")
-    .replace(/années?|ans\b/g, "an").replace(/jours\b/g, "jour").replace(/unités\b/g, "unité").replace(/m2\b/g, "m²")
-    .replace(/par(mois|année|an|jour|unité)/g, "/$1").replace(/(?:fois|x|×)$/, "fois")
-    .replace(/^([+-]?\d+)(?:\.(\d+))?/, (_, n: string, decimals?: string) => String(Number(n + (decimals ? "." + decimals : "")))));
+  const pattern = /[+\-−]?\d+(?:[ \u00a0\u202f]\d{3}(?!\d))*(?:[.,]\d+)?/gu;
+  return Array.from(digits.matchAll(pattern), match => {
+    const raw = match[0].replace(/[ \u00a0\u202f]/g, "").replace("−", "-").replace(",", ".");
+    const num = Number(raw);
+    return Number.isFinite(num) ? String(num) : raw;
+  });
 }
-
-const negation = /\b(?:aucun(?:e|s|es)?|sans|ni|pas|jamais|nulle?s?)\b|(?:^|\s)(?:ما\s+\S+ش|لا|ليس[ت]?|لم|لن|موش|مش|غير)(?=\s|$)/giu;
-const marketNegation = new RegExp(negation.source + /|\b(?:dépourvue?s?|absence|s[’']affranch(?:ir|it|issent|issant))\s+d(?:(?:es?|u)\b|[’'])/.source, negation.flags);
-const reservation = /(?:^|[^\p{L}])(?:à (?:confirmer|vérifier|valider)|sous réserve|hypothèse|éventuel(?:le)?|(?:non|pas) confirm[ée]e?s?)\b|(?:يلزم|لازم|مبدئي|فرضية)/giu;
-
-const sensitiveTopics = {
-  octroi: /\b(?:octroi|octroy\w*|accord bancaire|accord de (?:crédit|financement)|accord de principe|prêt accordé|avis (?:bancaire|de crédit|de financement))\b|(?:approuv|accord|valid|accept|obten|consent|refus|avis (?:favorable|défavorable))\p{L}*.{0,32}\b(?:crédit|financement|prêt)\b|\b(?:crédit|financement|prêt)\b.{0,32}\b(?:approuv|accord|valid|accept|obten|consent|refus)\p{L}*|(?:الموافق[ةه] على (?:التمويل|القرض)|تم قبول القرض|وافقت البنك)/iu,
-  garantie: /\bgaranties?\b|(?:^|[^\p{L}])(?:ال)?ضمان(?:ات)?(?!\p{L})/iu,
-  caution: /\bcautions?\b|كفال[ةه]/iu,
-  hypothèque: /\bhypoth[eè]qu\p{L}*\b|رهن عقاري/iu,
-  nantissement: /\bnantissement\p{L}*\b|رهن منقول/iu,
-  dette: /\b(?:dettes?|endettement|impay[ée]s?|(?:crédit|prêt|emprunt) (?:existant|en cours)|arriér[ée]s?)\b|(?:^|[^\p{L}])(?:ال)?(?:ديون|دين)(?!\p{L})|قرض قائم/iu,
-  recrutement: /\b(?:recrut\p{L}*|embauch\p{L}*|salari[ée]s?|effectifs?)\b|(?<!\p{L})[وفبل]?(?:ال)?(?:توظيف|انتداب|عمال|عامل(?:ان|ين))(?!\p{L})/iu,
-  certification: /\b(?:certifi\p{L}*|accr[ée]dit\p{L}*|agr[ée]ment|homolog\p{L}*|labellis\p{L}*)\b|شهاد[ةه] معتمد[ةه]|اعتماد/iu,
-  engagement: /\b(?:contrats?|conventions?|accords? commercia(?:l|ux))\b|\b(?:commandes?|marchés?)\b.{0,26}\b(?:ferm|sign|confirm|conclu|obten|d[ée]croch|valid)\p{L}*|\b(?:sign|confirm|conclu|obten|d[ée]croch|valid)\p{L}*.{0,26}\b(?:commandes?|marchés?)\b|عقد|اتفاق موق[ّ]?ع|طلبية مؤكدة/iu,
-};
-
-const sensitiveTopicsLabels: Record<keyof typeof sensitiveTopics, string> = {
-  octroi: "l’accord de financement", garantie: "la garantie", caution: "la caution",
-  hypothèque: "l’hypothèque", nantissement: "le nantissement",
-  dette: "la dette", recrutement: "le recrutement ou l’effectif", certification: "la certification", engagement: "l’engagement commercial",
-};
-
-const wordsForNumbers = /(?<![\p{L}\p{N}])(?:zéro|deux|trois|quatre|cinq|six|sept|huit|neuf|dix|onze|douze|treize|quatorze|quinze|seize|vingt(?:s)?|trente|quarante|cinquante|soixante|cent(?:s)?|mille|millions?|milliards?|(?:un|une)(?=\s+(?:TND|DT|dinars?|euros?|salari[ée]s?|employ[ée]s?|ouvriers?|postes?)\b)|صفر|اثن(?:ان|ين)|ثلاث[ةه]?|ثلاث[ةه]?ين|أربع[ةه]?|خمس[ةه]?|ست[ةه]?|سبع[ةه]?|ثماني[ةه]?|تسع[ةه]?|عشر[ةه]?|عشرين|ثلاثين|مية|مئة|ألف|ألاف|آلاف|مليون)(?![\p{L}\p{N}])/giu;
-const topicStatus = (claim: string, pattern: RegExp) => {
-  if (claim.match(reservation) || /\b(?:envisag|pr[ée]vision|pressent|souhait|possible|pourrai|propos)\p{L}*|[àa] (?:obtenir|signer)\b|\b(?:devrait|pourrait|si)\b|ممكن|ينجم|مزمع|مقترح|متوقع/iu.test(claim)) return "incertain";
-  const sans = /\bsans\b/i.exec(claim);
-  const relevant = !sans || pattern.test(claim.slice(sans.index)) ? claim : claim.slice(0, sans.index);
-  if (relevant.match(negation) || /\b(?:absence de|inexistant|n[’']est|refus)\p{L}*\b|ما\s+[^.!?\n]{1,24}ش\b/iu.test(relevant)) return "négatif";
-  if (/\b(?:pr[ée]vu|programmé|ser[ao]|vont|prévoit|entend|prépare|projette|envisage)\p{L}*|\b(?:soumettra|recrutera|embauchera|signera)\b|باش|سوف/iu.test(claim)) return "prévu";
-  if (/\b(?:confirm|conclu|sign|octroy|approuv|acquis|obten|reçu|ferm|déjà|actuel|accord[ée]|certifi)\p{L}*|مؤك[ّ]?د|موق[ّ]?ع|بالفعل|تم/iu.test(claim)) return "avéré";
-  return "déclaré";
-};
-
-function clauses(text: string) {
-  return text.split(/\n+|[;!?؟؛]|\.(?!\d|ت)|,(?!\d)|،|\s+(?:mais|toutefois|cependant)\s+/iu).map(clause => clause.trim()).filter(Boolean);
-}
-
-function assertSensitiveClaims(text: string, cited: Fact[], field: SectionId) {
-  const evidence = cited.flatMap(fact => clauses(fact.id === "payables" ? "Dettes fournisseurs : " + fact.valeur : fact.valeur));
-  const quantitiesIn = (phrase: string) => [...numericTokens(phrase), ...(phrase.toLowerCase().match(wordsForNumbers) ?? [])];
-  const sourceQuantities = evidence.map(quantitiesIn);
-  for (const claim of clauses(text)) {
-    for (const [topic, pattern] of Object.entries(sensitiveTopics) as [keyof typeof sensitiveTopics, RegExp][]) {
-      if (!pattern.test(claim)) continue;
-      const status = topicStatus(claim, pattern);
-      const quantities = quantitiesIn(claim);
-      const bankVoices = claim.match(/\b(?:BTS|ANETI)\b/gi)?.map(authority => authority.toUpperCase()) ?? [];
-      const supported = evidence.some((source, index) => {
-        if (!pattern.test(source) || topicStatus(source, pattern) !== status) return false;
-        const measures = sourceQuantities[index];
-        return quantities.every(value => measures.includes(value)) && bankVoices.every(authority => source.toUpperCase().includes(authority));
-      });
-      if (field === "editorAdvice" && topic === "octroi" && adviceVerdict(claim) && !bankDecision.test(claim)) continue;
-      if ((field === "editorAdvice" || field === "conclusion") && topic === "dette" && /couverture|rembours|échéances?|service de la dette|تغطية|سداد|خدمة الدين/iu.test(claim)
-        && cited.some(fact => fact.id.startsWith("debt") || fact.id === "repaymentRisk")
-        && !/impay|dette (?:existante|en cours)|arriér|متأخرات|قرض قائم/iu.test(claim)) continue;
-      const institutionalVerdict = topic === "octroi" && (
-        /\b(?:nous (?:accordons|approuvons|acceptons|refusons)|avis (?:de crédit )?(?:favorable|défavorable))\b/iu.test(claim) ||
-        (field === "editorAdvice" && status === "avéré")
-      );
-      if (!supported || institutionalVerdict) {
-        throw new DraftValidationError("L’affirmation sur " + sensitiveTopicsLabels[topic] + " est à confirmer dans les faits du dossier. Votre texte est conservé.");
-      }
-    }
-    // Le verbe et l’unité distinguent un nombre écrit en toutes lettres d’un article.
-    const spelled = claim.toLowerCase().match(wordsForNumbers) ?? [];
-    if (field !== "conclusion" && spelled.some(value => !sourceQuantities.some(quantities => quantities.includes(value)))) {
-      throw new DraftValidationError("Une quantité écrite en toutes lettres est à confirmer. Votre texte est conservé.");
-    }
-  }
-}
-
-const financialRoles = {
-  loan: /\b(?:crédit demandé|prêt demandé|crédit sollicit[ée]|montant du crédit|montant du prêt)\b|القرض المطلوب|مبلغ القرض/iu,
-  equipmentAllocation: /\b(?:[ée]quipements?|machines?)\b|التجهيزات|الآلات/iu,
-  fund: /\bfonds de roulement\b|(?<!الاحتياج إلى )رأس المال المتداول/iu,
-  stock: /\bstocks?\b|المخزون/iu,
-  receivables: /\bcr[ée]ances? clients?\b|مستحقات (?:الحرفاء|العملاء)/iu,
-  payables: /\b(?:dettes?|cr[ée]dits?) fournisseurs?\b|ديون (?:المزودين|الموردين)/iu,
-  cycle: /\bbesoin (?:d[’']exploitation|net|calcul[ée])\b|الاحتياج (?:إلى رأس المال المتداول|الصافي|المحسوب)|احتياج الاستغلال/iu,
-  contribution: /\bapport\b|المساهمة الشخصية/iu,
-  totalCost: /\b(?:coût total|budget global|investissement total)\b|كلفة المشروع|الاستثمار الجملي/iu,
-};
 
 const bankDecision = /\b(?:BTS|ANETI|banque|organisme (?:public|financeur))\b.{0,55}(?:a (?:déjà )?(?:validé|accepté|accordé|approuvé|refusé|octroyé)|donne son accord|émet un avis|accepte|accorde|octroie|approuve|a décidé|s’engage)|(?:crédit|financement|prêt)\b.{0,50}\b(?:accordé|octroyé|approuvé|accepté|validé|refusé)\b|\bnous (?:accordons|approuvons|acceptons|refusons|octroyons)\b|(?:وافق البنك|وافق المصرف|قرّر البنك منح القرض|تم قبول القرض)/iu;
-const financingMention = /financ[\p{L}]*|crédit|emprunt|prêt|تمويل|قرض/iu;
-const feasibilityMention = /faisabilit[ée]|viabilit[ée]|(?:projet|activit[ée]) (?:paraît |semble |est |reste )?(?:viable|faisable|envisageable)|poursuite du projet|جدوى|قابلية المشروع للتنفيذ/iu;
-const paragraphList = /^[\t ]*(?:[-*+•]|#{1,6}|\p{Nd}+[.)])[\t ]/mu;
-const disclaimer = "Les contrôles automatiques ne suffisent pas à établir la fidélité de l’argumentation aux faits.";
-
-function paragraphs(text: string) {
-  const normalized = text.trim().replace(/\r\n?/gu, "\n");
-  const blocks = normalized.split(/\n[\t ]*\n+/u);
-  return (blocks.length > 1 ? blocks : normalized.split("\n")).map(block => block.trim()).filter(Boolean);
-}
-
-function assertConclusion(text: string, cited: Fact[], language: Language, simplified = false, checkLength = true, namesFromDraft: string[] = []) {
-  const arabic = text.normalize("NFKC").replace(/[\p{M}\u0640]/gu, "");
-  const arabicVoice = /(?<!\p{L})[وف]?(?:نحن|ن(?:سعى|طمح|هدف|عمل|عتزم|تطلع|توقع|قترح|نجز|حرص|لتزم|قدّم|قدم|تابع|طور|ضع|خطط|واصل|عتمد|وفر|درك)\p{L}*|(?:مشروع|نشاط|رؤيت|فريق|هدف|خطت|استعداد|تمويل|عرض|ورشت|جهود|التزام|خدمت)نا)(?!\p{L})/u;
-  if (language === "ar" ? !arabicVoice.test(arabic) : !/\b(?:nous|notre|nos)\b/iu.test(text) || /\b(?:le promoteur|la promotrice|les promoteurs|l’entrepreneur|le porteur du projet)\b/iu.test(text)) {
-    throw new DraftValidationError("La conclusion doit parler au nom du promoteur à la première personne du pluriel. Votre texte est conservé.");
-  }
-  const parts = paragraphs(text);
-  if (checkLength && (parts.length < (simplified ? 1 : 2) || parts.length > (simplified ? 2 : 3) || paragraphList.test(text))) {
-    throw new DraftValidationError(simplified
-      ? "La conclusion doit comporter un ou deux paragraphes sans titre ni liste. Votre texte est conservé."
-      : "La conclusion doit comporter deux ou trois paragraphes sans titre ni liste. Votre texte est conservé.");
-  }
-  let narrative = text.replace(/(?<!\p{L})(?:remis(?:e)? à neuf|à neuf|[œo]il neuf|regard neuf|(?:matériel|équipements?|produits?) neufs?|matières? premières?|au premier plan|de premier plan|de première importance|en premier lieu|en deux mots|à deux pas|un tiers de confiance|une unité spécialisée)(?!\p{L})/giu, "");
-  for (const name of namesFromDraft) narrative = narrative.split(name).join("");
-  for (const fact of cited.filter(fact => fact.id === "products" || fact.id === "equipment")) {
-    for (const name of fact.valeur.split(", ").filter(value => /\p{Lu}/u.test(value))) {
-      narrative = narrative.split(name).join("");
-    }
-  }
-  const quantitativeTerms = /\b(?:environ|près de|plus de|moins de) (?:un|une)\s+\p{L}+|\b(?:un|une) (?:an(?:née)?|mois|jour(?:née)?|semaine|heure|kilos?|litres?|tonnes?|mètres?|unités?|points? de pourcentage)(?!\p{L})|\b(?:moitié|demi(?:e|s|es)?|double|triple|pour cent|pour mille|premi[èe]res?|deuxi[èe]mes?|troisi[èe]mes?|(?:un|du|le) (?:tiers|quart) de)(?!\p{L})/iu;
-  const arabicQuantity = /(?<!\p{L})و?(?:(?:ال)?(?:واحد[ة]?|اثن(?:ان|ين|تان|تين)|ثلاث[ة]?|أربع[ة]?|اربع[ة]?|خمس[ة]?|ست[ة]?|سبع[ة]?|ثمان(?:ية|ي)?|تسع[ة]?|عشر[ة]?|عشر(?:ون|ين)|ثلاث(?:ون|ين)|أربع(?:ون|ين)|خمس(?:ون|ين)|ست(?:ون|ين)|سبع(?:ون|ين)|ثمان(?:ون|ين)|تسع(?:ون|ين)|ألف(?:ان|ين)?|آلاف|مليار(?:ان|ين)?|مليارات|مئة|مائة|مائتان|مائتين|مئتان|مئتين|مليون(?:ان|ين)?|ملايين|نصف|ثلث|ربع|ضعف(?:ين)?|مرتين|سنتين|سنتان|شهرين|شهران|أسبوعين|أسبوعان|يومين|يومان)|(?:في|ب) المائة)(?!\p{L})/u;
-  if (/\p{N}/u.test(text) || numericTokens(text).length || narrative.match(wordsForNumbers) || quantitativeTerms.test(narrative) || arabicQuantity.test(arabic)
-    || /[%٪€$]|\b(?:TND|DT|VAN|TRI|DSCR)\b/u.test(narrative) || /\b(?:pourcentage|ratios? financiers?|ratio (?:de|du|d[’']))/iu.test(narrative)) {
-    throw new DraftValidationError("La conclusion doit rester qualitative, sans donnée chiffrée ni ratio. Votre texte est conservé.");
-  }
-  if (bankDecision.test(text) || /رأي (?:بنكي|إيجابي|سلبي|متحفظ)|(?:نجاح|مردودية) مضمون|نضمن (?:النجاح|نجاح)/u.test(arabic) || /\bavis (?:bancaire|favorable|défavorable|réservé|d[’']octroi)\b/iu.test(text)
-    || /\b(?:succès|réussite|rentabilité) (?:assuré|garanti)\p{L}*|\bgaranti\p{L}* (?:la |le |sa |son )?(?:réussite|succès)\b/iu.test(text)) {
-    throw new DraftValidationError("Un avis de financement, une décision bancaire ou une garantie de réussite est à retirer de la conclusion. Votre texte est conservé.");
-  }
-}
+const disclaimer = "Relisez la proposition et rapprochez-la des faits du dossier avant validation.";
 
 export function hasValidSimplifiedConclusion(text: string, language: Language) {
   if (!text?.trim()) return true;
-  const originalLanguage = textUsesOtherLanguage(text, language) ? (language === "ar" ? "fr" : "ar") : language;
-  try {
-    assertConclusion(text, [], originalLanguage, true, false);
-    return true;
-  } catch {
+  const arabic = text.normalize("NFKC").replace(/[\p{M}\u0640]/gu, "");
+  const arabicVoice = /(?<!\p{L})[وف]?(?:نحن|ن(?:سعى|طمح|هدف|عمل|عتزم|تطلع|توقع|قترح|نجز|حرص|لتزم|قدّم|قدم|تابع|طور|ضع|خطط|واصل|عتمد|وفر|درك)\p{L}*|(?:مشروع|نشاط|رؤيت|فريق|هدف|خطت|استعداد|تمويل|عرض|ورشت|جهود|التزام|خدمت)نا)(?!\p{L})/u;
+  const isArabic = language === "ar" || /[\u0600-\u06FF]/u.test(text);
+  if (isArabic ? !arabicVoice.test(arabic) : !/\b(?:nous|notre|nos)\b/iu.test(text) || /\b(?:le promoteur|la promotrice|les promoteurs|l’entrepreneur|le porteur du projet)\b/iu.test(text)) {
     return false;
   }
+  if (/\p{N}/u.test(text) || /[%٪€$]|\b(?:TND|DT|VAN|TRI|DSCR)\b/u.test(text)) return false;
+  if (bankDecision.test(text) || /رأي (?:بنكي|إيجابي|سلبي|متحفظ)/u.test(arabic) || /\bavis (?:bancaire|favorable|défavorable|réservé|d[’']octroi)\b/iu.test(text)) return false;
+  return true;
 }
 
-function adviceVerdict(text: string) {
-  const arabic = text.normalize("NFKC").replace(/[\p{M}\u0640]/gu, "");
-  if (/عدم إبداء رأي إيجابي|لا تسمح.{0,70}بإبداء رأي إيجابي|رأي (?:سلبي|غير إيجابي)|الجدوى غير (?:مثبتة|متوفرة)|لا (?:يوصى|أوصي) بالتمويل/u.test(arabic)) return "negative";
-  if (/رأي متحفظ|أتحفظ على|يبقى الرأي متحفظا|(?:عدم كفاية|نقص) المعطيات|لا تسمح.{0,70}بإبداء رأي معلل|يتعذر إبداء رأي/u.test(arabic)) return "reserved";
-  if (/(?:رأي إيجابي|الجدوى|التمويل|قابل للتنفيذ).{0,120}(?:شريطة|تحفظ|بشرط|رهين)|(?:شريطة|بشرط).{0,120}(?:الجدوى|التمويل)/u.test(arabic)) return "conditional";
-  if (/رأي إيجابي|الجدوى.{0,50}(?:متوفرة|ثابتة|مثبتة)|مشروع قابل للتنفيذ|يوصى بالتمويل/u.test(arabic)) return "positive";
-  if (/\b(?:défavorable|ne (?:peut|permet) pas d[’']émettre un avis favorable|(?:non|pas) (?:viable|faisable)|faisabilit[ée] (?:n[’']est pas|reste non) (?:démontr[ée]e|établi[e]?))\b/iu.test(text)) return "negative";
-  if (/\b(?:avis|appréciation|position)\b[^.!?]{0,75}\bréservé(?:e)?(?!\p{L})|\b(?:insuffisants?|ne permettent? pas|ne peut pas|impossible)\b.{0,45}(?<!\p{L})(?:pour |d[’'])?(?:émettre|formuler|rendre|conclure|se prononcer)\b/iu.test(text)) {
-    return "reserved";
-  }
-  const judgment = /(?<!\p{L})(?:favorable|faisable|viable|envisageable|justifi[ée]e?|pertinent(?:e)?|recommand[ée]e?)(?!\p{L})/iu;
-  if (judgment.test(text) && /\b(?:sous (?:réserves?|conditions?)|à condition|pour autant que|sous réserve que)\b/iu.test(text)) return "conditional";
-  if (/\b(?:avis|appréciation|position)\s+(?:est )?favorable\b|\b(?:faisable|viable|envisageable)\b|\b(?:crédit|financement)\b.{0,30}\b(?:justifié|recommandé)(?!\p{L})/iu.test(text)) return "positive";
+function sanitizeOutput(text: string): string {
+  // Supprime uniquement les caractères de contrôle non imprimables.
+  return text.replace(/[\t\n\r]|(\p{Cc})/gu, (match, ctrl: string | undefined) => (ctrl ? "" : match)).trim();
 }
 
-const adviceMetrics = [
-  { roles: /رقم المعاملات|chiffre d[’']affaires|(?<!\p{L})CA(?!\p{L})/iu, ids: ["revenueStart", "revenueEnd"] },
-  { roles: /النتيجة الصافية|الخسارة الصافية|résultat net|bénéfice net|perte nette/iu, ids: ["netResult", "netLoss", "monthlyNetResult"] },
-  { roles: /مجموع الأعباء|(?:total des charges|charges totales)/iu, ids: ["operatingCosts"] },
-  { roles: /القدرة على التمويل الذاتي|capacité d[’']autofinancement|\bCAF\b/iu, ids: ["cashFlow"] },
-  { roles: /عتبة المردودية|seuil de rentabilité|point mort/iu, ids: ["breakEven"] },
-  { roles: /القيمة الحالية الصافية|\bVAN\b|valeur actuelle nette/iu, ids: ["npv"] },
-  { roles: /معدل المردودية الداخلي|\bTRI\b|taux de rentabilité interne/iu, ids: ["irr"] },
-  { roles: /تغطية (?:خدمة )?الدين|couverture(?: (?:minimale|du service|de la dette|insuffisante))?|\bDSCR\b/iu, ids: ["debtMinimum", "debtUnknown"] },
-  { roles: /القسط السنوي|annuit[ée]s?|service annuel/iu, ids: ["debtService"] },
-  { roles: /القرض المطلوب|crédit (?:sollicit[ée]|demand[ée])|prêt demand[ée]/iu, ids: ["requestedLoan"] },
-  { roles: /المساهمة الشخصية|apport (?:personnel|du promoteur)/iu, ids: ["personalEquity"] },
-  { roles: /كلفة المشروع|coût (?:total|du projet)|investissement total/iu, ids: ["investment"] },
-  { roles: /مجموع الموارد|total des ressources|ressources totales/iu, ids: ["fundingResources"] },
-  { roles: /\bdotation\b|\bاعتماد\b/iu, ids: ["fundingAllocation"] },
-  { roles: /\bsubvention\b|\bمنحة\b/iu, ids: ["fundingGrant"] },
-  { roles: /autres financements|تمويلات أخرى/iu, ids: ["fundingOther"] },
-  { roles: /فجوة التمويل|فارق التمويل|écart (?:de financement|du plan de financement|entre (?:les )?ressources et (?:les )?besoins)/iu, ids: ["fundingGap"] },
-];
-
-function adviceRewriteFacts(original: string, financial: Fact[]): Fact[] {
-  const numericMetrics = new Set(numericTokens(original).length
-    ? adviceMetrics.filter(metric => metric.roles.test(original)).flatMap(metric => metric.ids)
-    : []);
-  const selected: Fact[] = [];
-  for (const fact of financial) {
-    if (numericMetrics.has(fact.id) || ["noLoan", "incompleteProjection", "fiscalUnconfirmed", "persistentLoss", "debtUnknown"].includes(fact.id)) {
-      selected.push(fact);
-    } else if (fact.id === "requestedLoan") {
-      selected.push({ ...fact, valeur: "Un crédit est demandé." });
-    } else if (fact.id.startsWith("debtShortfall")) {
-      selected.push(numericMetrics.has("debtMinimum") ? fact : { ...fact, valeur: fact.valeur.split(" · ")[0] });
-    } else if (fact.id === "fundingGap") {
-      const gap = Number(measurementValue(fact.valeur)?.replace("tnd", ""));
-      if (gap < 0) selected.push({ ...fact, id: "fundingDeficit", valeur: "Les ressources ne couvrent pas les besoins." });
-      if (gap > 0) selected.push({ ...fact, valeur: "Les ressources dépassent les besoins." });
-    }
-  }
-  return selected;
+function unescapeJsonFragment(value: string): string {
+  return value
+    .replace(/\\n/g, "\n")
+    .replace(/\\r/g, "")
+    .replace(/\\t/g, " ")
+    .replace(/\\"/g, '"')
+    .replace(/\\\\/g, "\\")
+    .trim();
 }
 
-const periodExpression = /(?<!\p{L})(?:an|années?|exercices?|(?:ال)?سن(?:ة|وات)|التمرين)\s*(\d+)(?:\s*(?:à|إلى|[-–])\s*(\d+))?/giu;
-
-function measurementPeriods(text: string) {
-  return Array.from(normalizeDecimalDigits(text).matchAll(periodExpression),
-    match => match[2] ? [match[1], match[2]] : [match[1]]).flat();
-}
-
-function measurementValue(text: string) {
-  return text.includes(" · ") ? numericTokens(text.split(" · ")[1])[0] : undefined;
-}
-
-function assertAdviceNumbers(text: string, cited: Fact[], points: string[], simplified: boolean) {
-  const sentences = normalizeDecimalDigits(text).split(/\n+|[;؛!?؟]|\.(?!\d|ت)/u);
-  for (const sentence of sentences) {
-    const periodsInSentence = measurementPeriods(sentence);
-    if (Array.from(sentence.matchAll(periodExpression)).length > 1 && new Set(periodsInSentence).size > 1 &&
-      numericTokens(sentence.replace(periodExpression, "")).length > 1 && adviceMetrics.some(metric => metric.roles.test(sentence))) {
-      const segments = sentence.split(/\s+(?:et(?:,\s*|\s+)|و(?=\p{L}))/iu);
-      if (segments.length < 2 || segments.some(segment => measurementPeriods(segment).length !== 1 ||
-        !adviceMetrics.some(metric => metric.roles.test(segment)) || !numericTokens(segment.replace(periodExpression, "")).length)) {
-        throw new DraftValidationError("Associez chaque valeur à son exercice dans une phrase séparée. Votre texte est conservé.");
-      }
-      for (const segment of segments) assertSentenceMeasurements(segment, measurementPeriods(segment), cited, points, simplified);
-      continue;
-    }
-    const defaultPeriod = periodsInSentence.length === 1 ? periodsInSentence : [];
-    assertSentenceMeasurements(sentence, defaultPeriod, cited, points, simplified);
-  }
-}
-
-function assertSentenceMeasurements(sentence: string, defaultPeriod: string[], cited: Fact[], points: string[], simplified: boolean) {
-  const metricsFor = (clause: string) => adviceMetrics.filter(metric => (simplified || !metric.ids.includes("operatingCosts")) && metric.roles.test(clause));
-  const measurementClauses = clauses(sentence).flatMap(clause => {
-    const joined = clause.split(/\s+(?:et\s+|و(?=\p{L}))/iu);
-    return joined.length > 1 && joined.every(part => metricsFor(part).length === 1 && numericTokens(part.replace(periodExpression, "")).length)
-      ? joined : [clause];
-  });
-  for (const clause of measurementClauses) {
-    const matches = metricsFor(clause);
-    const values = numericTokens(clause.replace(periodExpression, ""));
-    if (!values.length || !matches.length) continue;
-    if (matches.length > 1) {
-      if (values.length > 1) {
-        throw new DraftValidationError("Associez chaque valeur à son indicateur dans une phrase séparée. Votre texte est conservé.");
-      }
-      if (!points.includes("Vérifiez l’association entre chaque mesure et son indicateur.")) {
-        points.push("Vérifiez l’association entre chaque mesure et son indicateur.");
-      }
-      continue;
-    }
-    const metric = matches[0];
-    const localPeriods = measurementPeriods(clause);
-    const periods = localPeriods.length ? localPeriods : defaultPeriod;
-    const monthly = /mensuel\p{L}*|par mois|شهري/u.test(clause.toLocaleLowerCase());
-    const possible = cited.filter(fact => (metric.ids.includes(fact.id)
-      || metric.ids.includes("debtMinimum") && fact.id.startsWith("debtShortfall"))
-      && (!simplified || !metric.ids.includes("monthlyNetResult") || fact.id.startsWith("monthly") === monthly));
-    if (!possible.length && !values.some(value => /(?:tnd|%|fois)$/u.test(value))) continue;
-    for (const value of values) {
-      const matchingValues = possible.filter(fact => measurementValue(fact.valeur) === value);
-      if (!matchingValues.length || periods.length && !matchingValues.some(fact =>
-        periods.every(period => measurementPeriods(fact.valeur).includes(period)))) {
-        throw new DraftValidationError("Une valeur, une unité ou un exercice ne correspond pas à l’indicateur cité. Votre texte est conservé.");
-      }
-      if (!periods.length && matchingValues.some(fact => measurementPeriods(fact.valeur).length)
-        && !points.includes("Confirmez l’exercice des indicateurs chiffrés.")) {
-        points.push("Confirmez l’exercice des indicateurs chiffrés.");
-      }
-    }
-  }
-}
-
-function assertEditorAdvice(text: string, facts: Fact[], cited: Fact[], simplified: boolean) {
-  const points = ["Confirmez le lien entre les indicateurs, les risques et l’avis final. " + disclaimer];
-  if (bankDecision.test(text) || /\bnous\b.{0,18}\b(?:sollicitons|demandons|développons|prévoyons)\b/iu.test(text)) {
-    throw new DraftValidationError("L’avis doit rester celui du conseiller. Un accord bancaire ou une voix de promoteur est à confirmer. Votre texte est conservé.");
-  }
-  const parts = paragraphs(text);
-  const last = parts[parts.length - 1] ?? "";
-  const verdict = adviceVerdict(last);
-  const unfinished = /(?:\b(?:car|puisque|parce que|sous réserve de)|لأن|نظرا إلى)\s*[:،,]?$/iu.test(last);
-  if (parts.length < 3 || parts.length > 4 || paragraphList.test(text) || !verdict || unfinished) {
-    throw new DraftValidationError("L’avis doit se terminer par une appréciation explicite et complète, en trois ou quatre paragraphes. Votre texte est conservé.");
-  }
-  const hasLoan = facts.some(fact => fact.id === "requestedLoan");
-  if (!hasLoan && /القرض المطلوب|التمويل المطلوب|crédit (?:sollicit[ée]|demand[ée])|financement (?:sollicit[ée]|demand[ée])|demande de (?:crédit|financement)/iu.test(last)
-    || hasLoan && !financingMention.test(last)
-    || !hasLoan && !feasibilityMention.test(last)) {
-    throw new DraftValidationError("L’avis final doit correspondre à la demande de crédit déclarée ou, sans demande, à la faisabilité. Votre texte est conservé.");
-  }
-  if (facts.some(fact => fact.id === "incompleteProjection") && verdict !== "reserved") {
-    throw new DraftValidationError("Les données essentielles sont incomplètes. Un avis réservé est nécessaire. Votre texte est conservé.");
-  }
-  const shortfalls = facts.filter(fact => fact.id.startsWith("debtShortfall"));
-  const majorRisk = shortfalls.length || facts.some(fact => fact.id === "persistentLoss" || fact.id === "fundingDeficit"
-    || fact.id === "fundingGap" && Number(numericTokens(fact.valeur)[0]?.replace("tnd", "")) <= -0.001);
-  if (majorRisk && verdict === "positive") {
-    throw new DraftValidationError("Une insuffisance financière démontrée exige un avis qui la prenne en compte. Votre texte est conservé.");
-  }
-  const original = facts.find(fact => fact.id === "brouillon");
-  const originalParts = original ? paragraphs(original.valeur) : [];
-  const originalVerdict = adviceVerdict(originalParts[originalParts.length - 1] ?? "");
-  if (originalVerdict && originalVerdict !== verdict && !facts.some(fact => fact.id === "incompleteProjection") &&
-      !(majorRisk && originalVerdict === "positive")) {
-    throw new DraftValidationError("La reformulation modifie l’avis final du brouillon sans justification financière. Votre texte est conservé.");
-  }
-  if (shortfalls.length) {
-    const riskClauses = clauses(text).filter(clause => /قصور|نقص|عجز|غير كافي|دون العتبة|لا تكفي|insuffis|fragilis|tension|sous le seuil|en deçà|à sécuriser|inférieur/iu.test(clause));
-    if (!riskClauses.some(clause => /السداد|الدين|تغطية|الأقساط|rembours|dette|couverture|échéanc/iu.test(clause))) {
-      throw new DraftValidationError("L’avis doit expliquer l’insuffisance de couverture de la dette. Votre texte est conservé.");
-    }
-    const addressed = riskClauses.flatMap(measurementPeriods);
-    if (shortfalls.some(fact => !measurementPeriods(fact.valeur).every(period => addressed.includes(period)))) {
-      points.push("Vérifiez que l’avis identifie chaque exercice de remboursement dont la couverture est insuffisante.");
-    }
-  }
-  if (!/\b(?:compte tenu|au regard|en raison|car|puisque|en l[’']état|étant donné|du fait|considérant|sous réserve|à condition)\b/iu.test(last)) {
-    points.push("Vérifiez que l’appréciation finale expose ses motifs.");
-  }
-  assertAdviceNumbers(text, cited, points, simplified);
-  return points;
-}
-
-function assertFinancialRoles(text: string, cited: Fact[], field: SectionId) {
-  if (field === "marketingP2_price") {
-    const prices = cited.find(fact => fact.id === "prices")?.valeur.split("\n") ?? [];
-    for (const portion of clauses(text).flatMap(clause => clause.split(/\s+et\s+/iu))) {
-      const matched = prices.filter(price => portion.toLowerCase().includes(price.split(" : ")[0].toLowerCase()));
-      if (matched.length !== 1) continue;
-      const pricesInPortion = numericTokens(portion).filter(token => token.includes("tnd"));
-      const expected = numericTokens(matched[0].slice(matched[0].lastIndexOf(" : ") + 3));
-      if (pricesInPortion.some(price => !expected.includes(price))) {
-        throw new DraftValidationError("Le prix de cette offre est à confirmer. Votre texte est conservé.");
-      }
-    }
-    return;
-  }
-  if (field !== "loanPurpose" && field !== "workingCapitalJustification") return;
-  const roles = field === "loanPurpose"
-    ? ["loan", "equipmentAllocation", "fund", "contribution", "totalCost"] as const
-    : ["fund", "stock", "receivables", "payables", "cycle"] as const;
-  for (const sentence of clauses(text)) {
-    for (const portion of sentence.split(/\s+et\s+/iu)) {
-      const matches = roles.filter(role => financialRoles[role].test(portion));
-      if (matches.length !== 1) continue;
-      const role = matches[0];
-      const id = field === "loanPurpose" && role === "fund" ? "fundAllocation" : role;
-      const expected = cited.filter(fact => fact.id === id).flatMap(fact => numericTokens(fact.valeur));
-      const proposed = numericTokens(portion).filter(token => token.endsWith("tnd"));
-      if (expected.length && proposed.some(token => !expected.includes(token))) {
-        throw new DraftValidationError("L’affectation d’un montant est à confirmer. Votre texte est conservé.");
-      }
-    }
-  }
-}
-
-function extractWriting(raw: string) {
-  const answer = raw.trim().replace(/^<think>[\s\S]*?<\/think>\s*/iu, "");
-  const fenced = answer.match(/^\x60{3}(?:json|text|plaintext|markdown|md)?[ \t]*\r?\n([\s\S]*?)\s*\x60{3}$/iu);
+function extractWriting(raw: string): { texte: string; question: string } {
+  const answer = sanitizeOutput(raw).replace(/^<think>[\s\S]*?<\/think>\s*/iu, "");
+  const fenced = answer.match(/^\x60{3}(?:json|text|plaintext|markdown|md)?[ \t]*\r?\n([\s\S]*?)(?:\s*\x60{3})?$/iu);
   const content = (fenced?.[1] ?? answer).trim().replace(/\r\n?/g, "\n");
   if (!content) throw new AIError("empty");
+
   if (!/^(?:\{|\[)/u.test(content)) {
-    if (content.startsWith("<think>") || content.startsWith("\x60\x60\x60")) throw new DraftFormatError();
-    const onlyQuestion = !content.includes("\n") && content.length <= 300 && /^[^.!؟?]+[؟?]$/u.test(content);
+    if (/^<think>/i.test(content)) throw new AIError("format");
+    const onlyQuestion = !content.includes("\n") && content.length <= 220 && /^[^.!؟?]+[؟?]$/u.test(content);
     return onlyQuestion ? { texte: "", question: content } : { texte: content, question: "" };
   }
-  // Keep older provider envelopes readable. Their metadata is not evidence.
-  let legacy: { texte?: unknown; text?: unknown; question?: unknown; statut?: unknown };
-  try { legacy = JSON.parse(content); } catch { throw new DraftFormatError(); }
-  const text = legacy?.texte ?? legacy?.text;
-  const texte = typeof text === "string" ? text.trim() : "";
-  const question = typeof legacy?.question === "string" ? legacy.question.trim() : "";
-  if (legacy?.statut === "conflit" || legacy?.statut === "a_completer") {
-    if (!question) throw new DraftFormatError();
-    return { texte: "", question };
+
+  // Enveloppes JSON héritées : lecture tolérante avec récupération textuelle si le JSON est tronqué ou mal formé.
+  try {
+    const legacy = JSON.parse(content) as { texte?: unknown; text?: unknown; question?: unknown; statut?: unknown };
+    const text = legacy?.texte ?? legacy?.text;
+    const texte = typeof text === "string" ? sanitizeOutput(text) : "";
+    const question = typeof legacy?.question === "string" ? sanitizeOutput(legacy.question) : "";
+    if ((legacy?.statut === "conflit" || legacy?.statut === "a_completer") && question && !texte) {
+      return { texte: "", question };
+    }
+    if (texte) return { texte, question };
+    if (question) return { texte: "", question };
+  } catch {
+    const recoveredField = content.match(/"(?:texte|text)"\s*:\s*"((?:\\.|[^"\\])*)"?/i);
+    if (recoveredField?.[1]) {
+      const recovered = sanitizeOutput(unescapeJsonFragment(recoveredField[1]));
+      if (recovered) return { texte: recovered, question: "" };
+    }
+    const recoveredQuestion = content.match(/"question"\s*:\s*"((?:\\.|[^"\\])*)"?/i);
+    if (recoveredQuestion?.[1]) {
+      const question = sanitizeOutput(unescapeJsonFragment(recoveredQuestion[1]));
+      if (question) return { texte: "", question };
+    }
+    // Texte libre accidentellement préfixé d'une accolade sans structure JSON exploitable.
+    const plainFallback = content.replace(/^[{[\s]+|[}\]\s]+$/g, "").trim();
+    if (plainFallback && !/^"(?:statut|texte|text|question|faitsUtilises)"\s*:/i.test(plainFallback)) {
+      return { texte: plainFallback, question: "" };
+    }
   }
-  if (!texte && !question) throw new DraftFormatError();
-  return { texte, question };
+  throw new AIError("format");
 }
 
-export function readDraft(raw: string, request: DraftRequest): DraftResult {
+export function readDraft(raw: string, request: DraftRequest, options: { truncated?: boolean } = {}): DraftResult {
   const { texte, question } = extractWriting(raw);
-  try {
-    const facts = request.faits;
-    const allowedNumbers = new Set(facts.flatMap(fact => numericTokens(fact.valeur)));
-    const measurements = numericTokens(texte);
-    if ([...measurements, ...numericTokens(question)].some(token => !allowedNumbers.has(token))) {
-      throw new DraftValidationError("Un chiffre, une unité ou une période diffère des données transmises. La proposition doit être revue.");
-    }
-    if (!texte) return { statut: "a_completer", texte: "", question };
-    if (textUsesOtherLanguage(texte, projectLanguage(request.langue))) {
-      throw new DraftValidationError("La réponse ne correspond pas à la langue demandée.");
-    }
-    if (request.mode !== "proposer") {
-      const original = facts.find(fact => fact.id === "brouillon")?.valeur || "";
-      if (request.champ === "conclusion" && request.mode === "reformuler" &&
-          original.trim().replace(/\s+/g, " ") === texte.replace(/\s+/g, " ")) {
-        throw new DraftValidationError("La proposition reprend la conclusion à l’identique. Reformulez-la pour apporter une amélioration rédactionnelle.");
-      }
-      for (const marker of [request.champ === "marketStudy" ? marketNegation : negation, reservation]) {
-        if ((original.match(marker)?.length ?? 0) > (texte.match(marker)?.length ?? 0)) {
-          throw new DraftValidationError("La reformulation semble omettre une négation ou une réserve. Votre texte est conservé.");
-        }
-      }
-      const proposed = new Set(measurements);
-      if (request.champ === "editorAdvice" && request.mode === "reformuler") {
-        const originalNumbers = new Set(numericTokens(original));
-        if (measurements.some(token => !originalNumbers.has(token))) throw new DraftValidationError("La reformulation ajoute un chiffre absent du brouillon.");
-      }
-      if ((request.champ !== "conclusion" || request.mode === "traduire") && numericTokens(original).some(token => !proposed.has(token))) {
-        throw new DraftValidationError("La reformulation omet une donnée chiffrée du brouillon.");
-      }
-    }
-    assertSensitiveClaims(texte, facts, request.champ);
-    assertFinancialRoles(texte, facts, request.champ);
-    let pointsAVerifier: string[] | undefined;
-    if (request.mode === "traduire") pointsAVerifier = ["Vérifiez les noms propres, les faits et les réserves avant d’accepter la traduction."];
-    else if (request.champ === "conclusion") {
-      assertConclusion(texte, facts, projectLanguage(request.langue), request.modele === "bts_simplified", true, request.nomsDuBrouillon);
-      pointsAVerifier = ["Vérifiez que la conclusion reprend les faits et réserves du dossier dans la voix du promoteur. " + disclaimer];
-    } else if (request.champ === "editorAdvice") {
-      pointsAVerifier = assertEditorAdvice(texte, facts, request.controlesChiffres ?? facts, request.modele === "bts_simplified");
-    } else if (measurements.length) {
-      pointsAVerifier = ["Rapprochez les chiffres, leur objet et leurs unités des données transmises."];
-    }
-    return { statut: "proposition", texte, question, pointsAVerifier };
-  } catch (error) {
-    if (error instanceof DraftValidationError && texte) error.proposal = texte;
-    throw error;
+  if (!texte) return { statut: "a_completer", texte: "", question };
+
+  const pointsAVerifier: string[] = [];
+
+  if (request.mode === "traduire") {
+    pointsAVerifier.push("Vérifiez les noms propres, les faits et les réserves avant d’accepter la traduction.");
+    return { statut: "proposition", texte, question, pointsAVerifier, ...(options.truncated ? { truncated: true } : {}) };
   }
+
+  const allowedNumbers = new Set(request.faits.flatMap(fact => numericValues(fact.valeur)));
+  const proposedNumbers = numericValues(texte);
+  const unknownNumbers = proposedNumbers.some(value => !allowedNumbers.has(value));
+
+  if (request.champ === "conclusion") {
+    pointsAVerifier.push("Vérifiez que la conclusion reprend les faits et réserves du dossier dans la voix du promoteur. " + disclaimer);
+    if (/\p{N}/u.test(texte) || /[%٪€$]|\b(?:TND|DT|VAN|TRI|DSCR)\b/u.test(texte)) {
+      pointsAVerifier.push("La conclusion contient des chiffres ou ratios : vérifiez s’il convient de les retirer avant l’export.");
+    }
+    if (bankDecision.test(texte)) {
+      pointsAVerifier.push("Vérifiez qu’aucune décision bancaire définitive n’est prêtée à l’établissement financier.");
+    }
+  } else if (request.champ === "editorAdvice") {
+    pointsAVerifier.push("Confirmez le lien entre les indicateurs, les risques et l’avis final. " + disclaimer);
+    if (unknownNumbers) {
+      pointsAVerifier.push("Certains chiffres proposés ne figurent pas tels quels dans les données transmises : vérifiez-les avant d’accepter.");
+    }
+    if (bankDecision.test(texte)) {
+      pointsAVerifier.push("Vérifiez que l’avis reste celui du conseiller et non une décision bancaire acquise.");
+    }
+  } else if (proposedNumbers.length > 0) {
+    pointsAVerifier.push(unknownNumbers
+      ? "Certains chiffres diffèrent des données transmises : vérifiez-les avant d’accepter."
+      : "Rapprochez les chiffres, leur objet et leurs unités des données transmises.");
+  }
+
+  return {
+    statut: "proposition",
+    texte,
+    question,
+    ...(pointsAVerifier.length ? { pointsAVerifier } : {}),
+    ...(options.truncated ? { truncated: true } : {}),
+  };
 }

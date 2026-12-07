@@ -166,6 +166,9 @@ test("Rédaction succincte ciblée, conclusions FR/AR et données bancaires rés
     const { request } = prepareDraft("conclusion", "proposer", "", data);
     const toReply = texte => JSON.stringify({ statut: "proposition", texte, faitsUtilises: ["description"], question: "" });
     assert.equal(readDraft(toReply(data.conclusion), request).texte, data.conclusion);
-    assert.throws(() => readDraft(toReply(data.conclusion + " 150 TND"), request));
+    const withDigits = readDraft(toReply(data.conclusion + " 150 TND"), request);
+    assert.equal(withDigits.statut, "proposition");
+    assert.equal(withDigits.texte, data.conclusion + " 150 TND");
+    assert.ok(withDigits.pointsAVerifier.some(point => /chiffres ou ratios/.test(point)));
   }
 });

@@ -7,12 +7,12 @@ import { Textarea } from "@/components/ui/textarea";
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import type { BusinessPlanData } from "@/types/businessPlan";
 import { aiManager, grantAIConsent, hasAIConsent } from "@/lib/ai/manager";
-import { DraftValidationError, draftSettings, isSection, prepareDraft, readDraft, requestDraft, sectionUsesDraftNotes, type DraftRequest, type DraftResult, type Intent } from "@/lib/ai/sectionDraft";
+import { draftSettings, isSection, prepareDraft, requestDraft, sectionUsesDraftNotes, type DraftRequest, type DraftResult, type Intent } from "@/lib/ai/sectionDraft";
 import { useFixedText, useLanguage, useMessages } from "@/i18n/languageContext";
 import type { Language } from "@/i18n/language";
 import type { AcceptedTranslation } from "@/i18n/projectText";
 import { aiErrorText, aiText } from "@/i18n/aiMessages";
-import { AIError, normalizeAIError } from "@/lib/ai/types";
+import { AIError, normalizeAIError, type AIProviderId } from "@/lib/ai/types";
 import { PuterConnection } from "./PuterConnection";
 
 interface SectionGeneratorProps {
@@ -30,12 +30,14 @@ interface Review {
   provider: ReturnType<typeof aiManager.getProviderId>;
   result?: DraftResult;
   model?: string;
+  usedProvider?: AIProviderId;
+  fallbackUsed?: boolean;
   configuration: number;
 }
 
 const proposals = new Map<string, DraftResult>();
 interface ActiveDraft {
-  promise: Promise<{ model?: string; result: DraftResult }>;
+  promise: Promise<{ model?: string; usedProvider?: AIProviderId; fallbackUsed?: boolean; result: DraftResult }>;
   controller: AbortController;
   readers: number;
 }
@@ -60,17 +62,20 @@ async function generateProposal(item: Review, signal: AbortSignal) {
       const response = await aiManager.generateSection(prompt, { ...options, signal, provider: item.provider, purpose: "section" });
       stage = "validation";
       return response;
-    });
+    }, () => Boolean(aiManager.getLastExecution()?.truncated));
     signal.throwIfAborted();
     if (aiManager.getConfigurationVersion() !== item.configuration) throw new AIError("changed");
-    const model = aiManager.getDraftModel();
+    const exec = aiManager.getLastExecution();
+    const model = exec?.model ?? aiManager.getDraftModel();
+    const usedProvider = exec?.provider ?? item.provider;
+    const fallbackUsed = exec?.fallbackUsed ?? false;
     if (model && result.statut === "proposition") {
       if (proposals.size >= 24) proposals.delete(proposals.keys().next().value);
       proposals.set(proposalKey(item, model), result);
     }
-    if (import.meta.env.DEV) console.info("[rédaction]", { provider: item.provider, model, stage, attempts, characters,
+    if (import.meta.env.DEV) console.info("[rédaction]", { provider: usedProvider, model, fallbackUsed, stage, attempts, characters,
       responseType: "text", outcome: result.statut, durationMs: Math.round(performance.now() - start) });
-    return { model, result };
+    return { model, usedProvider, fallbackUsed, result };
   } catch (error) {
     const issue = normalizeAIError(error, item.provider);
     console.info("[rédaction]", { provider: item.provider, model: aiManager.getDraftModel(), stage, attempts, characters,
@@ -105,7 +110,7 @@ export function SectionGenerator({ id, label, value = "", onChange, placeholder,
   const [pending, setPending] = useState(false);
   const [notice, setNotice] = useState("");
   const [error, setError] = useState("");
-  const [rejected, setRejected] = useState<string>();
+  const [editedProposal, setEditedProposal] = useState("");
   const [checkedFacts, setCheckedFacts] = useState(false);
   const requiresWholeText = id === "conclusion" || id === "editorAdvice";
   const currentReview = useRef<(item: Review) => boolean>(() => false);
@@ -120,7 +125,7 @@ export function SectionGenerator({ id, label, value = "", onChange, placeholder,
     setReview(undefined);
     setPending(false);
     setError("");
-    setRejected(undefined);
+    setEditedProposal("");
     setCheckedFacts(false);
   }
 
@@ -132,7 +137,6 @@ export function SectionGenerator({ id, label, value = "", onChange, placeholder,
     const { request, question } = prepareDraft(id, mode, value.slice(start, end), businessPlanData || {}, target, language);
     setNotice(question || "");
     setError("");
-    setRejected(undefined);
     if (request) {
       const item = { request, start, end, original: value, provider: aiManager.getProviderId(), configuration: aiManager.getConfigurationVersion() };
       const model = aiManager.getDraftModel();
@@ -142,6 +146,7 @@ export function SectionGenerator({ id, label, value = "", onChange, placeholder,
         setNotice(result.question);
         return;
       }
+      setEditedProposal(result?.texte ?? "");
       setReview({ ...item, model, result });
     }
   }
@@ -163,7 +168,6 @@ export function SectionGenerator({ id, label, value = "", onChange, placeholder,
     waiting.current = true;
     setPending(true);
     setError("");
-    setRejected(undefined);
     try {
       grantAIConsent(item.provider, "section");
       let currentModel = aiManager.getDraftModel();
@@ -188,15 +192,17 @@ export function SectionGenerator({ id, label, value = "", onChange, placeholder,
           }
         };
       }
-      const { model, result } = cached ? { model: currentModel, result: cached } : await active.promise;
+      const { model, usedProvider, fallbackUsed, result } = cached
+        ? { model: currentModel, usedProvider: item.provider, fallbackUsed: false, result: cached }
+        : await active.promise;
       if (task !== serial.current) return;
       if (!currentReview.current(item)) throw new AIError("changed");
       if (result.statut !== "proposition") { setNotice(result.question); close(); return; }
-      setReview({ ...item, model, result });
+      setEditedProposal(result.texte);
+      setReview({ ...item, model, usedProvider, fallbackUsed, result });
     } catch (e) {
       if (task === serial.current) {
         setError(aiErrorText(language, e, item.provider));
-        if (e instanceof DraftValidationError && e.proposal) setRejected(e.proposal);
       }
     } finally {
       if (task === serial.current) {
@@ -211,27 +217,15 @@ export function SectionGenerator({ id, label, value = "", onChange, placeholder,
     if (!review?.result || review.result.pointsAVerifier?.length && !checkedFacts) return;
     if (!isCurrent(review)) { setError(localized("sectionGenerator_le_dossier_a_change_relancez_la_demande_pour_c")); return; }
     const { original, start, end, result } = review;
+    const acceptedText = editedProposal.trim() || result.texte;
     if (review.request.mode === "traduire" && onAcceptTranslation) {
-      onAcceptTranslation({ source: original, text: result.texte, language: review.request.langue });
+      onAcceptTranslation({ source: original, text: acceptedText, language: review.request.langue });
     } else {
-      onChange(original.slice(0, start) + result.texte + original.slice(end));
+      onChange(original.slice(0, start) + acceptedText + original.slice(end));
     }
     setNotice(result.question);
     close();
     field.current?.focus();
-  }
-
-  function checkCorrection() {
-    if (!review || !isCurrent(review)) { setError(aiErrorText(language, new AIError("changed"))); return; }
-    try {
-      const result = readDraft(rejected, review.request);
-      if (result.statut !== "proposition") throw new AIError("missing");
-      setReview({ ...review, result, model: aiManager.getDraftModel() });
-      setError("");
-      setRejected(undefined);
-    } catch (failure) {
-      setError(aiErrorText(language, failure));
-    }
   }
 
   const providerName = review && aiManager.providers[review.provider].name;
@@ -283,11 +277,27 @@ export function SectionGenerator({ id, label, value = "", onChange, placeholder,
               : localized("writingConsent", { provider: providerName })}</DialogDescription>
           </DialogHeader>
           {review.result ? <>
+            {(review.model || review.usedProvider) && (
+              <p className="text-xs text-muted-foreground">
+                {aiText(language, "generatedBy", [
+                  (aiManager.providers as Partial<Record<AIProviderId, { name: string }>>)[review.usedProvider ?? review.provider]?.name ?? (review.usedProvider ?? review.provider),
+                  review.model,
+                  review.fallbackUsed ? aiText(language, "fallbackNotice") : undefined,
+                ].filter(Boolean).join(" · "))}
+              </p>
+            )}
             <div className="grid gap-4 sm:grid-cols-2">
               <section className="min-w-0 rounded-md border p-3"><h3 className="mb-2 text-sm font-semibold">{localized("sectionGenerator_votre_texte")}{review.start || review.end < value.length ? localized("sectionGenerator_selectionne") : ""}</h3>
                 <p dir="auto" className="whitespace-pre-wrap break-words text-sm">{review.original.slice(review.start, review.end) || localized("sectionGenerator_champ_vide")}</p></section>
-              <section className="min-w-0 rounded-md border border-primary/30 bg-primary/5 p-3"><h3 className="mb-2 text-sm font-semibold">{localized("sectionGenerator_proposition")}</h3>
-                <p dir="auto" className="whitespace-pre-wrap break-words text-sm">{review.result.texte}</p></section>
+              <section className="min-w-0 rounded-md border border-primary/30 bg-primary/5 p-3">
+                <Label htmlFor={id + "-proposal"} className="mb-2 block text-sm font-semibold">{localized("sectionGenerator_proposition")}</Label>
+                <Textarea id={id + "-proposal"} dir="auto" value={editedProposal}
+                  onChange={event => setEditedProposal(event.target.value)}
+                  className="min-h-[140px] bg-background text-sm" />
+                {review.result.truncated && (
+                  <p className="mt-2 text-xs text-amber-700 dark:text-amber-400">{aiText(language, "truncatedNotice")}</p>
+                )}
+              </section>
             </div>
             <details className="space-y-2 text-sm">
               <summary className="cursor-pointer">{aiText(language, "transmittedFacts")}</summary>
@@ -313,11 +323,6 @@ export function SectionGenerator({ id, label, value = "", onChange, placeholder,
               : review.request.mode === "traduire" ? localized("translationConsent") : localized("sectionGenerator_la_reformulation_portera_sur_le_brouillon_affi")} {localized("sectionGenerator_retirez_les_informations_confidentielles_de_vo")}</p>
           </>}
           {error && <p role="alert" className="text-sm text-destructive">{error}</p>}
-          {rejected !== undefined && !review.result && <div className="space-y-2">
-            <Label htmlFor={id + "-rejected"}>{aiText(language, "rejectedText")}</Label>
-            <Textarea id={id + "-rejected"} dir="auto" value={rejected} onChange={event => setRejected(event.target.value)} />
-            <Button type="button" variant="outline" onClick={checkCorrection}>{aiText(language, "checkCorrection")}</Button>
-          </div>}
           {!review.result && !pending && review.provider === "puter" && <PuterConnection onConnected={() => setError("")} />}
           {!review.result && review.provider === "local" && requiresWholeText && <p className="text-sm text-muted-foreground">
             {aiErrorText(language, new AIError("localQuality"))}

@@ -135,12 +135,13 @@ Avec l’assistance, relisez le paragraphe final et rapprochez chaque mesure de 
 > Vérification finale | Relisez les deux voix, les chiffres de l’avis et les zones réservées aux évaluateurs.
 
 # ia | Travailler avec ou sans assistance IA
-1. Ouvrez « Mode Expert ». Pour Groq ou Gemini, saisissez votre clé dans ce navigateur. Pour Puter, choisissez une variante gratuite, utilisez « Charger Puter.js » puis « Se connecter à Puter ». Autorisez la fenêtre de connexion si elle est bloquée. Enregistrez la configuration.
-2. Rouvrez « Mode Expert » et utilisez « Tester la connexion ». Le test envoie une consigne fictive courte et sollicite le quota du fournisseur. La réception d’un texte confirme ce test de génération.
-3. Choisissez la proposition, la reformulation ou la traduction. Relisez les faits et la destination, puis autorisez l’envoi. Une fois le texte reçu, ouvrez « Données transmises pour cette proposition » pour comparer les chiffres et les réserves. Confirmez la vérification quand elle est demandée.
-4. Si une proposition est bloquée, corrigez-la dans l’aperçu puis cliquez sur « Vérifier la correction ». Cette vérification se fait sur votre appareil. Fermez la fenêtre pour conserver votre brouillon d’origine.
+1. Ouvrez « Mode Expert ». Pour Puter (fournisseur par défaut sans clé développeur), conservez le mode Automatique ou choisissez une variante gratuite, puis cliquez sur « Se connecter à Puter ». Autorisez la fenêtre de connexion si elle est bloquée. Pour Groq ou Gemini, saisissez votre clé dans ce navigateur et actualisez les modèles si besoin. Vous pouvez supprimer une clé enregistrée à tout moment.
+2. Cliquez sur « Tester la connexion » directement dans « Mode Expert » pour vérifier une génération réelle courte avec les paramètres affichés, avant même d’enregistrer la configuration.
+3. Si vous autorisez le repli automatique, un basculement vers un autre fournisseur déjà configuré et gratuit ou muni de vos clés reste possible en cas de quota ou d’indisponibilité.
+4. Choisissez la proposition, la reformulation ou la traduction. Relisez les faits et la destination, puis autorisez l’envoi. Une fois le texte reçu, vérifiez le fournisseur et le modèle affichés, puis ouvrez « Données transmises pour cette proposition » pour comparer les chiffres et les avertissements éventuels.
+5. Vous pouvez modifier directement la proposition dans l’aperçu avant de cliquer sur « Utiliser ce texte », ou fermer la fenêtre pour conserver votre brouillon d’origine.
 > Exemple pratique | Note en derja « نخدم أثاث على القياس حسب الطلب » → « Nous fabriquons du mobilier sur mesure à la commande. » Vérifiez surtout qu’aucune offre, expérience ou commande supplémentaire n’a été inventée.
-> Attention | Un crédit insuffisant (402) et une limite temporaire (429) appellent des actions différentes. Vérifiez le compte ou choisissez manuellement une autre variante gratuite, selon le message. Les clés restent dans votre navigateur.
+> Attention | Les modèles gratuits Puter dépendent des quotas amont et ne sont pas illimités. Un crédit insuffisant (402) et une limite temporaire (429) appellent des actions différentes. Les clés API restent dans votre navigateur et ne sont jamais exportées avec vos dossiers.
 
 # sauvegarde | Sauvegarder, reprendre et importer
 1. Le brouillon est enregistré dans le stockage de ce navigateur pour ce site. Sur l’accueil, la carte de reprise permet de rouvrir l’état local. En début de création, si un dossier est déjà présent, téléchargez une copie JSON avant tout remplacement.
