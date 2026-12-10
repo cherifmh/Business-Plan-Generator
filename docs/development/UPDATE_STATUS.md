@@ -1,5 +1,25 @@
 # Suivi de la mise à jour BTS
 
+## Performance de Puter · 10 décembre 2026
+
+Base `aae7364`, branche de travail `fix/puter-performance`. L’ancienne intégration dans `0f5c5f6` faisait un seul appel SDK sans modèle explicite. La documentation actuelle indique un modèle par défaut payant, donc cette variante exacte a été écartée des essais. La session authentifiée du profil Chrome de recette a été réutilisée. Le pilotage de Firefox sous Windows était indisponible.
+
+**Cause mesurée.** Le routage automatique BPG a attendu 26,943 s sur Gemma 26B et 25,887 s sur Gemma 31B avant un troisième appel de 3,859 s au routeur gratuit. Les deux premières tentatives ont donné des réponses HTTP 429 répétées. La dernière a répondu HTTP 200 avec un arrêt `length` et aucun texte exploitable. Le même appel direct au routeur, sans repli SDK, a aussi reproduit la troncature. Le prompt et le traitement local ont pris au plus quelques millisecondes. Le coût initial de découverte n’a pas été isolé sur cette session. Le délai global de 60 secondes n’a pas été atteint dans cette mesure.
+
+| Même reformulation fictive | Avant | Après |
+| --- | --- | --- |
+| Automatique | 56,689 s, 3 appels SDK, aucun texte | 3,677 s, 1 appel SDK, question de clarification reçue |
+| Sélection manuelle du routeur gratuit | 53,739 s, 3 appels SDK, échec `upstreamRate` | 6,586 s, 1 appel SDK, sortie vide tronquée |
+| Appel direct au routeur sans repli BPG | 3,634 à 3,937 s, sortie vide tronquée | Avec raisonnement bas, 3,685 s pour une question de clarification |
+
+**Correction.** Puter démarre avec les modèles gratuits qualifiés du registre, sans attendre un catalogue réseau. L’actualisation manuelle du catalogue ne propose que des variantes prises en charge. Le mode Automatique essaie au maximum deux modèles. Une sélection manuelle épingle une seule variante. Les appels désactivent le repli natif. Le routeur gratuit OpenRouter devient prioritaire pour les tâches rédactionnelles. Il reçoit un effort bas pour les tâches simples et aucun effort demandé pour la création de conclusion. Le raisonnement par défaut est conservé pour les autres tâches complexes. Les réponses partielles restent affichables avec un avertissement. Le délai, les prompts métier, les adaptations Groq et Gemini et le moteur financier sont conservés.
+
+**Recette Chrome sur Atelier Atlas fictif.** Connexion en 0,847 s en automatique et 0,518 s en sélection manuelle. Marché en 4,7 s en reformulation et 13,0 s depuis le champ vide. Conclusion affichée en 9,4 s en français et en 8,8 s en arabe, en un appel par langue. Le contrôle rédactionnel reste nécessaire, notamment pour la durée d’expérience reprise dans les conclusions. L’avis du conseiller a été affiché en 20,7 s sur un essai. Les répétitions ont alterné troncature vide du routeur et HTTP 429 du modèle de secours. Un essai de désactivation du raisonnement pour l’avis n’a pas donné de résultat exploitable. La fermeture du dialogue annule réellement la requête Chrome et conserve le champ. Le modèle final du routeur n’était pas indiqué dans ces réponses. L’essai direct de conclusion réussi avec raisonnement désactivé rapporte 725 jetons en entrée, 283 en sortie et un coût déclaré nul.
+
+**Contrôles.** 236 tests et TypeScript réussis. Lint sans les dossiers temporaires locaux, avec trois avertissements existants. Le lint sans filtre rencontre des erreurs dans d’anciens fichiers temporaires ignorés par Git. Recette simulée Chrome FR/AR pour quota, troncature, consentement, cache et sauvegarde. Build de production minifié réussi avec le transfert esbuild en mémoire après un verrou Windows sur les fichiers temporaires. Les guides FR/AR, les deux captures et les deux PDF de 24 pages sont mis à jour. Téléchargements et correspondance des PDF du build vérifiés.
+
+**Répartition.** Luna Low a comparé l’historique. Terra Medium a vérifié l’accès Firefox. Astra High a évalué le repli imbriqué, la troncature et les options de raisonnement. Le coordinateur a réalisé les mesures Chrome, les modifications et les vérifications.
+
 ## Recette interactive de l’assistance IA · 5 décembre 2026
 
 **Préparation.** L’application tourne sur `http://127.0.0.1:4317/` à partir de `codex/ai-restoration-v3` (`1fa31a6`). `main`, `origin/main` et la référence distante `refs/heads/main` pointent sur `7888018`. Les fichiers locaux préexistants ont été préservés. Vite surveille les sources en excluant les dossiers temporaires qui contiennent d’anciens profils de navigateur verrouillés. Chrome utilise un profil de recette isolé et Playwright confirme la présence de la commande « Importer un dossier PDF ou JSON ». L’observation réseau relève les hôtes, méthodes, statuts et types de réponse. Les secrets et le contenu du dossier restent hors du registre.

@@ -52,6 +52,7 @@ export interface GenerationOptions {
     responseFormat?: "json";
     signal?: AbortSignal;
     taskComplexity?: TaskComplexity;
+    puterReasoningEffort?: "none";
 }
 
 export interface AIExecutionInfo {

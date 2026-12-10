@@ -8,7 +8,7 @@ import "./guide.css";
 
 const base = import.meta.env.BASE_URL;
 const version = "2.0.0";
-const edition = "2026-12-07";
+const edition = "2026-12-10";
 const copy = {
   fr: {
     title: "Guide utilisateur de Business Plan Generator",
@@ -16,7 +16,7 @@ const copy = {
     introduction: "Créez votre dossier, justifiez vos hypothèses, relisez les résultats et préparez vos livrables.",
     contents: "Sommaire", search: "Rechercher dans le guide", empty: "Aucun chapitre ne correspond à la recherche.",
     download: "Télécharger le guide PDF en français", revision: "Version documentée", figure: "Figure",
-    date: "Édition du 7 décembre 2026 · Restauration et fiabilisation des agents IA",
+    date: "Édition du 10 décembre 2026 · Sélection des modèles Puter",
     readingTitle: "Travailler avec ce manuel",
     reading: "Gardez le guide ouvert pendant la saisie. Commencez par préparer les pièces, puis ouvrez une démonstration pour repérer les commandes. Expliquez les hypothèses de votre propre dossier avant de commenter les résultats.",
     journey: ["Préparer les pièces", "Construire le dossier", "Relire les chiffres", "Sauvegarder et exporter"],
@@ -29,7 +29,7 @@ const copy = {
     introduction: "أعدّ ملف مشروعك وبرّر الفرضيات وراجع النتائج وجهّز الوثائق النهائية.",
     contents: "الفهرس", search: "ابحث في الدليل", empty: "لا يوجد فصل يطابق البحث.",
     download: "تحميل دليل المستخدم باللغة العربية", revision: "النسخة الموثّقة", figure: "الشكل",
-    date: "إصدار 7 ديسمبر 2026 · استعادة وتحسين موثوقية الذكاء الاصطناعي",
+    date: "إصدار 10 ديسمبر 2026 · اختيار نماذج Puter",
     readingTitle: "كيفية الاستفادة من الدليل",
     reading: "أبقِ الدليل مفتوحاً أثناء الإدخال. جهّز المؤيدات ثم افتح مثالاً للتعرّف إلى الأزرار. فسّر فرضيات مشروعك قبل التعليق على النتائج.",
     journey: ["تجهيز المؤيدات", "إعداد الملف", "مراجعة الأرقام", "الحفظ والتصدير"],

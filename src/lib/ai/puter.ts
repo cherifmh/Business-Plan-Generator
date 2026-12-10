@@ -16,8 +16,9 @@ import {
 
 export const PUTER_AUTO_MODEL = "auto";
 export const PUTER_MODEL = "openrouter:google/gemma-4-26b-a4b-it:free";
+const PUTER_FREE_ROUTER = "openrouter:openrouter/free";
 export const PUTER_FREE_MODELS = [
-    { id: PUTER_AUTO_MODEL, provider: "auto", label: "Automatique (meilleur modèle gratuit)" },
+    { id: PUTER_AUTO_MODEL, provider: "auto", label: "Automatique (modèles gratuits)" },
     ...PUTER_QUALIFIED_MODELS.map(model => ({
         id: model.id,
         provider: model.upstreamProvider ?? "puter",
@@ -39,10 +40,9 @@ type ChatResponse = string | {
 interface PuterRawModel {
     id?: string;
     puterId?: string;
-    name?: string;
-    provider?: string;
-    max_tokens?: number;
-    costs?: { prompt?: number; completion?: number };
+    costs?: Record<string, number>;
+    input_cost_key?: string;
+    output_cost_key?: string;
     modalities?: { input?: string[]; output?: string[] };
 }
 type Puter = {
@@ -52,6 +52,7 @@ type Puter = {
             provider?: string;
             fallback?: boolean;
             max_tokens?: number;
+            reasoning_effort?: "low" | "none";
             temperature?: number;
             normalize?: boolean;
             signal?: AbortSignal;
@@ -62,12 +63,16 @@ type Puter = {
 };
 const sdk = () => (window as Window & { puter?: Puter }).puter;
 const CATALOG_TTL_MS = 600000;
-const MAX_ATTEMPTS = 3;
+const MAX_AUTO_ATTEMPTS = 2;
 
 function isZeroCostTextModel(raw: PuterRawModel): boolean {
     const id = String(raw.puterId || raw.id || "");
     if (!id) return false;
-    const isFreeCost = raw.costs ? raw.costs.prompt === 0 && raw.costs.completion === 0 : id.endsWith(":free");
+    const input = raw.costs?.[raw.input_cost_key ?? "prompt"];
+    const output = raw.costs?.[raw.output_cost_key ?? "completion"];
+    const isFreeCost = input === undefined && output === undefined
+        ? id.endsWith(":free") || id === PUTER_FREE_ROUTER
+        : input === 0 && output === 0;
     if (!isFreeCost) return false;
     if (Array.isArray(raw.modalities?.output) && !raw.modalities.output.includes("text")) return false;
     if (Array.isArray(raw.modalities?.output) && raw.modalities.output.includes("audio")) return false;
@@ -79,37 +84,7 @@ function toCapability(raw: PuterRawModel): ModelCapability | null {
     const id = String(raw.puterId || raw.id || "");
     if (!id) return null;
     const qualified = PUTER_QUALIFIED_MODELS.find(entry => entry.id === id);
-    if (qualified) return { ...qualified, available: true, lastVerifiedAt: new Date().toISOString().slice(0, 10) };
-    return {
-        id,
-        provider: "puter",
-        upstreamProvider: raw.provider || (id.includes(":") ? id.split(":")[0] : undefined),
-        label: raw.name || id,
-        status: id.includes("openrouter/free") || id.includes("gemma-4") ? "stable" : "experimental",
-        freeTierEligible: true,
-        available: true,
-        supportsText: true,
-        supportsJson: true,
-        priority: { simple: 10, complex: 10, structured: 10 },
-        maxOutputTokens: raw.max_tokens && raw.max_tokens > 0 ? Math.min(raw.max_tokens, 8192) : 4096,
-        lastVerifiedAt: new Date().toISOString().slice(0, 10),
-    };
-}
-
-function pause(ms: number, signal: AbortSignal) {
-    if (ms <= 0) return Promise.resolve();
-    return new Promise<void>((resolve, reject) => {
-        if (signal.aborted) { reject(signal.reason); return; }
-        const timer = setTimeout(() => {
-            signal.removeEventListener("abort", onAbort);
-            resolve();
-        }, ms);
-        const onAbort = () => {
-            clearTimeout(timer);
-            reject(signal.reason);
-        };
-        signal.addEventListener("abort", onAbort, { once: true });
-    });
+    return qualified ? { ...qualified, available: true, lastVerifiedAt: new Date().toISOString().slice(0, 10) } : null;
 }
 
 export class PuterProvider implements AIProvider {
@@ -203,9 +178,9 @@ export class PuterProvider implements AIProvider {
         }
         let discovered: ModelCapability[] = [];
         try {
-            const listModels = sdk()?.ai?.listModels;
-            if (typeof listModels === "function") {
-                const raw = await listModels();
+            const ai = sdk()?.ai;
+            if (typeof ai?.listModels === "function") {
+                const raw = await ai.listModels();
                 if (Array.isArray(raw)) {
                     discovered = raw
                         .filter(isZeroCostTextModel)
@@ -223,15 +198,13 @@ export class PuterProvider implements AIProvider {
         return finalModels;
     }
 
-    private async candidateModels(selected: string, options: GenerationOptions): Promise<ModelCapability[]> {
-        const discovered = await this.discoverModels(false);
+    private candidateModels(selected: string, options: GenerationOptions): ModelCapability[] {
+        if (selected !== PUTER_AUTO_MODEL) {
+            const chosen = PUTER_QUALIFIED_MODELS.find(model => model.id === selected);
+            return chosen ? [chosen] : [];
+        }
         const complexity = options.taskComplexity ?? (options.responseFormat === "json" ? "structured" : "simple");
-        const ordered = sortModelsForTask(discovered, complexity, options.responseFormat === "json");
-        if (selected === PUTER_AUTO_MODEL) return ordered.slice(0, MAX_ATTEMPTS);
-        const chosen = ordered.find(item => item.id === selected)
-            ?? PUTER_QUALIFIED_MODELS.find(item => item.id === selected);
-        const rest = ordered.filter(item => item.id !== selected);
-        return (chosen ? [chosen, ...rest] : rest).slice(0, MAX_ATTEMPTS);
+        return sortModelsForTask(PUTER_QUALIFIED_MODELS, complexity, options.responseFormat === "json").slice(0, MAX_AUTO_ATTEMPTS);
     }
 
     private extractText(result: ChatResponse): { text: string; truncated: boolean } {
@@ -266,9 +239,11 @@ export class PuterProvider implements AIProvider {
         const signal = generationSignal(options.signal);
         signal.throwIfAborted();
 
-        const candidates = await this.candidateModels(selected, options);
+        const candidates = this.candidateModels(selected, options);
         if (!candidates.length) throw new AIError("model");
         const context = [options.systemInstruction, prompt].filter(Boolean).join("\n\n");
+        const reasoningEffort = options.puterReasoningEffort
+            ?? ((options.taskComplexity ?? "simple") === "simple" ? "low" : undefined);
         let lastError: AIError | undefined;
 
         for (let index = 0; index < candidates.length; index++) {
@@ -276,14 +251,18 @@ export class PuterProvider implements AIProvider {
             signal.throwIfAborted();
             if (selected !== this.selected) throw new AIError("changed");
             try {
-                // Allow Puter's native provider failover (fallback defaults to true in Puter SDK).
                 const result = await sdk().ai.chat(context, {
                     model: candidate.id,
+                    // BPG owns the single model fallback in automatic mode.
+                    fallback: false,
+                    ...(candidate.id === PUTER_FREE_ROUTER && options.responseFormat !== "json" && reasoningEffort
+                        && { reasoning_effort: reasoningEffort }),
                     max_tokens: options.maxTokens,
                     ...(options.temperature !== undefined && { temperature: options.temperature }),
                     normalize: true,
                     signal,
                 });
+                signal.throwIfAborted();
                 if (selected !== this.selected) throw new AIError("changed");
                 const { text, truncated } = this.extractText(result);
                 this.model = (typeof result === "object" && result?.model) ? result.model : candidate.id;
@@ -303,13 +282,9 @@ export class PuterProvider implements AIProvider {
                     throw issue;
                 }
                 lastError = issue;
-                // Retry next free model if empty output occurred due to token exhaustion in reasoning ("truncated") or rate limits.
-                const retryable = issue.code === "quota" || issue.code === "upstreamRate"
-                    || issue.code === "model" || issue.code === "unavailable" || issue.code === "empty" || issue.code === "truncated";
+                const retryable = issue.code === "upstreamRate" || issue.code === "model"
+                    || issue.code === "unavailable" || issue.code === "empty" || issue.code === "truncated";
                 if (!retryable || index === candidates.length - 1) throw issue;
-                if (issue.code === "unavailable") {
-                    await pause(Math.min(1200, 350 * (index + 1)), signal);
-                }
             }
         }
         throw lastError ?? new AIError("unavailable");

@@ -135,7 +135,7 @@ Avec l’assistance, relisez le paragraphe final et rapprochez chaque mesure de 
 > Vérification finale | Relisez les deux voix, les chiffres de l’avis et les zones réservées aux évaluateurs.
 
 # ia | Travailler avec ou sans assistance IA
-1. Ouvrez « Mode Expert ». Pour Puter (fournisseur par défaut sans clé développeur), conservez le mode Automatique ou choisissez une variante gratuite, puis cliquez sur « Se connecter à Puter ». Autorisez la fenêtre de connexion si elle est bloquée. Pour Groq ou Gemini, saisissez votre clé dans ce navigateur et actualisez les modèles si besoin. Vous pouvez supprimer une clé enregistrée à tout moment.
+1. Ouvrez « Mode Expert ». Connectez-vous à Puter sans clé développeur et autorisez sa fenêtre de connexion si elle est bloquée. En mode Automatique, Puter peut essayer une autre variante gratuite. En mode manuel, il essaie uniquement la variante choisie. Actualisez la liste au besoin. Pour Groq ou Gemini, saisissez votre clé dans ce navigateur. Vous pouvez la supprimer à tout moment.
 2. Cliquez sur « Tester la connexion » directement dans « Mode Expert » pour vérifier une génération réelle courte avec les paramètres affichés, avant même d’enregistrer la configuration.
 3. Si vous autorisez le repli automatique, un basculement vers un autre fournisseur déjà configuré et gratuit ou muni de vos clés reste possible en cas de quota ou d’indisponibilité.
 4. Choisissez la proposition, la reformulation ou la traduction. Relisez les faits et la destination, puis autorisez l’envoi. Une fois le texte reçu, vérifiez le fournisseur et le modèle affichés, puis ouvrez « Données transmises pour cette proposition » pour comparer les chiffres et les avertissements éventuels.

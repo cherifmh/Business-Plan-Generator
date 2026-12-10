@@ -285,7 +285,12 @@ export async function requestDraft(
 ) {
   const { prompt, systemInstruction } = makePrompt(request);
   const { taskComplexity, ...settings } = draftSettings(request);
-  const options: GenerationOptions = { ...settings, taskComplexity, systemInstruction };
+  const options: GenerationOptions = {
+    ...settings,
+    taskComplexity,
+    systemInstruction,
+    ...(request.champ === "conclusion" && request.mode === "proposer" && { puterReasoningEffort: "none" as const }),
+  };
   const raw = await generate(prompt, options);
   return readDraft(raw, request, { truncated: wasTruncated?.() });
 }

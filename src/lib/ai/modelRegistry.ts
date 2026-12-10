@@ -235,7 +235,7 @@ export const PUTER_QUALIFIED_MODELS: readonly ModelCapability[] = [
         freeTierEligible: true,
         supportsText: true,
         supportsJson: true,
-        priority: { simple: 4, complex: 3, structured: 3 },
+        priority: { simple: 0, complex: 0, structured: 3 },
         maxOutputTokens: 8192,
         lastVerifiedAt: MODEL_REGISTRY_VERIFIED_DATE,
     },

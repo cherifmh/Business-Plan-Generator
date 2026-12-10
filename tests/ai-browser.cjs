@@ -51,7 +51,7 @@ const copy = {
             if (window.aiQuota) throw { error: { code: 'insufficient_funds' } };
             const texte = prompt.includes('conseiller indépendant') ? ${JSON.stringify(labels.advice)} : ${JSON.stringify(labels.conclusion)};
             const content = prompt === 'Réponds uniquement par le mot OK.' ? 'OK' : window.aiInvalid ? texte + ' 98761 TND' : texte;
-            return { message: { content }, model: options.model };
+            return { message: { content }, model: options.model, finish_reason: window.aiPartial ? "length" : "stop" };
           } }
         };`,
       }));
@@ -65,7 +65,7 @@ const copy = {
       await dialog.getByRole("button", { name: labels.test, exact: true }).click();
       await dialog.getByText(labels.tested, { exact: false }).waitFor();
       assert.equal((await calls())[0].prompt, "Réponds uniquement par le mot OK.");
-      assert.equal((await calls())[0].fallback, undefined);
+      assert.equal((await calls())[0].fallback, false);
       await page.keyboard.press("Escape");
 
       for (const champ of ["conclusion", "editorAdvice"]) {
@@ -99,12 +99,14 @@ const copy = {
           await page.waitForFunction(expected => JSON.parse(localStorage.getItem("bpg_draft_data")).data.editorAdvice === expected, expected);
           continue;
         }
+        await page.evaluate(() => { window.aiPartial = true; });
         await dialog.getByRole("button", { name: labels.send }).click();
         await dialog.getByRole("checkbox").waitFor({ timeout: 8000 }).catch(async error => {
           const alert = await dialog.getByRole("alert").allTextContents();
           throw new Error(`${language}/${champ}: ${alert.join(" · ") || error.message}`);
         });
         assert.equal(await dialog.getByRole("button", { name: labels.use, exact: true }).isEnabled(), false);
+        await dialog.getByText(language === "ar" ? /قد يكون غير مكتمل/ : /peut être incomplète/).waitFor();
         const acceptedCalls = (await calls()).length;
         await dialog.getByRole("button", { name: labels.keep, exact: true }).click();
         await propose.click();
@@ -113,6 +115,7 @@ const copy = {
         assert.equal((await calls()).length, acceptedCalls);
         assert.equal(await textarea.inputValue(), expected);
         await page.waitForFunction(({ champ, expected }) => JSON.parse(localStorage.getItem("bpg_draft_data")).data[champ] === expected, { champ, expected });
+        await page.evaluate(() => { window.aiPartial = false; });
       }
       await page.reload();
       assert.equal(await page.locator("#editorAdvice").inputValue(), labels.advice);

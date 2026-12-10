@@ -84,28 +84,41 @@ test("Puter : connexion explicite en un clic, popup, annulation et session expir
   assert.equal(requestAuth, true);
 });
 
-test("Puter : découverte dynamique des modèles gratuits, sans fallback:false ni passage payant", async t => {
+test("Puter : catalogue explicite et appels épinglés sur des variantes gratuites", async t => {
   clearCachedModels("puter");
   const calls = [];
   let response;
   let rejected;
+  let listings = 0;
+  const router = "openrouter:openrouter/free";
   const catalog = [
-    { id: "openrouter:google/gemma-4-26b-a4b-it:free", name: "Gemma 4 26B", costs: { prompt: 0, completion: 0 }, modalities: { output: ["text"] } },
+    { puterId: PUTER_MODEL, id: "gemma-4-26b-a4b-it:free", input_cost_key: "in", output_cost_key: "out", costs: { in: 0, out: 0 } },
     { id: "openrouter:google/gemma-4-31b-it:free", name: "Gemma 4 31B", costs: { prompt: 0, completion: 0 }, modalities: { output: ["text"] } },
+    { id: router },
+    { id: "openrouter:model-inconnu:free", costs: { prompt: 0, completion: 0 } },
     { id: "infron:openai/gpt-5.4-nano", name: "GPT-5.4 Nano", costs: { prompt: 16, completion: 100 }, modalities: { output: ["text"] } },
   ];
   global.window = { puter: sdk(() => true, async (...args) => {
     calls.push(args);
     if (rejected) throw rejected;
     return response;
-  }, undefined, async () => catalog) };
+  }, undefined, async () => { listings++; return catalog; }) };
   t.after(() => { delete global.window; clearCachedModels("puter"); });
 
   const provider = new PuterProvider();
   assert.equal(provider.getSelectedModel(), PUTER_AUTO_MODEL);
   response = "Texte direct.";
   assert.equal(await provider.generate("fictif"), response);
-  assert.equal(calls.at(-1)[1].model, PUTER_MODEL);
+  assert.equal(calls.at(-1)[1].model, router);
+  assert.equal(calls.at(-1)[1].reasoning_effort, "low");
+  assert.equal(await provider.generate("fictif", { taskComplexity: "complex" }), response);
+  assert.equal(calls.at(-1)[1].model, router);
+  assert.equal("reasoning_effort" in calls.at(-1)[1], false);
+  assert.equal(await provider.generate("fictif", { taskComplexity: "complex", puterReasoningEffort: "none" }), response);
+  assert.equal(calls.at(-1)[1].reasoning_effort, "none");
+  assert.equal(listings, 0);
+  assert.deepEqual((await provider.discoverModels(true)).map(model => model.id), [PUTER_MODEL, PUTER_FREE_MODELS[2].id, router]);
+  assert.equal(listings, 1);
   response = { model: "openrouter/free", message: { content: [{ type: "reasoning", text: "privé" }, { type: "text", text: "Texte utile." }] } };
   assert.equal(await provider.generate("fictif", { responseFormat: "json", maxTokens: 620, systemInstruction: "Consigne" }), "Texte utile.");
   assert.equal(provider.getDraftModel(), "openrouter/free");
@@ -113,7 +126,8 @@ test("Puter : découverte dynamique des modèles gratuits, sans fallback:false n
   assert.equal(prompt, "Consigne\n\nfictif");
   assert.equal(options.model, "openrouter:google/gemma-4-31b-it:free");
   assert.equal("provider" in options, false);
-  assert.equal("fallback" in options, false);
+  assert.equal(options.fallback, false);
+  assert.equal("reasoning_effort" in options, false);
   assert.equal(options.max_tokens, 620);
 
   // Usable truncated output is returned and flagged instead of discarded.
@@ -155,35 +169,52 @@ test("Puter : découverte dynamique des modèles gratuits, sans fallback:false n
   provider.setModel(PUTER_FREE_MODELS[2].id);
   await provider.generate("fictif");
   assert.equal(calls.at(-1)[1].model, PUTER_FREE_MODELS[2].id);
+  rejected = { error: { code: "upstream_rate_limited" } };
+  const before = calls.length;
+  await assert.rejects(provider.generate("fictif"), is("upstreamRate"));
+  assert.equal(calls.length, before + 1);
+  assert.equal(listings, 1);
   provider.setModel(PUTER_AUTO_MODEL);
 });
 
 test("Puter : bascule automatiquement vers un second modèle gratuit en cas de 429 amont ou de réponse vide par troncature", async t => {
   clearCachedModels("puter");
   const tried = [];
-  const catalog = [
-    { id: "openrouter:google/gemma-4-26b-a4b-it:free", costs: { prompt: 0, completion: 0 }, modalities: { output: ["text"] } },
-    { id: "openrouter:google/gemma-4-31b-it:free", costs: { prompt: 0, completion: 0 }, modalities: { output: ["text"] } },
-    { id: "openrouter:nvidia/nemotron-3.5-lightning:free", costs: { prompt: 0, completion: 0 }, modalities: { output: ["text"] } },
-  ];
+  const router = "openrouter:openrouter/free";
+  let upstream = true;
   global.window = { puter: sdk(() => true, async (_prompt, opts) => {
     tried.push({ model: opts.model, maxTokens: opts.max_tokens });
-    if (opts.model === "openrouter:google/gemma-4-26b-a4b-it:free") throw { error: { status: 429, code: "upstream_rate_limited" } };
-    if (opts.model === "openrouter:google/gemma-4-31b-it:free") {
+    if (opts.model === router) {
+      if (upstream) throw { error: { status: 429, code: "upstream_rate_limited" } };
       return { finish_reason: "length", message: { content: "", reasoning: "réflexion longue..." } };
     }
     return { model: opts.model, message: { content: "OK" } };
-  }, undefined, async () => catalog) };
+  }) };
   t.after(() => { delete global.window; clearCachedModels("puter"); });
   const provider = new PuterProvider();
   assert.equal(await provider.generate("test", { maxTokens: 1024 }), "OK");
-  assert.deepEqual(tried.map(item => item.model), [
-    "openrouter:google/gemma-4-26b-a4b-it:free",
-    "openrouter:google/gemma-4-31b-it:free",
-    "openrouter:nvidia/nemotron-3.5-lightning:free",
-  ]);
+  assert.deepEqual(tried.map(item => item.model), [router, PUTER_MODEL]);
   assert.equal(tried[0].maxTokens, 1024);
   assert.equal(provider.getFallbackUsed(), true);
+  tried.length = 0;
+  upstream = false;
+  assert.equal(await provider.generate("test"), "OK");
+  assert.deepEqual(tried.map(item => item.model), [router, PUTER_MODEL]);
+});
+
+test("Puter : annuler le premier appel empêche le repli et écarte une réponse tardive", async t => {
+  const controller = new AbortController();
+  let calls = 0;
+  global.window = { puter: sdk(() => true, async (_prompt, options) => {
+    calls++;
+    controller.abort();
+    assert.equal(options.signal.aborted, true);
+    return "Texte reçu après annulation.";
+  }) };
+  t.after(() => { delete global.window; });
+  const provider = new PuterProvider();
+  await assert.rejects(provider.generate("fictif", { signal: controller.signal }), is("cancel"));
+  assert.equal(calls, 1);
 });
 
 test("Groq : modèles qualifiés, exclusion des modèles obsolètes et paramètres par modèle", async t => {
