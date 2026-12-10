@@ -1,4 +1,5 @@
 import {
+    PUTER_ADVICE_MODEL,
     PUTER_QUALIFIED_MODELS,
     clearCachedModels,
     getCachedModels,
@@ -64,6 +65,7 @@ type Puter = {
 const sdk = () => (window as Window & { puter?: Puter }).puter;
 const CATALOG_TTL_MS = 600000;
 const MAX_AUTO_ATTEMPTS = 2;
+const ADVICE_PRIMARY_TIMEOUT_MS = 30_000;
 
 function isZeroCostTextModel(raw: PuterRawModel): boolean {
     const id = String(raw.puterId || raw.id || "");
@@ -198,13 +200,16 @@ export class PuterProvider implements AIProvider {
         return finalModels;
     }
 
-    private candidateModels(selected: string, options: GenerationOptions): ModelCapability[] {
+    private candidateModels(selected: string, options: GenerationOptions): string[] {
         if (selected !== PUTER_AUTO_MODEL) {
-            const chosen = PUTER_QUALIFIED_MODELS.find(model => model.id === selected);
-            return chosen ? [chosen] : [];
+            return [selected];
+        }
+        if (options.puterTask === "editorAdvice" && options.responseFormat !== "json") {
+            return [PUTER_ADVICE_MODEL, PUTER_FREE_ROUTER];
         }
         const complexity = options.taskComplexity ?? (options.responseFormat === "json" ? "structured" : "simple");
-        return sortModelsForTask(PUTER_QUALIFIED_MODELS, complexity, options.responseFormat === "json").slice(0, MAX_AUTO_ATTEMPTS);
+        return sortModelsForTask(PUTER_QUALIFIED_MODELS, complexity, options.responseFormat === "json")
+            .slice(0, MAX_AUTO_ATTEMPTS).map(model => model.id);
     }
 
     private extractText(result: ChatResponse): { text: string; truncated: boolean } {
@@ -247,30 +252,34 @@ export class PuterProvider implements AIProvider {
         let lastError: AIError | undefined;
 
         for (let index = 0; index < candidates.length; index++) {
-            const candidate = candidates[index];
+            const model = candidates[index];
             signal.throwIfAborted();
             if (selected !== this.selected) throw new AIError("changed");
+            const reserveFallbackTime = model === PUTER_ADVICE_MODEL && index === 0 && candidates.length > 1;
+            const attemptSignal = reserveFallbackTime
+                ? AbortSignal.any([signal, AbortSignal.timeout(ADVICE_PRIMARY_TIMEOUT_MS)]) : signal;
             try {
                 const result = await sdk().ai.chat(context, {
-                    model: candidate.id,
+                    model,
                     // BPG owns the single model fallback in automatic mode.
                     fallback: false,
-                    ...(candidate.id === PUTER_FREE_ROUTER && options.responseFormat !== "json" && reasoningEffort
+                    ...(model === PUTER_ADVICE_MODEL && { reasoning_effort: "low" as const }),
+                    ...(model === PUTER_FREE_ROUTER && options.responseFormat !== "json" && reasoningEffort
                         && { reasoning_effort: reasoningEffort }),
                     max_tokens: options.maxTokens,
                     ...(options.temperature !== undefined && { temperature: options.temperature }),
                     normalize: true,
-                    signal,
+                    signal: attemptSignal,
                 });
-                signal.throwIfAborted();
+                attemptSignal.throwIfAborted();
                 if (selected !== this.selected) throw new AIError("changed");
                 const { text, truncated } = this.extractText(result);
-                this.model = (typeof result === "object" && result?.model) ? result.model : candidate.id;
+                this.model = (typeof result === "object" && result?.model) ? result.model : model;
                 this.fallbackUsed = index > 0;
                 this.wasTruncated = truncated;
                 return text;
             } catch (error) {
-                const issue = normalizeAIError(signal.aborted ? signal.reason : error, this.id);
+                const issue = normalizeAIError(attemptSignal.aborted ? attemptSignal.reason : error, this.id);
                 if (issue.code === "expired" || issue.code === "auth") {
                     this.expired = true;
                     this.model = undefined;
@@ -283,7 +292,8 @@ export class PuterProvider implements AIProvider {
                 }
                 lastError = issue;
                 const retryable = issue.code === "upstreamRate" || issue.code === "model"
-                    || issue.code === "unavailable" || issue.code === "empty" || issue.code === "truncated";
+                    || issue.code === "unavailable" || issue.code === "empty" || issue.code === "truncated"
+                    || (reserveFallbackTime && issue.code === "timeout" && !signal.aborted);
                 if (!retryable || index === candidates.length - 1) throw issue;
             }
         }

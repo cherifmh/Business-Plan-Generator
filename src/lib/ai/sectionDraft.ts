@@ -227,7 +227,8 @@ export function makePrompt(request: DraftRequest) {
     details.push("Sépare les paragraphes par une ligne vide. N’ajoute ni titre, ni liste, ni numérotation.");
   }
   if (champ === "editorAdvice" && mode === "proposer") {
-    details.push("Si une donnée essentielle manque, présente un avis réservé. L’écart calculé est celui du plan complet : à zéro, ressources et besoins s’équilibrent. Ne reconstitue pas le solde à partir du crédit ou de l’apport. Donne chaque indicateur utile dans une phrase distincte avec sa valeur, son unité et son exercice. Si la demande de crédit est inconnue, précise-le dans l’appréciation de faisabilité.");
+    details.push("Si une donnée essentielle manque, présente un avis réservé. À écart calculé nul, les ressources couvrent les besoins du plan complet. Ne reconstitue pas le solde à partir du crédit ou de l’apport. Si la demande de crédit est inconnue, précise-le dans l’appréciation de faisabilité.");
+    details.push("Interprète au plus six indicateurs chiffrés décisifs, hors exercices de couverture insuffisante à expliquer. Pour chaque valeur retenue, conserve sans arrondir le signe, l’unité et l’exercice. Si l’échéancier est exploitable, distingue les conditions inscrites au dossier de leur confirmation future. Une couverture prévisionnelle ne garantit pas le remboursement.");
   } else if (!marketCreation && (champ !== "conclusion" || mode === "traduire")) {
     details.push("Pour chaque nombre, conserve la valeur exacte, le signe, l’unité et l’exercice.");
   }
@@ -290,6 +291,7 @@ export async function requestDraft(
     taskComplexity,
     systemInstruction,
     ...(request.champ === "conclusion" && request.mode === "proposer" && { puterReasoningEffort: "none" as const }),
+    ...(request.champ === "editorAdvice" && request.mode === "proposer" && { puterTask: "editorAdvice" as const }),
   };
   const raw = await generate(prompt, options);
   return readDraft(raw, request, { truncated: wasTruncated?.() });

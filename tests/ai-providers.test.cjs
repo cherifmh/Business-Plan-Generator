@@ -16,7 +16,7 @@ new Function("module", "require", "localStorage", bundle.text)(moduleCache, requ
   getItem: key => saved.get(key) ?? null, setItem: (key, value) => saved.set(key, value), removeItem: key => saved.delete(key),
 });
 const {
-  PuterProvider, PUTER_AUTO_MODEL, PUTER_MODEL, PUTER_FREE_MODELS,
+  PuterProvider, PUTER_AUTO_MODEL, PUTER_MODEL, PUTER_FREE_MODELS, PUTER_ADVICE_MODEL,
   GroqProvider, GeminiProvider,
   clearCachedModels, sanitizeAIDiagnostic,
   aiManager, grantAIConsent, revokeAIConsent, prepareDraft, requestDraft, createDemoProject,
@@ -202,6 +202,34 @@ test("Puter : bascule automatiquement vers un second modèle gratuit en cas de 4
   assert.deepEqual(tried.map(item => item.model), [router, PUTER_MODEL]);
 });
 
+test("Puter : l’avis réserve du temps au repli, avec les conditions du crédit déclarées", async t => {
+  const firstAttempt = new AbortController();
+  const originalTimeout = AbortSignal.timeout;
+  t.mock.method(AbortSignal, "timeout", duration => duration === 30_000
+    ? firstAttempt.signal : originalTimeout.call(AbortSignal, duration));
+  const calls = [];
+  global.window = { puter: sdk(() => true, async (_prompt, options) => {
+    calls.push(options);
+    if (options.model === PUTER_ADVICE_MODEL) {
+      firstAttempt.abort(new DOMException("Délai du premier appel", "TimeoutError"));
+      return "Réponse trop tardive.";
+    }
+    return "Le projet reste envisageable sous réserve de la demande.";
+  }) };
+  t.after(() => { delete global.window; });
+  const provider = new PuterProvider();
+  const { request } = prepareDraft("editorAdvice", "proposer", "", createDemoProject("fr"), "fr", "fr");
+  assert.equal(request.faits.find(fact => fact.id === "loanDuration").valeur, "84 mois");
+  assert.equal(request.faits.find(fact => fact.id === "loanInterestRate").valeur, "10 %");
+  const result = await requestDraft(request, (prompt, options) => provider.generate(prompt, options));
+  assert.match(result.texte, /envisageable/);
+  assert.deepEqual(calls.map(call => call.model), [PUTER_ADVICE_MODEL, "openrouter:openrouter/free"]);
+  assert.equal(calls[0].reasoning_effort, "low");
+  assert.equal(calls[0].signal.aborted, true);
+  assert.equal(calls[1].signal.aborted, false);
+  assert.equal(provider.getFallbackUsed(), true);
+});
+
 test("Puter : annuler le premier appel empêche le repli et écarte une réponse tardive", async t => {
   const controller = new AbortController();
   let calls = 0;
@@ -213,7 +241,7 @@ test("Puter : annuler le premier appel empêche le repli et écarte une réponse
   }) };
   t.after(() => { delete global.window; });
   const provider = new PuterProvider();
-  await assert.rejects(provider.generate("fictif", { signal: controller.signal }), is("cancel"));
+  await assert.rejects(provider.generate("fictif", { puterTask: "editorAdvice", signal: controller.signal }), is("cancel"));
   assert.equal(calls, 1);
 });
 

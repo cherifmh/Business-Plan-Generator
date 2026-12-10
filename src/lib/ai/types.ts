@@ -53,6 +53,7 @@ export interface GenerationOptions {
     signal?: AbortSignal;
     taskComplexity?: TaskComplexity;
     puterReasoningEffort?: "none";
+    puterTask?: "editorAdvice";
 }
 
 export interface AIExecutionInfo {

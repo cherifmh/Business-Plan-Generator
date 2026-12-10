@@ -1,5 +1,20 @@
 # Suivi de la mise à jour BTS
 
+## Avis du conseiller avec Puter · 10 décembre 2026
+
+**Diagnostic sur Atelier Atlas fictif.** Au commit `5ef082a`, le routeur gratuit a atteint le délai global de 60,0 s en français sans laisser de temps au modèle de secours. En arabe, il a répondu en 34,9 s avec un ratio de couverture inexact. L’essai direct de Nemotron a épuisé ses 4 096 jetons sans produire de texte visible. Muse Ember a répondu dans les deux langues avec un effort de raisonnement bas. L’option de désactivation du raisonnement a donné un HTTP 400 pour Muse Ember.
+
+**Correction.** La création de l’avis en mode automatique essaie en priorité `openrouter:meta/muse-ember-1.1:free`. La première tentative peut prendre jusqu’à 30 s, ce qui réserve du temps au routeur gratuit de secours dans le délai global de 60 s. Une annulation par l’utilisateur interrompt immédiatement la génération. L’avis reçoit désormais la durée et le taux d’intérêt déclarés du crédit et invite à distinguer la couverture prévisionnelle du suivi de la trésorerie.
+
+| Recette réelle dans Chrome, depuis le champ vide | Avant | Après, deux essais par langue |
+| --- | --- | --- |
+| Français | Délai dépassé à 60,0 s | 15,2 s et 12,5 s, avis inséré |
+| Arabe | Texte reçu en 34,9 s, ratio de couverture inexact | 16,1 s et 12,0 s, avis inséré |
+
+Les quatre essais finaux ont abouti en un appel, avec HTTP 200 et fin normale chez Muse Ember. Après consentement et relecture, le bouton d’utilisation a inséré la proposition dans le dossier. Les textes reprennent la durée de 84 mois et le taux de 10 % d’Atlas et dépassent la longueur indicative de 180 à 280 mots (338 à 386 mots constatés). Le modèle de secours après expiration du délai a été vérifié par simulation.
+
+**Contrôles.** 237 tests, TypeScript, recette simulée Chrome en français et en arabe et build minifié réussis. Lint avec trois avertissements existants en excluant les dossiers temporaires locaux. Le build Windows a utilisé le transfert esbuild en mémoire. Les actions utilisateur restent celles qui figurent déjà dans les guides français et arabe.
+
 ## Performance de Puter · 10 décembre 2026
 
 Base `aae7364`, branche de travail `fix/puter-performance`. L’ancienne intégration dans `0f5c5f6` faisait un seul appel SDK sans modèle explicite. La documentation actuelle indique un modèle par défaut payant, donc cette variante exacte a été écartée des essais. La session authentifiée du profil Chrome de recette a été réutilisée. Le pilotage de Firefox sous Windows était indisponible.

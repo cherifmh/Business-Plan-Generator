@@ -61,6 +61,12 @@ export function financeFacts(project: Partial<BusinessPlanData>, qualitative: bo
   }
   if (loanDeclared) {
     amount("requestedLoan", "Crédit bancaire du plan de financement", data.bankLoan, "Montage initial");
+    if (Number.isFinite(project.loanDuration) && project.loanDuration > 0) {
+      add("loanDuration", "Durée déclarée du crédit", format(project.loanDuration) + " mois");
+    }
+    if (Number.isFinite(project.loanInterestRate) && project.loanInterestRate >= 0) {
+      add("loanInterestRate", "Taux annuel déclaré du crédit", format(project.loanInterestRate) + " %");
+    }
   } else if (data.bankLoan === 0) {
     add("noLoan", "Crédit demandé", "Aucun crédit déclaré.");
   }

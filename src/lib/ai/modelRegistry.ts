@@ -184,6 +184,8 @@ export const GEMINI_QUALIFIED_MODELS: readonly ModelCapability[] = [
     },
 ];
 
+export const PUTER_ADVICE_MODEL = "openrouter:meta/muse-ember-1.1:free";
+
 // Qualified free zero-cost Puter models verified against Puter's live catalog (dec 2026).
 // Prioritize fast Instruct models first to avoid excessive reasoning token consumption before output.
 export const PUTER_QUALIFIED_MODELS: readonly ModelCapability[] = [
@@ -264,6 +266,19 @@ export const PUTER_QUALIFIED_MODELS: readonly ModelCapability[] = [
         priority: { simple: 6, complex: 6, structured: 6 },
         maxOutputTokens: 8192,
         lastVerifiedAt: MODEL_REGISTRY_VERIFIED_DATE,
+    },
+    {
+        id: PUTER_ADVICE_MODEL,
+        provider: "puter",
+        upstreamProvider: "openrouter",
+        label: "Muse Ember 1.1 · OpenRouter (Gratuit)",
+        status: "experimental",
+        freeTierEligible: true,
+        supportsText: true,
+        supportsJson: false,
+        priority: { simple: 10, complex: 10, structured: 10 },
+        maxOutputTokens: 8192,
+        lastVerifiedAt: "2026-12-10",
     },
 ];
 
