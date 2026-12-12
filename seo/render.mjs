@@ -1,3 +1,6 @@
+import { House } from "lucide-react";
+import { createElement } from "react";
+import { renderToStaticMarkup } from "react-dom/server";
 import { pages } from "./content.mjs";
 
 const siteName = "Business Plan Generator";
@@ -25,6 +28,7 @@ const escape = (value) => String(value).replace(/[&<>"']/g, (char) => ({
 const pathFor = (page, lang) => `/${lang}${page[lang].slug ? "/" + page[lang].slug : ""}`;
 const otherLanguage = (lang) => lang === "fr" ? "ar" : "fr";
 const home = pages.find(({ id }) => id === "home");
+const homeIcon = renderToStaticMarkup(createElement(House, { size: 19, "aria-hidden": true }));
 const about = pages.find(({ id }) => id === "about");
 const getPage = (id) => pages.find((page) => page.id === id);
 const logo = '<img src="/brand/app-icon.svg" width="40" height="40" alt="" /> <bdi lang="en">Business Plan Generator</bdi>';
@@ -102,7 +106,7 @@ function localizedBody(page, lang) {
   return `${header(page, lang)}
   <main id="main">
     <div class="intro"><div class="wrap intro-inner">
-      ${page === home ? "" : `<a class="back" href="/${lang}">${t.home}</a>`}
+      ${page === home ? "" : `<a class="home-link" href="/${lang}">${homeIcon}${t.home}</a>`}
       <h1>${escape(content.h1)}</h1>
       <p class="lead">${escape(content.description)}</p>
       ${actions}
