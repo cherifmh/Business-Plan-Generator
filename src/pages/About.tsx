@@ -47,7 +47,7 @@ export default function About() {
         <p>{localized("aboutCreatorApproach")}</p>
         <p className="bpg-about-note"><em>{localized("aboutIndependence")}</em></p>
       </section>
-      <Link className="bpg-back" to="/"><ArrowLeft data-directional="" size={16} aria-hidden="true" />{localized(hasOpenProject ? "aboutBackToProject" : "index_retour_a_l_accueil")}</Link>
+      <Link className="bpg-back" to="/app"><ArrowLeft data-directional="" size={16} aria-hidden="true" />{localized(hasOpenProject ? "aboutBackToProject" : "index_retour_a_l_accueil")}</Link>
     </article>
   );
 }

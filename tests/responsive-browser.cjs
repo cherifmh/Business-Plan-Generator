@@ -257,7 +257,7 @@ async function run() {
   });
   try {
     const before = baseline && await scan(browser, baseline, "avant");
-    const after = await scan(browser, current, "apres");
+    const after = await scan(browser, new URL("/app", current).href, "apres");
     if (before) assert.deepEqual(after, before, "Valeurs du tableau d’exploitation avant/après");
     console.log("Chrome, 10 rubriques et 7 largeurs. Tableaux, valeurs, graphiques, navigation et fenêtre bancaire vérifiés.");
   } finally {

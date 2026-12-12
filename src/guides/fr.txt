@@ -3,7 +3,7 @@ Business Plan Generator accompagne l’élaboration d’une étude de projet en 
 > Objectif pédagogique | Passer d’une intention à un dossier chiffré, explicable et transmissible.
 Le promoteur fournit les faits et justifie les hypothèses. Le moteur calcule des résultats selon les données et conventions de l’application. L’assistance IA propose des formulations à relire. Le conseiller confronte les hypothèses aux pièces et au contexte du projet. L’établissement financier conserve sa décision. La plateforme est indépendante.
 @ Le fil conducteur
-Atelier Atlas, à La Manouba, fabrique du mobilier sur mesure. Sa promotrice fictive a une qualification et cinq ans de pratique en menuiserie. Atelier Mosaïque, à Nabeul, propose des retouches et sert de variante pour le parcours succinct. Les deux dossiers de démonstration se trouvent à l’accueil. Toutes leurs données et tous les montants pédagogiques sont fictifs.
+Atelier Atlas, à La Manouba, fabrique du mobilier sur mesure. Sa promotrice fictive a une qualification et cinq ans de pratique en menuiserie. Atelier Mosaïque, à Nabeul, propose des retouches et sert de variante pour le parcours succinct. Les deux dossiers de démonstration se trouvent à l’accueil de l’espace de travail. Toutes leurs données et tous les montants pédagogiques sont fictifs.
 > Vérification finale | Vous savez expliquer qui fournit les données, qui les vérifie et qui décide du financement.
 
 # preparer | Préparer les informations
@@ -16,11 +16,12 @@ Atelier Atlas, à La Manouba, fabrique du mobilier sur mesure. Sa promotrice fic
 > Erreur fréquente | Inscrire 0 pour une donnée inconnue. Un zéro documenté signifie qu’un montant est nul. Une valeur manquante invite à vérifier.
 
 # accueil | Partir de l’accueil et choisir un modèle
-1. Utilisez « Créer un nouveau plan d’affaires » pour atteindre le choix du modèle. Les deux cartes proposent « Créer une étude succincte » et « Créer une étude détaillée ».
+1. À la racine du site, choisissez le français ou l’arabe pour ouvrir la page de présentation correspondante. Le bouton principal « Créer un nouveau plan d’affaires » ouvre directement le choix du modèle dans l’espace de travail ; le lien vers l’espace de travail ouvre son accueil. Les deux cartes proposent « Créer une étude succincte » et « Créer une étude détaillée ».
 2. Choisissez l’étude succincte pour suivre un dossier condensé comprenant neuf rubriques et un tableau d’exploitation du premier exercice. L’étude détaillée propose dix rubriques, dont une étude du marché distincte et des projections plus développées.
 3. Lisez les repères affichés. Pour le succinct, l’accueil mentionne un coût du projet inférieur à 30 000 DT. Pour le détaillé, il indique un crédit demandé supérieur à 30 000 DT. Le montant demandé et le coût du projet sont deux mesures distinctes. Pour un cas à la limite ou avec des montants de part et d’autre, faites confirmer le modèle par le destinataire.
 4. « Reprendre un plan d’affaires » ouvre le brouillon du navigateur lorsqu’il existe. Utilisez la carte de reprise d’un dossier pour choisir un fichier. « Explorer un exemple » ouvre Atlas. « Explorer un exemple succinct » ouvre Mosaïque. Les démos sont isolées du brouillon.
 5. Depuis la navigation principale, changez la langue, ouvrez le présent guide ou la page « À propos ». Si un brouillon est présent avant une création, téléchargez-en une copie JSON dans le dialogue puis confirmez seulement après l’avoir retrouvée.
+Depuis la présentation publique, le simulateur de crédit affiche un échéancier annuel indépendant du dossier ; l’exemple public Atelier Mosaïque permet d’ouvrir la démonstration isolée sans modifier le brouillon.
 > Vérification finale | Vous pouvez expliquer la différence entre créer, reprendre un brouillon et ouvrir une sauvegarde.
 
 # espace | Se repérer et changer de langue

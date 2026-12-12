@@ -23,7 +23,7 @@ async function verifyFinancingAndMarket(browser) {
     const errors = [];
     page.on("pageerror", error => errors.push(error.message));
     try {
-      await page.goto(origin);
+      await page.goto(origin + "/app");
       await page.locator("#study-models article").last().getByRole("button").first().click();
       const go = async step => {
         const mobile = page.locator(".bpg-step-mobile select");
@@ -113,7 +113,7 @@ fs.mkdirSync(dir, {recursive:true});
     page.setDefaultTimeout(12000);
     const errors = [];
     page.on("pageerror", error => errors.push(error.message));
-    await page.goto(origin);
+    await page.goto(origin + "/app");
     await page.getByRole("button",{name:"Créer une étude détaillée"}).waitFor();
     await page.screenshot({path:dir+"/accueil.png"});
     await page.locator(".bpg-choice").getByText("Explorer un exemple", {exact:true}).click();

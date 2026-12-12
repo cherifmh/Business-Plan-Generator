@@ -23,6 +23,7 @@ const App = () => (
           <BrowserRouter>
             <Routes>
               <Route path="/" element={<Index />}>
+                <Route path="app" />
                 <Route path="a-propos" element={<About />} />
                 <Route path="guide" element={<Suspense fallback={<div role="status">…</div>}><Guide /></Suspense>} />
               </Route>

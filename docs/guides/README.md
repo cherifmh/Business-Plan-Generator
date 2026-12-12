@@ -1,6 +1,6 @@
 # Guides utilisateurs français et arabe
 
-Les guides documentent Business Plan Generator dans l’édition du 5 décembre 2026 (format de sauvegarde 2.0.0). Le site et l’impression utilisent les mêmes sources.
+Les guides documentent Business Plan Generator dans l’édition du 12 décembre 2026 (format de sauvegarde 2.0.0). Le site et l’impression utilisent les mêmes sources.
 
 | Emplacement | Contenu |
 | --- | --- |
@@ -32,7 +32,7 @@ Si des profils Chrome temporaires dans le dépôt bloquent la surveillance Vite 
 node --input-type=module -e "import {createServer} from 'vite'; await (await createServer({server:{host:'127.0.0.1',port:4197,strictPort:true,watch:{ignored:['**/.tmp-*/**','**/docs/**','**/public/guides/**']}}})).listen()"
 ```
 
-`BTS_TEST_URL` permet d’utiliser une autre origine locale. La commande `node docs/guides/chrome.cjs captures` remplace les captures et les deux exemples exportés. La commande `node docs/guides/chrome.cjs captures-updated` actualise uniquement les captures des rubriques Crédit, Investissement et Marché. Si le site tournait avec une surveillance de fichiers désactivée pour les ressources du guide, redémarrer le serveur après l’ajout de nouvelles images. Les opérations utilisent des contextes Chrome isolés et bloquent les requêtes externes.
+`BTS_TEST_URL` permet d’utiliser une autre origine locale. La commande `node docs/guides/chrome.cjs captures` remplace les captures et les deux exemples exportés. La commande `node docs/guides/chrome.cjs captures-updated` actualise uniquement les captures des rubriques Crédit, Investissement et Marché. Si le site tournait avec une surveillance de fichiers désactivée pour les ressources du guide, redémarrer le serveur après l’ajout de nouvelles images. Les captures et la recette ouvrent directement `/app`, tandis que l’impression ouvre `/guide`. Les opérations utilisent des contextes Chrome isolés et bloquent les requêtes externes.
 
 `node docs/guides/chrome.cjs captures-ai` actualise les deux captures de l’assistance rédactionnelle.
 `node docs/guides/chrome.cjs captures-market` actualise les deux captures de l’analyse du marché.

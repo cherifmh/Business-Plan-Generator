@@ -1,5 +1,5 @@
 import { CircleHelp, Moon, Sun } from "lucide-react";
-import { NavLink } from "react-router-dom";
+import { NavLink, useLocation, useNavigate } from "react-router-dom";
 import { useTheme } from "@/hooks/useTheme";
 import { useLanguage, useMessages } from "@/i18n/languageContext";
 import { projectLanguage } from "@/i18n/language";
@@ -14,6 +14,16 @@ export function Header({ onHomeClick, onHelp, home }: HeaderProps) {
   const localized = useMessages();
   const { theme, toggleTheme } = useTheme();
   const { language, setLanguage } = useLanguage();
+  const { pathname, search, hash } = useLocation();
+  const navigate = useNavigate();
+  const changeLanguage = (value: string) => {
+    const selected = projectLanguage(value);
+    setLanguage(selected);
+    const params = new URLSearchParams(search);
+    if (!params.has("lang")) return;
+    params.set("lang", selected);
+    navigate({ pathname, search: params.toString(), hash }, { replace: true, preventScrollReset: true });
+  };
   return (
     <header className="bpg-header">
       <div className="bpg-header-inner">
@@ -23,7 +33,7 @@ export function Header({ onHomeClick, onHelp, home }: HeaderProps) {
         </button>
         <nav aria-label={localized("header_navigation_principale")}>
           <select aria-label={localized("interfaceLanguage")} value={language}
-            onChange={event => setLanguage(projectLanguage(event.target.value))}>
+            onChange={event => changeLanguage(event.target.value)}>
             <option value="fr" lang="fr">{localized("header_francais")}</option>
             <option value="ar" lang="ar">العربية</option>
           </select>

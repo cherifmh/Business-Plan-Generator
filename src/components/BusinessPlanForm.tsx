@@ -171,7 +171,7 @@ export function BusinessPlanForm({ onExport, isExporting, initialValues, initial
   const { language } = useLanguage();
   const fixedText = useFixedText();
   const [currentStep, setCurrentStep] = useState(() => {
-    if (initialValues && !isDemoMode) return 1;
+    if (initialValues) return 1;
     if (!isDemoMode) {
       try { return readDraftRecord(localStorage)?.step ?? readProjectStep(); } catch { /* Ancien brouillon illisible. */ }
     }

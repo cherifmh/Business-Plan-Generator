@@ -198,7 +198,7 @@ async function verify(page, language) {
   await page.waitForFunction(() => localStorage.getItem("bpg_draft_data")?.includes(" — 2026"));
   await page.locator('.bpg-editor a[href="/guide#espace"]').click();
   await guide.waitFor();
-  await guide.locator('.guide-actions a[href="/"]').click();
+  await guide.locator('.guide-actions a[href="/app"]').click();
   assert.equal(await page.locator("#loanPurpose").inputValue(), draft + " — 2026");
 }
 
@@ -214,7 +214,7 @@ async function verify(page, language) {
       page.setDefaultTimeout(12000);
       const errors = [];
       page.on("pageerror", error => errors.push(error.message));
-      await page.goto(origin);
+      await page.goto(origin + "/app");
       if (mode === "captures-updated") await captureUpdated(page, language);
       if (mode === "captures-market") {
         await page.locator(".bpg-choice").nth(1).click();

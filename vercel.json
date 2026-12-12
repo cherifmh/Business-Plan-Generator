@@ -1,7 +1,9 @@
 {
+  "cleanUrls": true,
+  "trailingSlash": false,
   "rewrites": [
-    { "source": "/a-propos", "destination": "/index.html" },
-    { "source": "/guide", "destination": "/index.html" }
+    { "source": "/a-propos", "destination": "/app" },
+    { "source": "/guide", "destination": "/app" }
   ],
   "headers": [
     {
@@ -28,6 +30,14 @@
           "value": "camera=(), microphone=(), geolocation=()"
         }
       ]
+    },
+    {
+      "source": "/(app|guide|a-propos)",
+      "headers": [{ "key": "X-Robots-Tag", "value": "noindex, follow" }]
+    },
+    {
+      "source": "/guides/(.*)",
+      "headers": [{ "key": "X-Robots-Tag", "value": "noindex, follow" }]
     }
   ]
 }

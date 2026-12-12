@@ -56,7 +56,7 @@ const copy = {
         };`,
       }));
       const page = await context.newPage();
-      await page.goto(origin);
+      await page.goto(origin + "/app");
       const dialog = page.getByRole("dialog");
       await page.getByRole("button", { name: labels.settings, exact: true }).click();
       await dialog.getByRole("button", { name: labels.signIn, exact: true }).click();

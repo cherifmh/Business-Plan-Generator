@@ -18,7 +18,7 @@ const edit = async (page, id, text) => {
     const context = await browser.newContext();
     await context.route("**/*", route => new URL(route.request().url()).origin === origin ? route.continue() : route.abort());
     const home = await context.newPage();
-    await home.goto(origin);
+    await home.goto(origin + "/app");
     await home.evaluate(data => {
       localStorage.setItem("bpg_draft_data", JSON.stringify({ data, auditReport: "Rapport d’origine", step: 4, exportedAt: new Date().toISOString() }));
     }, seed.data);
@@ -26,7 +26,7 @@ const edit = async (page, id, text) => {
     const first = await context.newPage();
     const second = await context.newPage();
     for (const page of [first, second]) {
-      await page.goto(origin);
+      await page.goto(origin + "/app");
       await page.locator("#loanPurpose").waitFor(timeout);
     }
     await edit(first, "#loanPurpose", "Modification du premier onglet");
@@ -68,7 +68,7 @@ const edit = async (page, id, text) => {
     assert.equal(localBackup.auditReport, "Rapport d’origine");
     const closing = [await context.newPage(), await context.newPage()];
     await Promise.all(closing.map(async (page, index) => {
-      await page.goto(origin);
+      await page.goto(origin + "/app");
       await page.locator("#loanPurpose").waitFor(timeout);
       await edit(page, "#loanPurpose", "Saisie avant fermeture " + index);
       await page.evaluate(() => dispatchEvent(new PageTransitionEvent("pagehide")));
@@ -84,7 +84,7 @@ const edit = async (page, id, text) => {
     const plan = await browser.newContext({ viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true });
     await plan.route("**/*", route => new URL(route.request().url()).origin === origin ? route.continue() : route.abort());
     const page = await plan.newPage();
-    await page.goto(origin);
+    await page.goto(origin + "/app");
     await page.locator(".bpg-choice").getByText("Explorer un exemple", { exact: true }).click();
     const step = page.locator(".bpg-step-mobile select");
     await step.selectOption("1");
@@ -109,7 +109,7 @@ const edit = async (page, id, text) => {
     console.log("U01 : aide arabe tactile, Entrée, Échap, fiches ventes et totaux de financement à 360 et 390 px.");
 
     const finance = await context.newPage();
-    await finance.goto(origin);
+    await finance.goto(origin + "/app");
     await finance.getByRole("button", { name: "Retour à l’accueil", exact: true }).first().click();
     const short = { ...seed, data: { ...seed.data, personnelCostMode: "detailed", loanDuration: 24, cruiseYearMode: "manual", cruiseYear: 3,
       discountRate: 0, includeYearZero: true, manualProjections: { 0: { turnover: 75000 } } }, auditReport: null };

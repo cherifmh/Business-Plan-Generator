@@ -69,14 +69,16 @@ export default function Index() {
   const navigate = useNavigate();
   const [pendingCreation, setPendingCreation] = useState<{ model: StudyModel; draft: string }>();
   const [creationBase, setCreationBase] = useState<string | null>();
-  const [showForm, setShowForm] = useState(() => sessionFlag("bpg_show_form") && !readDraft()?.damaged);
+  const { pathname, search, hash } = useLocation();
+  const [publicExample] = useState(() => pathname === "/app" && hash === "#demo-mosaique");
+  const [showForm, setShowForm] = useState(() => publicExample || (hash !== "#study-models" && sessionFlag("bpg_show_form") && !readDraft()?.damaged));
   const outlet = useOutlet(showForm);
-  const { pathname } = useLocation();
-  const hasSubpage = Boolean(outlet);
+  const hasSubpage = pathname === "/guide" || pathname === "/a-propos";
   const main = useRef<HTMLElement>(null);
   const previousPath = useRef(pathname);
-  const [demo, setDemo] = useState(() => sessionFlag("bpg_demo_mode"));
-  const [imported, setImported] = useState<ImportedProject>();
+  const [demo, setDemo] = useState(() => publicExample || sessionFlag("bpg_demo_mode"));
+  const [imported, setImported] = useState<ImportedProject | undefined>(() => publicExample
+    ? { data: createDemoProject(language, "bts_simplified"), auditReport: null } : undefined);
   const [draft, setDraft] = useState(readDraft);
   const [recoveries, setRecoveries] = useState(() => getDraftRecoveries(localStorage));
   const [panel, setPanel] = useState<Panel | null>(null);
@@ -87,6 +89,19 @@ export default function Index() {
   const pageTitle = localized(pathname === "/guide" ? "navGuide" : hasSubpage ? "aboutTitle" : "homePageTitle");
 
   useEffect(() => { document.title = pageTitle; }, [pageTitle]);
+
+  useEffect(() => {
+    if (!publicExample) return;
+    try { sessionStorage.setItem("bpg_demo_model", "bts_simplified"); } catch { /* Préférence de session facultative. */ }
+  }, [publicExample]);
+
+  useEffect(() => {
+    if (pathname === "/app" && hash === "#study-models" && !hasSubpage && !showForm) {
+      const models = document.getElementById("study-models");
+      models?.scrollIntoView();
+      models?.focus({ preventScroll: true });
+    }
+  }, [pathname, hash, hasSubpage, showForm]);
 
   useEffect(() => {
     if (previousPath.current === pathname) return;
@@ -116,7 +131,7 @@ export default function Index() {
 
   const home = () => {
     if (hasSubpage) {
-      navigate("/");
+      navigate("/app");
       return;
     }
     setShowForm(false);
@@ -124,11 +139,13 @@ export default function Index() {
     setImported(undefined);
     setDraft(readDraft());
     setRecoveries(getDraftRecoveries(localStorage));
+    if (hash === "#study-models" || hash === "#demo-mosaique") navigate({ pathname, search }, { replace: true });
     window.scrollTo(0, 0);
   };
 
   const openForm = (mode: "resume" | "new" | "demo" | "import", project?: ImportedProject, model: StudyModel = "bts_detailed", draftBase?: string | null) => {
-    if (hasSubpage) navigate("/");
+    if (hasSubpage) navigate("/app");
+    else if (hash === "#study-models" || hash === "#demo-mosaique") navigate({ pathname, search }, { replace: true });
     if (mode !== "resume") saveProjectStep(1, mode === "demo");
     setPanel(null);
     setFile(null);

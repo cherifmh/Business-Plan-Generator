@@ -53,7 +53,7 @@ async function openFile(page, file, replaces) {
       page.setDefaultTimeout(15000);
       const errors = [];
       page.on("pageerror", error => errors.push(error.message));
-      await page.goto(origin, { waitUntil: "domcontentloaded", timeout: 60000 });
+      await page.goto(origin + "/app", { waitUntil: "domcontentloaded", timeout: 60000 });
       await page.locator(".bpg-header select").selectOption(language);
       assert.equal(await page.locator("html").getAttribute("dir"), language === "ar" ? "rtl" : "ltr");
       for (const width of widths) {

@@ -5,6 +5,8 @@ import { LanguageContext } from "./languageContext";
 const preferenceKey = "bpg_interface_language";
 
 function readPreference(): Language {
+  const requested = new URLSearchParams(window.location.search).get("lang");
+  if (requested === "fr" || requested === "ar") return requested;
   try { return projectLanguage(localStorage.getItem(preferenceKey)); }
   catch { return "fr"; }
 }

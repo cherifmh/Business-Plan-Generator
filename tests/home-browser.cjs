@@ -35,7 +35,7 @@ async function verifyLayout(page, width) {
     page.setDefaultTimeout(12000);
     const errors = [];
     page.on("pageerror", error => errors.push(error.message));
-    await page.goto(origin);
+    await page.goto(origin + "/app");
 
     const nav = page.getByRole("navigation");
     const footer = page.getByRole("contentinfo");
@@ -148,7 +148,7 @@ async function verifyLayout(page, width) {
     await create.click();
     await page.getByRole("button", { name: "Créer une étude détaillée" }).click();
     const otherTab = await context.newPage();
-    await otherTab.goto(origin);
+    await otherTab.goto(origin + "/app");
     await otherTab.evaluate(key => {
       const saved = JSON.parse(localStorage.getItem(key));
       saved.data.projectTitle = "Modification dans un autre onglet";
